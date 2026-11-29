@@ -56,6 +56,9 @@ impl Drop for State {
             crate::upstream::extract_usage_from_sse(&raw)
         };
         if let Some(u) = usage {
+            if let Some(lease) = &self.lease {
+                self.store.routing_runtime.record_cache_usage(lease, &u);
+            }
             let collapse = format!("ok:{}:{}:true", self.key_id, self.requested_model);
             self.store.backfill_usage_for_collapsed_event(self.category, Some(&self.key_id), &collapse, u, &self.real_model);
         }

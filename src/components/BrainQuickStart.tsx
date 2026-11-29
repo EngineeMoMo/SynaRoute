@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { BrainRunPanel } from "@/components/BrainRunPanel";
 import { computeQuickFill, usableAggregateKeys } from "@/lib/brainQuickStart";
 import type { BrainConfig, CategoryType, ProviderKey } from "@/types";
-import { Sparkles, Users } from "lucide-react";
+import { GitMerge, Users } from "lucide-react";
 
 interface Props {
   category: CategoryType;
@@ -71,7 +71,7 @@ export function BrainQuickStart({ category, config, keys, onReady }: Props) {
     <Card className="border-primary/30 bg-primary/[0.04]">
       <CardContent className="space-y-3 pt-4">
         <div className="flex items-center gap-2">
-          <Sparkles size={18} className="shrink-0 text-primary" />
+          <GitMerge size={18} className="shrink-0 text-primary" />
           <div className="text-sm font-semibold text-text-primary">{t("brain.consultTitle")}</div>
         </div>
         <p className="text-xs leading-relaxed text-text-secondary">{t("brain.consultDesc")}</p>
@@ -90,7 +90,7 @@ export function BrainQuickStart({ category, config, keys, onReady }: Props) {
               {t("brain.consultCost", { n: usable.length })}
             </div>
             <Button size="sm" disabled={busy} onClick={() => void start()}>
-              <Sparkles size={14} /> {busy ? t("brain.consultStarting") : t("brain.consultStart")}
+              <GitMerge size={14} /> {busy ? t("brain.consultStarting") : t("brain.consultStart")}
             </Button>
           </>
         )}

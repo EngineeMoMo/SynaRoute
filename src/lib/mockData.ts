@@ -6,6 +6,7 @@
 
 import type {
   AppSettings,
+  AccountDiscoveryResult,
   BrainConfig,
   CategoryType,
   DailyUsageBucket,
@@ -299,6 +300,7 @@ let settings: AppSettings = {
   failoverTotalBudgetMs: 90000,
   mcpEnabled: false,
   mcpPort: 9527,
+  accountDiscoveryEnabled: true,
 };
 
 // 内置厂商种子。清单本身在 mockData.vendors.ts（与 Rust 那份有跨语言判据盯着，
@@ -766,6 +768,30 @@ export const mockBridge = {
     settings.lanExposure = enabled;
     // 真实后端返回「因此重启了几个代理」；预览里没有真代理，恒 0。
     return 0;
+  },
+  async discoverLocalAccounts(): Promise<AccountDiscoveryResult> {
+    await delay();
+    return {
+      enabled: settings.accountDiscoveryEnabled,
+      disabledByEnvironment: false,
+      accounts: settings.accountDiscoveryEnabled
+        ? [{
+            id: "claude-demo-account",
+            provider: "claude",
+            email: "local@example.com",
+            subscriptionType: "max",
+            expiresAt: "2030-01-01T00:00:00Z",
+            source: "claude_code_credentials",
+          }]
+        : [],
+      sources: settings.accountDiscoveryEnabled
+        ? [{ source: "claude_code_credentials", status: "found", accountCount: 1 }]
+        : [],
+    };
+  },
+  async setAccountDiscoveryEnabled(enabled: boolean): Promise<void> {
+    await delay();
+    settings.accountDiscoveryEnabled = enabled;
   },
   /** 预览用假令牌：形状与真实一致（64 位十六进制）但**固定值** —— 每次刷新都换会让演示走不通。 */
   async getLanToken(): Promise<string | null> {

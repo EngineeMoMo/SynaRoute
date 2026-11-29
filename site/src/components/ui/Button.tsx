@@ -11,13 +11,13 @@ import { cn, externalLinkProps } from "@/lib/utils";
  * sm 只用在桌面端的次要位置。
  */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium transition-[background-color,border-color,color,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 select-none",
   {
     variants: {
       variant: {
         // 底色用 primary-solid 而不是 primary：深色模式下 primary 被提亮过，
         // 白字压上去只有 3.57:1。见 tailwind.config.js 里该 token 的说明。
-        primary: "bg-primary-solid text-primary-foreground shadow-card hover:opacity-90 active:scale-[0.99]",
+        primary: "bg-primary-solid text-primary-foreground hover:opacity-90 active:opacity-80",
         secondary: "bg-surface-hover text-text-primary border border-border hover:bg-border/40",
         outline: "border border-border bg-transparent text-text-primary hover:bg-surface-hover",
         ghost: "text-text-secondary hover:bg-surface-hover hover:text-text-primary",

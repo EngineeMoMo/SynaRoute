@@ -1,7 +1,8 @@
 import type { CategoryType } from "@/types";
 
-export type AffinityMode = "off" | "turn" | "session";
-export type PrivacyMode = "off" | "warn" | "block";
+export type AffinityMode = "off" | "turn" | "session" | "cache";
+export type PrivacyMode = "off" | "warn" | "block" | "redact";
+export type RouteStrategy = "smart" | "ordered";
 export interface PrivacyConfig {
   mode: PrivacyMode;
   credentials: boolean;
@@ -18,6 +19,8 @@ export interface RouteGroup {
   defaultModel: string;
   judge: { keyId: string; model: string } | null;
   rules: IntentRule[];
+  strategy: RouteStrategy;
+  fallbackModels: string[];
 }
 export interface CategoryPolicy {
   affinity: AffinityMode;
@@ -29,6 +32,9 @@ export interface SceneRoute {
   primaryKeyId: string | null;
   model: string | null;
   effort: string | null;
+  affinity?: AffinityMode;
+  privacyMode?: PrivacyMode;
+  groupStrategies?: Record<string, RouteStrategy>;
 }
 export interface RoutingScene { id: string; name: string; routes: SceneRoute[] }
 export interface RoutingActivity {
@@ -95,8 +101,11 @@ export function routingChoices(row: RoutingCategoryView): { value: string; label
 export function sceneMatches(scene: RoutingScene, rows: RoutingCategoryView[]): boolean {
   return scene.routes.length > 0 && scene.routes.every((route) => {
     const current = rows.find((row) => row.categoryId === route.categoryId)?.current;
-    return current !== undefined && (route.primaryKeyId === null || route.primaryKeyId === current.primaryKeyId)
-      && (route.model || null) === (current.model || null) && (route.effort || null) === (current.effort || null);
+    if (!current || (route.primaryKeyId !== null && route.primaryKeyId !== current.primaryKeyId)
+      || (route.model || null) !== (current.model || null) || (route.effort || null) !== (current.effort || null)) return false;
+    if (route.affinity !== undefined && route.affinity !== current.affinity) return false;
+    if (route.privacyMode !== undefined && route.privacyMode !== current.privacyMode) return false;
+    return Object.entries(route.groupStrategies ?? {}).every(([id, strategy]) => current.groupStrategies?.[id] === strategy);
   });
 }
 export function samePolicy(a: CategoryPolicy, b: CategoryPolicy): boolean { return JSON.stringify(a) === JSON.stringify(b); }
@@ -111,8 +120,8 @@ export function reorderRule(rules: IntentRule[], index: number, step: -1 | 1): I
 export function activityKey(kind: "identity" | "selection" | "privacy", value: string): string {
   const choices = {
     identity: ["explicit", "native", "unidentified"],
-    selection: ["manual", "default", "identity_missing", "session_unavailable", "turn_reused", "opaque_history", "turn_not_seen", "no_text", "judge_unavailable", "judge_cooldown", "judge_timeout", "judge_busy", "judge_transport", "judge_locked", "judge_http", "judge_oversized", "invalid_answer", "cached", "classified", "target_unavailable", "no_match"],
-    privacy: ["off", "checked", "partial", "warned", "blocked", "scan_failed"],
+    selection: ["manual", "default", "identity_missing", "session_unavailable", "turn_reused", "opaque_history", "turn_not_seen", "no_text", "judge_unavailable", "judge_cooldown", "judge_timeout", "judge_busy", "judge_transport", "judge_locked", "judge_http", "judge_oversized", "invalid_answer", "cached", "classified", "quota_fallback", "ordered_fallback", "smart_fallback", "target_unavailable", "no_match"],
+    privacy: ["off", "checked", "partial", "warned", "redacted", "blocked", "scan_failed"],
   };
   return `routing.${kind}.${choices[kind].includes(value) ? value : "unknown"}`;
 }

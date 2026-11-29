@@ -1668,6 +1668,12 @@ pub struct AppSettings {
     /// 的陈旧快照覆盖（与 `mcp_*` / `active_models` 同一保全策略）。
     #[serde(default)]
     pub onboarding_done: Option<bool>,
+    /// 是否允许用户主动扫描本机的 Claude Code / Codex 登录元数据。
+    ///
+    /// 账号发现只读明确的客户端认证文件，不自动运行、不自动导入，也不返回凭据。
+    /// 这是后端自管字段，避免设置页保存旧快照时意外打开或关闭本机扫描。
+    #[serde(default = "default_true")]
+    pub account_discovery_enabled: bool,
 }
 
 
@@ -1888,6 +1894,7 @@ impl Default for AppSettings {
             // None = 从未判定。启动时 reconcile_onboarding_flag 会据当前 Key 数定下来，
             // 老用户因此不会突然被首启向导拦住。
             onboarding_done: None,
+            account_discovery_enabled: true,
         }
     }
 }

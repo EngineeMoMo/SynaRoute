@@ -4,11 +4,21 @@ use serde::Serialize;
 use std::{collections::HashSet, path::PathBuf, time::{Duration, Instant}};
 
 pub fn current(cfg: &AppConfig, category_id: CategoryType) -> SceneRoute {
+    let policy = cfg.routing.settings().ok()
+        .and_then(|settings| settings.categories.get(&category_id))
+        .cloned()
+        .unwrap_or_default();
+    let group_strategies = policy.groups.iter()
+        .map(|group| (group.id.clone(), group.strategy))
+        .collect();
     SceneRoute {
         category_id,
         primary_key_id: cfg.keys.iter().filter(|k| k.category_id == category_id && k.enabled).min_by_key(|k| k.priority).map(|k| k.id.clone()),
         model: cfg.settings.active_models.get(&category_id).filter(|s| !s.trim().is_empty()).cloned(),
         effort: (category_id == CategoryType::Codex).then(|| cfg.settings.active_efforts.get(&category_id).cloned()).flatten(),
+        affinity: Some(policy.affinity),
+        privacy_mode: Some(policy.privacy.mode),
+        group_strategies,
     }
 }
 
@@ -17,11 +27,14 @@ fn fingerprint(cfg: &AppConfig) -> String {
         let keys: Vec<_> = cfg.keys.iter().filter(|k| k.category_id == cat).cloned().collect();
         super::catalog::fingerprint(&keys, cfg.settings.active_models.get(&cat), cfg.routing.settings().map(|s| s.revision).unwrap_or(u64::MAX), "scene")
     }).collect();
-    hash_bytes(&serde_json::to_vec(&(categories, &cfg.settings.active_efforts)).unwrap_or_default())
+    let routing = cfg.routing.settings()
+        .map(|settings| serde_json::to_value((&settings.categories, &settings.scenes)).unwrap_or(serde_json::Value::Null))
+        .unwrap_or(serde_json::Value::Null);
+    hash_bytes(&serde_json::to_vec(&(categories, &cfg.settings.active_efforts, routing)).unwrap_or_default())
 }
 
 fn transform(cfg: &mut AppConfig, routes: &[SceneRoute]) -> AppResult<()> {
-    let routing = cfg.routing.settings()?.clone();
+    let mut routing = cfg.routing.settings()?.clone();
     for route in routes {
         let enabled: Vec<_> = cfg.keys.iter().filter(|k| k.category_id == route.category_id && k.enabled).cloned().collect();
         if let Some(primary) = &route.primary_key_id {
@@ -31,6 +44,9 @@ fn transform(cfg: &mut AppConfig, routes: &[SceneRoute]) -> AppResult<()> {
             let available = super::catalog::advertised_for(&enabled, super::catalog::groups(&routing, route.category_id));
             if !available.iter().any(|m| &m.outward == model) { return Err(invalid("场景中的模型或自动入口已不可用，请编辑场景")); }
         }
+        if route.group_strategies.keys().any(|id| !routing.categories.get(&route.category_id).is_some_and(|policy| policy.groups.iter().any(|group| &group.id == id))) {
+            return Err(invalid("场景中的路由组已删除，请编辑场景"));
+        }
     }
     for route in routes {
         if let Some(id) = &route.primary_key_id { crate::store::key_order::promote_in(cfg, route.category_id, id)?; }
@@ -38,7 +54,14 @@ fn transform(cfg: &mut AppConfig, routes: &[SceneRoute]) -> AppResult<()> {
         if route.category_id == CategoryType::Codex {
             match &route.effort { Some(effort) if !effort.is_empty() => { cfg.settings.active_efforts.insert(route.category_id, effort.clone()); }, _ => { cfg.settings.active_efforts.remove(&route.category_id); } }
         }
+        let policy = routing.categories.entry(route.category_id).or_default();
+        if let Some(affinity) = route.affinity { policy.affinity = affinity; }
+        if let Some(mode) = route.privacy_mode { policy.privacy.mode = mode; }
+        for (id, strategy) in &route.group_strategies {
+            if let Some(group) = policy.groups.iter_mut().find(|group| &group.id == id) { group.strategy = *strategy; }
+        }
     }
+    cfg.routing = RoutingConfig::Known(Box::new(routing));
     Ok(())
 }
 
@@ -178,8 +201,8 @@ mod tests {
         cfg.keys.push(ProviderKey { id: "cli-key".into(), category_id: CategoryType::ClaudeCli, enabled: true, ..Default::default() });
         let before = serde_json::to_value(&cfg).unwrap();
         let routes = vec![
-            SceneRoute { category_id: CategoryType::ClaudeCli, primary_key_id: Some("cli-key".into()), model: None, effort: None },
-            SceneRoute { category_id: CategoryType::Codex, primary_key_id: Some("missing".into()), model: None, effort: Some("high".into()) },
+            SceneRoute { category_id: CategoryType::ClaudeCli, primary_key_id: Some("cli-key".into()), model: None, effort: None, ..Default::default() },
+            SceneRoute { category_id: CategoryType::Codex, primary_key_id: Some("missing".into()), model: None, effort: Some("high".into()), ..Default::default() },
         ];
         assert!(transform(&mut cfg, &routes).is_err());
         assert_eq!(serde_json::to_value(&cfg).unwrap(), before);
@@ -191,7 +214,7 @@ mod tests {
         let store = Arc::new(Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap());
         let key = ProviderKey { id:"scene-one".into(), enabled:true, models:vec![ModelInfo { real_name:"m".into(), source:"manual".into(), fetched_at:None, context_window:None, max_output_tokens:None }], ..Default::default() };
         store.upsert_key(key.clone()).unwrap();
-        let scene = Scene { id:uuid::Uuid::new_v4().to_string(), name:"Work".into(), routes:vec![SceneRoute { category_id:CategoryType::ClaudeCli, primary_key_id:Some(key.id), model:Some("m".into()), effort:None }] };
+        let scene = Scene { id:uuid::Uuid::new_v4().to_string(), name:"Work".into(), routes:vec![SceneRoute { category_id:CategoryType::ClaudeCli, primary_key_id:Some(key.id), model:Some("m".into()), effort:None, ..Default::default() }] };
         save(&store, scene.clone(), 0).unwrap();
         let proxy = ProxyManager::new(store.clone());
         let p = preview(&store, &proxy, &scene.id).unwrap();
@@ -209,7 +232,7 @@ mod tests {
         assert!(apply(&store, &proxy, &p.token).is_err());
         let p = preview(&store, &proxy, &scene.id).unwrap();
         assert!(!apply(&store, &proxy, &p.token).unwrap().changed);
-        let mut invalid_scene = scene.clone(); invalid_scene.routes.push(SceneRoute { category_id:CategoryType::Codex, primary_key_id:Some("wrong-category".into()), model:None, effort:None });
+        let mut invalid_scene = scene.clone(); invalid_scene.routes.push(SceneRoute { category_id:CategoryType::Codex, primary_key_id:Some("wrong-category".into()), model:None, effort:None, ..Default::default() });
         assert!(save(&store, invalid_scene, 1).is_err());
         drop(proxy); drop(store); std::fs::remove_dir_all(dir).ok();
     }

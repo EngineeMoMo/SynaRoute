@@ -45,14 +45,8 @@
     /* 品牌与功能色 */
     --primary: 109 94 247; /* #6D5EF7 靛紫 —— 与图标、官网同值 */
     /**
-     * 渐变的**深**色端（UI-1）。
-     *
-     * 方案原本写的是 `to-primary-light`（往亮处渐变），实测后否决了：`--primary`
-     * (#6D5EF7) 上白字的对比度只有 **4.57:1**，刚过 AA 的 4.5 门槛、余量几乎为零。
-     * 任何提亮都会跌破——试过 #8B80FA 只有 3.2:1，实测不合格。
-     *
-     * 所以渐变改成往深处走：白字对比度只会更好（#5848E4 上是 6.07:1），
-     * 层次感一样在。往亮处做渐变时务必先算对比度，别照抄方案。
+     * 品牌色的深端。保留独立 token 给使用量图表和少量需要层次的强调样式，
+     * 实心控件使用 `--primary-solid` 以保证白字对比度。
      */
     --primary-deep: 88 72 228; /* #5848E4，白字 6.07:1 */
     --primary-foreground: 255 255 255; /* #FFFFFF */
@@ -83,8 +77,8 @@
     --route-deep: var(--primary-deep);
     --route-foreground: var(--primary-foreground);
 
-    --radius-card: 14px;
-    --radius-control: 10px;
+    --radius-card: 12px;
+    --radius-control: 9px;
 
     /**
      * ---- 海拔（四档，值驱动而非公式驱动）----
@@ -98,9 +92,9 @@
      * 才能在近黑底上看出一圈暗环。类名 `shadow-card` / `shadow-card-hover` /
      * `shadow-elevated` 不变，全部调用点自动升级。
      */
-    --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05), 0 1px 3px rgb(24 24 27 / 0.04);
-    --shadow-card-hover: 0 2px 4px rgb(24 24 27 / 0.05), 0 10px 24px rgb(24 24 27 / 0.09);
-    --shadow-elevated: 0 4px 10px rgb(24 24 27 / 0.05), 0 18px 44px rgb(24 24 27 / 0.11);
+    --shadow-card: 0 1px 2px rgb(24 24 27 / 0.04);
+    --shadow-card-hover: 0 2px 5px rgb(24 24 27 / 0.08);
+    --shadow-elevated: 0 4px 10px rgb(24 24 27 / 0.05), 0 14px 30px rgb(24 24 27 / 0.09);
     --shadow-dialog: 0 8px 24px rgb(24 24 27 / 0.1), 0 32px 80px rgb(24 24 27 / 0.18);
   }
 
@@ -121,8 +115,7 @@
 
     /* 品牌与功能色（深色下略微提亮，避免靛紫在近黑底上发闷） */
     --primary: 129 116 255; /* #8174FF */
-    /* 深色模式的 --primary 是 #8174FF（更亮），白字对比度本就更低，
-       故这里的渐变深端也相应下压，保证白字仍在 AA 以上。 */
+    /* 深色模式的 --primary 提亮用于文字和图标，深端保持较低明度以维持白字对比度。 */
     --primary-deep: 104 92 240; /* #685CF0 */
     --primary-foreground: 255 255 255;
     --success: 34 197 94;
@@ -133,9 +126,9 @@
     /* route 的别名定义在 :root，深色下自动跟着提亮后的 --primary 走，不必重复。 */
 
     /* ---- 海拔（深色版）---- 见 :root 里那段说明：深色**不能**沿用浅色那组值。 */
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.55);
-    --shadow-elevated: 0 4px 12px rgb(0 0 0 / 0.5), 0 20px 52px rgb(0 0 0 / 0.6);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.36);
+    --shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.46);
+    --shadow-elevated: 0 4px 12px rgb(0 0 0 / 0.48), 0 16px 38px rgb(0 0 0 / 0.56);
     --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.55), 0 36px 90px rgb(0 0 0 / 0.7);
   }
 
@@ -152,13 +145,16 @@
 
   body {
     background-color: rgb(var(--background));
-    /* 两团极淡的品牌光。第二团用 --primary-deep 而非另一个色相 ——
-       单色体系下层次靠明度，不靠再掺一支颜色（那正是上一轮跑偏的起点）。 */
-    background-image:
-      radial-gradient(circle at 12% -8%, rgb(var(--primary) / 0.07), transparent 30%),
-      radial-gradient(circle at 92% 6%, rgb(var(--primary-deep) / 0.05), transparent 28%);
     color: rgb(var(--text-primary));
-    font-family: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system,
+    font-family:
+      -apple-system,
+      BlinkMacSystemFont,
+      "SF Pro Text",
+      "SF Pro Display",
+      "Segoe UI",
+      "PingFang SC",
+      "Microsoft YaHei",
+      system-ui,
       sans-serif;
     font-size: 14px;
     line-height: 1.5;
@@ -173,7 +169,7 @@
 
   /* 等宽字体（端点/密钥/代码） */
   .font-mono {
-    font-family: "Cascadia Code", "Consolas", "Courier New", monospace;
+    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Code", Consolas, monospace;
   }
 
   /* 滚动条美化 */

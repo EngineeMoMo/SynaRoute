@@ -7,6 +7,7 @@ pub const AUTO_PREFIX: &str = "claude-synaroute-auto-";
 pub const TERMS_PREFIX: &str = "__routing_terms_";
 pub const MAX_GROUPS: usize = 16;
 pub const MAX_RULES: usize = 16;
+pub const MAX_FALLBACK_MODELS: usize = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -42,10 +43,14 @@ impl Default for Settings {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AffinityMode { #[default] Off, Turn, Session }
+pub enum AffinityMode { #[default] Off, Turn, Session, Cache }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PrivacyMode { #[default] Off, Warn, Block }
+pub enum PrivacyMode { #[default] Off, Warn, Block, Redact }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteStrategy { #[default] Smart, Ordered }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
@@ -75,7 +80,7 @@ pub struct ModelRef { pub key_id: String, pub model: String }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IntentRule { pub id: String, pub intent: String, pub model: String }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RouteGroup {
     pub id: String,
@@ -84,17 +89,27 @@ pub struct RouteGroup {
     pub default_model: String,
     pub judge: Option<ModelRef>,
     pub rules: Vec<IntentRule>,
+    #[serde(default)]
+    pub strategy: RouteStrategy,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback_models: Vec<String>,
 }
 impl RouteGroup {
     pub fn model_id(&self) -> String { format!("{AUTO_PREFIX}{}", self.id) }
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneRoute {
     pub category_id: CategoryType,
     pub primary_key_id: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affinity: Option<AffinityMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_mode: Option<PrivacyMode>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub group_strategies: BTreeMap<String, RouteStrategy>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -126,7 +141,8 @@ impl CategoryPolicy {
         for group in &self.groups {
             if !valid_id(&group.id) || !ids.insert(&group.id) || !valid_text(&group.name, 120)
                 || !valid_text(&group.default_model, 256) || is_auto_id(&group.default_model)
-                || group.rules.len() > MAX_RULES || group.enabled && group.judge.is_none() {
+                || group.rules.len() > MAX_RULES || group.fallback_models.len() > 8
+                || group.enabled && group.judge.is_none() {
                 return Err(invalid("自动路由组无效：检查名称、默认模型、判断模型和规则数量"));
             }
             if let Some(judge) = &group.judge {
@@ -140,6 +156,9 @@ impl CategoryPolicy {
                     || !valid_text(&rule.intent, 512) || !valid_text(&rule.model, 256) || is_auto_id(&rule.model) {
                     return Err(invalid("意图规则无效：每条需要唯一 ID、意图说明和真实模型"));
                 }
+            }
+            if group.fallback_models.len() > MAX_FALLBACK_MODELS || group.fallback_models.iter().any(|model| !valid_text(model, 256) || is_auto_id(model)) {
+                return Err(invalid("自动路由组的备用模型无效"));
             }
         }
         Ok(())
@@ -158,6 +177,9 @@ impl CategoryPolicy {
             }
             if group.rules.iter().any(|r| !models.contains(&r.model)) {
                 problems.push(format!("组「{}」有目标模型当前不可服务", group.name));
+            }
+            if group.fallback_models.iter().any(|model| !models.contains(model)) {
+                problems.push(format!("组「{}」有备用模型当前不可服务", group.name));
             }
             if group.enabled && !group.judge.as_ref().is_some_and(|j| enabled.iter().any(|k|
                 k.id == j.key_id && k.models.iter().any(|m| m.real_name == j.model))) {
@@ -179,6 +201,7 @@ impl Scene {
                 || row.primary_key_id.as_ref().is_some_and(|s| !valid_text(s, 128))
                 || row.model.as_ref().is_some_and(|s| !valid_text(s, 256))
                 || row.effort.as_ref().is_some_and(|s| !valid_effort(s))
+                || row.group_strategies.keys().any(|id| !valid_id(id))
                 || row.category_id != CategoryType::Codex && row.effort.is_some() {
                 return Err(invalid("场景分类重复或模型/档位无效"));
             }
@@ -206,7 +229,7 @@ mod tests {
     }
     #[test]
     fn virtual_ids_are_native_desktop_compatible() {
-        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Auto".into(), enabled: false, default_model:"real".into(), judge: None, rules: vec![] };
+        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Auto".into(), enabled: false, default_model:"real".into(), judge: None, rules: vec![], ..Default::default() };
         assert!(is_auto_id(&group.model_id()));
         assert!(crate::model::is_desktop_acceptable_model_id(&group.model_id()));
         assert!(!is_auto_id("claude-synaroute-auto-not-an-id"));

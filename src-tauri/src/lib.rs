@@ -2,6 +2,7 @@
 //! IPC 命令名与前端 src/lib/bridge.ts 严格对齐。
 
 mod agent_tools;
+mod account_discovery;
 mod aggregate;
 mod aggregate_phase;
 mod balance;
@@ -509,6 +510,21 @@ fn first_request_since(
 #[tauri::command]
 fn save_settings(state: tauri::State<AppState>, settings: UserPrefs) -> AppResult<()> {
     state.store.save_settings(settings)
+}
+
+/// 只读扫描本机明确支持的 Claude Code / Codex 登录文件。
+///
+/// 发现结果只包含账号标识、邮箱、订阅类型、到期时间和来源，不返回任何 token、密钥或原始
+/// JSON，也不把发现结果写入 Key 库或路由池。默认不自动执行，只由设置页按钮触发。
+#[tauri::command]
+fn discover_local_accounts(state: tauri::State<AppState>) -> account_discovery::AccountDiscoveryResult {
+    account_discovery::discover(&state.store)
+}
+
+/// 关闭或重新开启本机订阅账号发现。
+#[tauri::command]
+fn set_account_discovery_enabled(state: tauri::State<AppState>, enabled: bool) -> AppResult<()> {
+    state.store.set_account_discovery_enabled(enabled)
 }
 
 /// 切换「允许局域网访问代理」。**专用命令**，不走批量保存。
@@ -1309,6 +1325,8 @@ pub fn run() {
             get_event_trace,
             get_settings,
             save_settings,
+             discover_local_accounts,
+             set_account_discovery_enabled,
             set_auto_start,
             set_lan_exposure,
             get_onboarding_state,

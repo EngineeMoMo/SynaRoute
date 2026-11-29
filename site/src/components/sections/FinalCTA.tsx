@@ -15,25 +15,7 @@ export function FinalCTA() {
   return (
     <section className="py-16 sm:py-20 lg:py-24">
       <Container>
-        {/*
-          强调带，不再是「Hero 下半段的白卡复制」。三处改动：
-
-          1. `isolate` —— 🔴 原先那团光晕**一个像素都没渲染出来**：本容器有
-             `relative` 但不构成层叠上下文，于是 `-z-10` 的子元素被自己的
-             `bg-surface` 盖住了。Hero 那处同样写法能生效，只因为它的 section
-             没有背景色。加 `isolate` 让 z-index 在本容器内解算。
-          2. 底色从 `bg-surface` 换成 `bg-primary/8` + 主色描边 —— 白卡压在
-             #FAFAFA 上几乎看不出边界，而这是全页最后一个转化点，它需要有分量。
-             对比度已核：styles.css 量过 primary/8 这一档上 text-secondary 有
-             4.98~5.34，达标。
-          3. 海拔给 raised —— 它应该看起来是「浮起来的一块」。
-        */}
-        <div className="relative isolate overflow-hidden rounded-card border border-primary/30 bg-primary/8 px-6 py-14 text-center shadow-raised sm:px-10">
-          {/* 与 Hero 呼应的淡光晕，同样只有一处、无动画 */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-[radial-gradient(50%_60%_at_50%_0%,rgb(var(--primary)/0.16),transparent_70%)]"
-          />
+        <div className="relative overflow-hidden rounded-card border border-border bg-surface px-6 py-14 text-center shadow-raised sm:px-10">
 
           <LogoMark size={44} className="mx-auto" />
           {/* 标题拆两段并对中文锁 nowrap：不锁的话 390px 下会断成

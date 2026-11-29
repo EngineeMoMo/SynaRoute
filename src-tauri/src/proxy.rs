@@ -457,6 +457,17 @@ async fn handle_request_inner(
     // 下游请求协议（按 path 判定）：/messages=Anthropic，/responses=OpenAI Responses，否则 Chat。
     let downstream = downstream_protocol(&path);
 
+    let privacy_config = crate::store::routing::settings(&store)
+        .ok()
+        .and_then(|settings| settings.categories.get(&category).map(|policy| policy.privacy.clone()))
+        .unwrap_or_default();
+    if privacy_config.mode == crate::store::routing::config::PrivacyMode::Redact {
+        match crate::store::routing::privacy::prepare_request(&store, category, &req_json, downstream, &privacy_config) {
+            Ok((masked, _)) => req_json = masked,
+            Err(_) => return Ok(error_resp(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容无法安全遮罩，未发送给任何模型；请检查路由策略")),
+        }
+    }
+
     // 空客户端探测不应发给上游或污染熔断状态；合法的 count_tokens 请求保留。
     if is_contentless_probe(&req_json) {
         return Ok(error_resp(
@@ -587,6 +598,7 @@ async fn handle_request_inner(
                        was_truncated: Option<bool>,
                        usage: Option<crate::upstream::TokenUsage>| {
         route.served(store, key, &real_model);
+        route.observe_usage(store, usage.as_ref());
         store.route_profiles.record(key, &requested_model, &real_model, streaming, true, Some(status), elapsed);
         let detail = fmt_success_detail(
             &key.name,
@@ -4798,7 +4810,7 @@ mod tests {
         store.secrets.write().set("routing-privacy-e2e", "dummy").unwrap();
         let mut policy = CategoryPolicy::default();
         policy.privacy.mode = PrivacyMode::Block;
-        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Test".into(), enabled: true, default_model: "real".into(), judge: Some(ModelRef { key_id: "routing-privacy-e2e".into(), model: "real".into() }), rules: vec![IntentRule { id: "test".into(), intent: "test".into(), model: "real".into() }] };
+        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Test".into(), enabled: true, default_model: "real".into(), judge: Some(ModelRef { key_id: "routing-privacy-e2e".into(), model: "real".into() }), rules: vec![IntentRule { id: "test".into(), intent: "test".into(), model: "real".into() }], ..Default::default() };
         let auto = group.model_id(); policy.groups.push(group);
         routing::save_policy(&store, CategoryType::ClaudeCli, policy, None, 0).unwrap();
         let pm = ProxyManager::new(store.clone());

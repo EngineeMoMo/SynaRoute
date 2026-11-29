@@ -16,19 +16,64 @@
     "src-tauri/src/agent_tools.rs": 929,
     "src-tauri/src/aggregate.rs": 1184,
     "src-tauri/src/balance.rs": 1018,
-    "src-tauri/src/lib.rs": 1826,
-    "src-tauri/src/model.rs": 1934,
-    "src-tauri/src/proxy.rs": 2302,
+    "src-tauri/src/lib.rs": 1844,
+    "src-tauri/src/model.rs": 1941,
+    "src-tauri/src/proxy.rs": 2312,
     "src-tauri/src/secret.rs": 1071,
-    "src-tauri/src/service.rs": 1439,
-    "src-tauri/src/store.rs": 2467,
+    "src-tauri/src/service.rs": 1428,
+    "src-tauri/src/store.rs": 2481,
     "src-tauri/src/tools.rs": 1794,
     "src-tauri/src/upstream/convert.rs": 1656,
     "src-tauri/src/upstream/sse.rs": 1211,
     "src/components/KeyEditor.tsx": 1448,
-    "src/lib/i18n.ts": 1368,
+    "src/lib/i18n.ts": 1396,
+    "src/lib/mockData.ts": 925,
     "src/pages/BrainPage.tsx": 1135,
-    "src/pages/SettingsPage.tsx": 1839
+    "src/pages/SettingsPage.tsx": 1890
+  },
+  "raises": {
+    "src-tauri/src/lib.rs": {
+      "from": 1826,
+      "to": 1844,
+      "why": "账号发现需要后端命令、设置开关和前端同步接线，保留在统一 Tauri 入口才能维持现有 IPC 约束。",
+      "when": "2026-11-29"
+    },
+    "src-tauri/src/model.rs": {
+      "from": 1934,
+      "to": 1941,
+      "why": "统一配置档案与本机账号发现新增持久化设置，需要在模型默认值中兼容旧配置并保持反序列化安全。",
+      "when": "2026-11-29"
+    },
+    "src-tauri/src/proxy.rs": {
+      "from": 2302,
+      "to": 2312,
+      "why": "隐私遮罩必须在代理请求进入判断和上游转发链路前执行，接线放在代理主路径可避免调用方遗漏。",
+      "when": "2026-11-29"
+    },
+    "src-tauri/src/store.rs": {
+      "from": 2467,
+      "to": 2481,
+      "why": "账号发现开关和路由运行态需要沿用 Store 的原子持久化与陈旧快照保护，新增入口不能绕过状态一致性。",
+      "when": "2026-11-29"
+    },
+    "src/lib/i18n.ts": {
+      "from": 1368,
+      "to": 1396,
+      "why": "四项路由能力和账号发现都要提供中英文等价文案，集中词典扩展是现有界面语言约束的一部分。",
+      "when": "2026-11-29"
+    },
+    "src/lib/mockData.ts": {
+      "from": 0,
+      "to": 925,
+      "why": "统一配置档案、隐私预览和本机账号发现需要在无 Tauri 环境中复现真实状态，测试夹具因此超过新文件上限。",
+      "when": "2026-11-29"
+    },
+    "src/pages/SettingsPage.tsx": {
+      "from": 1839,
+      "to": 1890,
+      "why": "设置页新增账号发现开关、扫描结果和隐私说明，同时保留密钥库与局域网安全区域的状态反馈。",
+      "when": "2026-11-29"
+    }
   },
   "counters": {
     "bare_persist_calls": 3

@@ -5,6 +5,7 @@ import type { SessionMaintenanceProgress, SessionIdRepairPreview, SessionIdRepai
 import type {
   AggregatePreview,
   AggregateResult,
+  AccountDiscoveryResult,
   AppSettings,
   OnboardingState,
   FirstRequestProbe,
@@ -546,6 +547,10 @@ export const api = {
 
   // ---- 设置 ----
   getSettings: () => call<AppSettings>("get_settings", undefined, () => mockBridge.getSettings()),
+  discoverLocalAccounts: () =>
+    call<AccountDiscoveryResult>("discover_local_accounts", undefined, () => mockBridge.discoverLocalAccounts()),
+  setAccountDiscoveryEnabled: (enabled: boolean) =>
+    call<void>("set_account_discovery_enabled", { enabled }, () => mockBridge.setAccountDiscoveryEnabled(enabled)),
 
   /**
    * 保存**用户偏好**。入参是白名单类型 `UserPrefs` —— 后端自管字段（粘滞端口、

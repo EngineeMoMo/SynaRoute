@@ -326,12 +326,12 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
             </Tooltip>
           </>
         ) : (
-          // 启动是本页的主操作（UI-1）：给它渐变以拉开与「停止 / 切官方」的层级差。
+          // 启动是本页的主操作，保持与全局主按钮一致。
           // 停止按钮维持 outline 中性样式——破坏性/退出类操作不该比启动更抢眼。
           <Button
             size="sm"
             onClick={() => void startProxy()}
-            className="bg-gradient-to-r from-primary to-primary-deep"
+            className="bg-primary"
           >
             <Play size={14} /> {t("proxy.start")}
           </Button>

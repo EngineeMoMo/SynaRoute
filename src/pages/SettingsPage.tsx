@@ -18,6 +18,7 @@ import { persistPreferences } from "@/lib/prefsWriter";
 import { McpAddressList, mcpCategoryUrl } from "@/components/McpAddressList";
 import type {
   AppSettings,
+  AccountDiscoveryResult,
   McpStatus,
   ThemePref,
   CategoryType,
@@ -32,7 +33,7 @@ import {
   Settings as SettingsIcon,
   Sun, Moon, Monitor, ShieldCheck, Languages, ScrollText,
   Activity, RefreshCw, FolderOpen, Info, Plug, BookOpen, Copy, Check, X, Brain, MousePointerClick, MessageSquareDot, Timer,
-  Download, Upload, AlertTriangle, type LucideIcon,
+  Download, Upload, AlertTriangle, UserRound, type LucideIcon,
 } from "lucide-react";
 
 /** 设置页（主题 / 语言 / 自启 / 加密方式 / 局域网暴露 / 版本更新 / 日志路径） */
@@ -70,6 +71,8 @@ export function SettingsPage() {
   const [orphanCount, setOrphanCount] = useState<number | null>(null);
   const [pruning, setPruning] = useState(false);
   const [pruneConfirm, setPruneConfirm] = useState(false);
+  const [accountDiscovery, setAccountDiscovery] = useState<AccountDiscoveryResult | null>(null);
+  const [discoveringAccounts, setDiscoveringAccounts] = useState(false);
 
   /** 重新拉主口令状态。任何切换/解锁后都要调，UI 才不会显示陈旧态。 */
   const reloadMaster = async () => {
@@ -112,6 +115,30 @@ export function SettingsPage() {
       showToast("error", String((e as Error)?.message ?? e));
     } finally {
       setPruning(false);
+    }
+  };
+
+  const handleAccountDiscoveryToggle = (enabled: boolean) => {
+    if (!settings) return;
+    const previous = settings.accountDiscoveryEnabled;
+    setSettings({ ...settings, accountDiscoveryEnabled: enabled });
+    useStore.setState({ settings: { ...settings, accountDiscoveryEnabled: enabled } });
+    if (!enabled) setAccountDiscovery(null);
+    void api.setAccountDiscoveryEnabled(enabled).catch((error) => {
+      setSettings((current) => current ? { ...current, accountDiscoveryEnabled: previous } : current);
+      useStore.setState((state) => state.settings ? { settings: { ...state.settings, accountDiscoveryEnabled: previous } } : state);
+      showToast("error", String((error as Error)?.message ?? error));
+    });
+  };
+
+  const handleDiscoverAccounts = async () => {
+    setDiscoveringAccounts(true);
+    try {
+      setAccountDiscovery(await api.discoverLocalAccounts());
+    } catch (error) {
+      showToast("error", String((error as Error)?.message ?? error));
+    } finally {
+      setDiscoveringAccounts(false);
     }
   };
 
@@ -602,6 +629,51 @@ export function SettingsPage() {
               t={t}
               onToast={showToast}
             />
+
+            <ToggleRow
+              icon={UserRound}
+              title={t("settings.accountDiscoveryTitle")}
+              desc={t("settings.accountDiscoveryDesc")}
+              checked={settings?.accountDiscoveryEnabled ?? true}
+              onChange={handleAccountDiscoveryToggle}
+            />
+            <div className="ml-[26px] rounded-control border border-border bg-background/40 p-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 text-xs text-text-secondary">{t("settings.accountDiscoveryPrivacy")}</div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleDiscoverAccounts()}
+                  disabled={!settings?.accountDiscoveryEnabled || discoveringAccounts}
+                >
+                  {discoveringAccounts ? t("settings.accountDiscoveryScanning") : t("settings.accountDiscoveryAction")}
+                </Button>
+              </div>
+              {accountDiscovery && (
+                <div className="mt-2 space-y-2 border-t border-border pt-2">
+                  {accountDiscovery.disabledByEnvironment ? (
+                    <div className="text-xs text-warning">{t("settings.accountDiscoveryEnvDisabled")}</div>
+                  ) : accountDiscovery.accounts.length === 0 ? (
+                    <div className="text-xs text-text-muted">{t("settings.accountDiscoveryEmpty")}</div>
+                  ) : (
+                    accountDiscovery.accounts.map((account) => (
+                      <div key={account.id} className="rounded-control border border-border bg-surface px-2.5 py-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-text-primary">
+                          <span>{t(`settings.accountProvider.${account.provider}`)}</span>
+                          {account.subscriptionType && <span className="text-text-secondary">{account.subscriptionType}</span>}
+                        </div>
+                        {account.email && <div className="mt-0.5 text-xs text-text-secondary">{account.email}</div>}
+                        {account.expiresAt && <div className="mt-0.5 text-[11px] text-text-muted">{t("settings.accountDiscoveryExpires", { value: account.expiresAt })}</div>}
+                        <div className="mt-1 text-[11px] text-text-muted">{t(`settings.accountSource.${account.source}`)}</div>
+                      </div>
+                    ))
+                  )}
+                  {accountDiscovery.sources.some((source) => source.status === "unreadable") && (
+                    <div className="text-[11px] text-text-muted">{t("settings.accountDiscoveryUnreadable")}</div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* 孤儿密钥清理（UX#19 / P2-3）。
                 **只在有孤儿且已解锁时才出现**：没有残留就不该占位置；锁定态下后端返回的 0

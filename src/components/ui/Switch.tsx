@@ -26,7 +26,7 @@ export function Switch({
       className={cn(
         "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
         checked
-          ? "border-route bg-route shadow-sm shadow-route/25"
+          ? "border-route bg-route"
           : "border-border-strong/70 bg-surface-hover hover:border-border-strong"
       )}
       {...rest}

@@ -37,7 +37,7 @@ impl Runtime {
         }
         responses.entry(key).or_insert_with(|| ObservedResponse {
             position: state.position, model, fingerprint: state.fingerprint.clone(), observed: Instant::now(),
-            binding: Binding { key_id: key_id.into(), real_model: real_model.into(), ticket: lease.ticket },
+            binding: Binding { key_id: key_id.into(), real_model: real_model.into(), ticket: lease.ticket, cache_tokens: 0, cache_until: None },
         });
     }
 

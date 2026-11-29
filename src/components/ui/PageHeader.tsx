@@ -32,14 +32,14 @@ export function PageHeader({
         <div className="flex items-center gap-2.5">
           {Icon && (
             <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-primary/20 bg-primary/12 text-primary"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-border bg-surface-hover text-text-secondary"
               style={{ viewTransitionName: "page-icon" }}
             >
               <Icon size={17} aria-hidden="true" />
             </span>
           )}
           <h1
-            className="truncate text-lg font-semibold tracking-[-0.01em] text-text-primary"
+            className="truncate text-lg font-semibold tracking-[-0.02em] text-text-primary"
             style={{ viewTransitionName: "page-title" }}
           >
             {title}

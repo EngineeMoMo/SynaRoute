@@ -229,9 +229,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
               {k.name}
             </span>
             {isRoutingPrimary ? (
-              /* 主 Key 徽标用实心渐变（UI-1）：这是卡片列表里唯一需要「一眼找到」的标识，
-                 故给它全卡片最强的视觉权重。其余徽标一律保持低饱和的 /12 底色，
-                 渐变只用在这一处——铺开用就等于没有重点。
+              /* 主 Key 徽标固定在卡片顶部，保持与排序结果一致。
 
                  **判据是「路由意义上的主 Key」（首个启用 Key），不是 `priority === 0`。**
                  后端路由（`enabled_keys_sorted`）与状态条、托盘都用前者。用 priority===0 会在
@@ -243,7 +241,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
                  现在徽标恒定唯一，且与「实际先用哪条」严格一致。 */
               <Badge
                 variant="primary"
-                className="border-0 bg-gradient-to-r from-primary to-primary-deep text-primary-foreground"
+                className="border-0 bg-primary text-primary-foreground"
               >
                 {t("key.primary")}
               </Badge>

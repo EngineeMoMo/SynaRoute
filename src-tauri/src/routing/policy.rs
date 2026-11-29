@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Instant};
 
 #[derive(Clone, Default)]
-pub struct Decision { pub model: String, pub lease: Option<Lease>, pub keep_key: bool, continuation: Option<super::runtime::Binding> }
+pub struct Decision { pub model: String, pub lease: Option<Lease>, pub keep_key: bool, affinity: AffinityMode, continuation: Option<super::runtime::Binding> }
 
 fn reject(status: StatusCode, message: &str) -> Box<Response<ResBody>> {
     let mut response = Response::new(crate::proxy::full_body(bytes::Bytes::from(serde_json::json!({"type":"error","error":{"type":"routing_policy_error","message":message}}).to_string())));
@@ -24,7 +24,7 @@ pub async fn prepare(store: &Arc<Store>, category: CategoryType, body: &Value, p
     let policy = settings.categories.get(&category).cloned().unwrap_or_default();
     let automatic = super::config::is_auto_id(baseline);
     if policy.affinity == AffinityMode::Off && policy.privacy.mode == PrivacyMode::Off && !automatic {
-        return Ok(Decision { model:baseline.into(), lease:None, keep_key:false, continuation:None });
+        return Ok(Decision { model:baseline.into(), lease:None, keep_key:false, affinity:AffinityMode::Off, continuation:None });
     }
     privacy::enforce(store, category, body, protocol, &policy.privacy)
         .map_err(|_| reject(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容防护已拦截请求或无法完成检查，未发送给任何模型；请到 SynaRoute 路由策略查看状态"))?;
@@ -74,7 +74,7 @@ pub async fn prepare(store: &Arc<Store>, category: CategoryType, body: &Value, p
         activity.identity = identity.as_ref().map(|id| id.source).unwrap_or("unidentified").into();
         activity.selection = reason.into(); activity.selected_model = Some(model.clone()); activity.kept_key = None;
     });
-    Ok(Decision { model, lease, keep_key: policy.affinity != AffinityMode::Off, continuation: continuation.map(|response| response.binding) })
+    Ok(Decision { model, lease, keep_key: policy.affinity != AffinityMode::Off, affinity: policy.affinity, continuation: continuation.map(|response| response.binding) })
 }
 
 impl Decision {
@@ -85,6 +85,7 @@ impl Decision {
         }
         if !self.keep_key { return; }
         let Some(lease) = &self.lease else { return; };
+        if self.affinity == AffinityMode::Cache && !store.routing_runtime.cache_binding_is_warm(lease) { return; }
         let Some(binding) = store.routing_runtime.state(lease).and_then(|s| s.binding) else { return; };
         let Some(index) = candidates.iter().position(|k| k.id == binding.key_id && k.resolve_model(&self.model) == binding.real_model) else { return; };
         if index == 0 { return; }
@@ -98,6 +99,11 @@ impl Decision {
     }
     pub fn served(&self, store: &Store, key: &ProviderKey, real: &str) {
         if let Some(lease) = &self.lease { store.routing_runtime.served(lease, &key.id, real); }
+    }
+    pub fn observe_usage(&self, store: &Store, usage: Option<&crate::model::TokenUsage>) {
+        if let (Some(lease), Some(usage)) = (&self.lease, usage) {
+            store.routing_runtime.record_cache_usage(lease, usage);
+        }
     }
     pub fn observe_response(&self, store: &Store, key: &ProviderKey, real: &str, protocol: Protocol, body: &Value) {
         if protocol != Protocol::OpenaiResponses || key.protocol != protocol { return; }

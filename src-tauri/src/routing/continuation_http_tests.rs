@@ -60,7 +60,7 @@ async fn real_http_observes_native_responses_ids_for_json_and_sse() {
             models:vec![ModelInfo { real_name:"fixture-model".into(), source:"manual".into(), fetched_at:None, context_window:None, max_output_tokens:None }], ..Default::default() };
         store.upsert_key(key.clone()).unwrap(); store.secrets.write().set(&key.id, "fixture-secret").unwrap();
         let group = routing::config::RouteGroup { id:uuid::Uuid::new_v4().to_string(), name:"Fixture".into(), enabled:true, default_model:"fixture-model".into(),
-            judge:Some(routing::config::ModelRef { key_id:key.id.clone(), model:"fixture-model".into() }), rules:Vec::new() };
+            judge:Some(routing::config::ModelRef { key_id:key.id.clone(), model:"fixture-model".into() }), rules:Vec::new(), ..Default::default() };
         let model = group.model_id();
         routing::save_policy(&store, category, routing::config::CategoryPolicy { groups:vec![group], ..Default::default() }, None, 0).unwrap();
         store.set_proxy_port(category, 0).unwrap();

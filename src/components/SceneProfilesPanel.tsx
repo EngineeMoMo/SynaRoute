@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { api } from "@/lib/bridge";
 import { useT } from "@/lib/useT";
-import { ROUTING_EFFORTS, routingChoices, sceneMatches, type RoutingPolicyView, type RoutingScene, type RoutingSyncResult, type ScenePreview } from "@/lib/routingPolicies";
+import { ROUTING_EFFORTS, routingChoices, sceneMatches, type AffinityMode, type PrivacyMode, type RouteStrategy, type RoutingPolicyView, type RoutingScene, type RoutingSyncResult, type ScenePreview } from "@/lib/routingPolicies";
 import { RoutingField, RoutingSelect, routingInput } from "./routing/RoutingFields";
 
 export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
@@ -20,7 +20,8 @@ export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
   const save = async () => { if (!draft) return; accept(await api.saveRoutingScene(draft, draftRevision)); setDraft(null); setConfirm(null); onResult(t("routing.scene.saved"), []); };
   const routeLabel = (route: RoutingScene["routes"][number]) => {
     const row = data.categories.find((r) => r.categoryId === route.categoryId);
-    return [row?.keys.find((k) => k.id === route.primaryKeyId)?.name ?? route.primaryKeyId ?? t("routing.scene.keepPrimary"), route.model ?? t("routing.scene.follow"), ...(route.categoryId === "codex" ? [route.effort ?? t("routing.scene.noEffort")] : [])].join(" · ");
+    const strategies = Object.entries(route.groupStrategies ?? {}).map(([id, strategy]) => `${row?.policy.groups.find((group) => group.id === id)?.name ?? id}: ${t(`routing.intent.${strategy}`)}`).join(", ");
+    return [row?.keys.find((k) => k.id === route.primaryKeyId)?.name ?? route.primaryKeyId ?? t("routing.scene.keepPrimary"), route.model ?? t("routing.scene.follow"), ...(route.categoryId === "codex" ? [route.effort ?? t("routing.scene.noEffort")] : []), route.affinity ? t(`routing.affinity.${route.affinity}`) : t("routing.scene.keepAffinity"), route.privacyMode ? t(`routing.privacy.${route.privacyMode}`) : t("routing.scene.keepPrivacy"), ...(strategies ? [strategies] : [])].join(" · ");
   };
   return <section className="space-y-4">
     <p className="max-w-3xl text-sm leading-6 text-text-secondary">{t("routing.scene.hint")}</p>
@@ -42,6 +43,9 @@ export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
             <RoutingField label={t("routing.scene.primary")}><RoutingSelect value={route.primaryKeyId ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.keepPrimary") }, ...row.keys.filter((k) => k.enabled).map((k) => ({ value: k.id, label: k.name }))]} onChange={(e) => patch({ primaryKeyId: e.target.value || null })} /></RoutingField>
             <RoutingField label={t("routing.scene.model")}><RoutingSelect value={route.model ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.follow") }, ...routingChoices(row)]} onChange={(e) => patch({ model: e.target.value || null })} /></RoutingField>
             {row.categoryId === "codex" && <RoutingField label={t("routing.scene.effort")}><RoutingSelect value={route.effort ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.noEffort") }, ...ROUTING_EFFORTS.map((value) => ({ value, label: value }))]} onChange={(e) => patch({ effort: e.target.value || null })} /></RoutingField>}
+            <RoutingField label={t("routing.scene.affinity")}><RoutingSelect value={route.affinity ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.keepAffinity") }, ...["off", "turn", "session", "cache"].map((value) => ({ value, label: t(`routing.affinity.${value}`) }))]} onChange={(e) => patch({ affinity: (e.target.value || undefined) as AffinityMode | undefined })} /></RoutingField>
+            <RoutingField label={t("routing.scene.privacy")}><RoutingSelect value={route.privacyMode ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.keepPrivacy") }, ...["off", "warn", "block", "redact"].map((value) => ({ value, label: t(`routing.privacy.${value}`) }))]} onChange={(e) => patch({ privacyMode: (e.target.value || undefined) as PrivacyMode | undefined })} /></RoutingField>
+            {row.policy.groups.length > 0 && <div className="space-y-3 lg:col-span-3"><p className="text-xs font-medium text-text-secondary">{t("routing.scene.groupStrategies")}</p><div className="grid gap-3 md:grid-cols-2">{row.policy.groups.map((group) => <RoutingField key={group.id} label={group.name || group.id}><RoutingSelect value={route.groupStrategies?.[group.id] ?? ""} disabled={busy} options={[{ value: "", label: t("routing.scene.keepStrategy") }, ...["smart", "ordered"].map((value) => ({ value, label: t(`routing.intent.${value}`) }))]} onChange={(e) => { const next = { ...(route.groupStrategies ?? {}) }; if (e.target.value) next[group.id] = e.target.value as RouteStrategy; else delete next[group.id]; patch({ groupStrategies: next }); }} /></RoutingField>)}</div></div>}
           </div>}
         </div>;
       })}

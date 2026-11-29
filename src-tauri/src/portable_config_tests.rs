@@ -57,6 +57,7 @@ fn configured() -> Store {
                         model: "judge".into(),
                     }),
                     rules: vec![],
+                    ..Default::default()
                 }],
             },
         )]),
@@ -68,6 +69,7 @@ fn configured() -> Store {
                 primary_key_id: Some("provider".into()),
                 model: Some("target".into()),
                 effort: Some("high".into()),
+                ..Default::default()
             }],
         }],
         ..Default::default()

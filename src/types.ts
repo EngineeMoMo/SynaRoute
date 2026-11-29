@@ -554,6 +554,32 @@ export interface AppSettings {
    * （后端有保留防线）。前端别指望通过 update({ onboardingDone }) 生效。
    */
   onboardingDone?: boolean | null;
+  accountDiscoveryEnabled: boolean;
+}
+
+/** 本机订阅账号发现的单个结果。只包含展示所需元数据，不含任何凭据。 */
+export interface DiscoveredAccount {
+  id: string;
+  provider: "claude" | "codex";
+  email?: string | null;
+  subscriptionType?: string | null;
+  expiresAt?: string | null;
+  source: string;
+}
+
+export type AccountDiscoverySourceStatus = "found" | "missing" | "unreadable";
+
+export interface AccountDiscoverySource {
+  source: string;
+  status: AccountDiscoverySourceStatus;
+  accountCount: number;
+}
+
+export interface AccountDiscoveryResult {
+  enabled: boolean;
+  disabledByEnvironment: boolean;
+  accounts: DiscoveredAccount[];
+  sources: AccountDiscoverySource[];
 }
 
 /** 首启向导该不该显示，以及显示时需要的上下文（UX#1）。 */

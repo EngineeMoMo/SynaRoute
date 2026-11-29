@@ -2382,6 +2382,20 @@ impl Store {
         })
     }
 
+    /// 设置是否允许用户主动扫描本机订阅账号元数据。
+    ///
+    /// 账号发现不属于用户偏好批量保存路径。它读取本机登录文件，且拥有独立的隐私开关，
+    /// 因此必须绕过 `save_settings` 的旧快照保护链路，和其它后端自管开关保持一致。
+    pub fn set_account_discovery_enabled(&self, enabled: bool) -> AppResult<()> {
+        self.mutate_and_persist_if(|cfg| {
+            if cfg.settings.account_discovery_enabled == enabled {
+                return false;
+            }
+            cfg.settings.account_discovery_enabled = enabled;
+            true
+        })
+    }
+
     // ---- 厂商预设 CRUD ----
     pub fn list_vendors(&self) -> Vec<Vendor> {
         self.config.read().vendors.clone()

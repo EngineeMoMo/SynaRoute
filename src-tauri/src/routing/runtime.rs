@@ -1,13 +1,21 @@
 use super::config::{AffinityMode, RouteGroup, SceneRoute};
-use crate::model::CategoryType;
+use crate::model::{CategoryType, TokenUsage};
 use parking_lot::{Mutex, ReentrantMutex};
 use serde::Serialize;
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}, time::{Duration, Instant}};
 
 pub const SESSION_TTL: Duration = Duration::from_secs(24 * 3600);
+pub const CACHE_AFFINITY_MIN_TOKENS: u64 = 1_024;
+pub const CACHE_AFFINITY_COLD_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_SESSIONS: usize = 1024;
 #[derive(Clone, Debug)]
-pub struct Binding { pub key_id: String, pub real_model: String, pub ticket: u64 }
+pub struct Binding {
+    pub key_id: String,
+    pub real_model: String,
+    pub ticket: u64,
+    pub cache_tokens: u64,
+    pub cache_until: Option<Instant>,
+}
 #[derive(Clone, Debug)]
 pub struct TurnState {
     pub turn: String,
@@ -102,7 +110,7 @@ impl Runtime {
             state.position = position;
             state.generation = self.next();
             state.model = None;
-            if mode != AffinityMode::Session { state.binding = None; }
+            if !matches!(mode, AffinityMode::Session | AffinityMode::Cache) { state.binding = None; }
         }
         state.touched = Instant::now();
         Some(Lease { session: session.into(), turn: turn.into(), generation: state.generation, category, ticket: self.next(), failed: Arc::new(AtomicBool::new(false)), upstream: None })
@@ -124,9 +132,26 @@ impl Runtime {
                 && state.binding.as_ref().is_none_or(|b| b.ticket <= lease.ticket) {
                 if lease.failed.load(Ordering::Acquire) { return; }
                 state.previous_model = state.model.clone();
-                state.binding = Some(Binding { key_id: key_id.into(), real_model: real_model.into(), ticket: lease.ticket });
+                state.binding = Some(Binding { key_id: key_id.into(), real_model: real_model.into(), ticket: lease.ticket, cache_tokens: 0, cache_until: None });
             }
         }
+    }
+    pub fn record_cache_usage(&self, lease: &Lease, usage: &TokenUsage) {
+        let cache_tokens = usage.cache_read.saturating_add(usage.cache_creation);
+        let mut sessions = self.sessions.lock();
+        let Some(state) = sessions.get_mut(&(lease.category, lease.session.clone())) else { return; };
+        let Some(binding) = state.binding.as_mut() else { return; };
+        if state.generation != lease.generation || state.turn != lease.turn || binding.ticket != lease.ticket || lease.failed.load(Ordering::Acquire) {
+            return;
+        }
+        binding.cache_tokens = cache_tokens;
+        binding.cache_until = (cache_tokens >= CACHE_AFFINITY_MIN_TOKENS).then(|| Instant::now() + CACHE_AFFINITY_COLD_TTL);
+    }
+    pub fn cache_binding_is_warm(&self, lease: &Lease) -> bool {
+        self.sessions.lock().get(&(lease.category, lease.session.clone()))
+            .filter(|state| state.generation == lease.generation && state.turn == lease.turn)
+            .and_then(|state| state.binding.as_ref())
+            .is_some_and(|binding| binding.cache_tokens >= CACHE_AFFINITY_MIN_TOKENS && binding.cache_until.is_some_and(|until| until > Instant::now()))
     }
     pub fn failed(&self, lease: &Lease) {
         lease.failed.store(true, Ordering::Release);
@@ -232,5 +257,39 @@ mod tests {
         assert!(rt.state(&changed).unwrap().binding.is_none());
         rt.failed(&changed); rt.served(&changed, "x", "m");
         assert!(rt.state(&changed).unwrap().binding.is_none());
+    }
+
+    #[test]
+    fn cache_affinity_requires_the_threshold_before_becoming_warm() {
+        let rt = Runtime::default();
+        let first = rt.begin(CategoryType::Codex, "cache", "1", 1, "cfg", AffinityMode::Cache).unwrap();
+        rt.choose(&first, "model");
+        rt.served(&first, "key-a", "model");
+        assert!(!rt.cache_binding_is_warm(&first));
+        rt.record_cache_usage(&first, &TokenUsage { input: 100, output: 1, cache_read: CACHE_AFFINITY_MIN_TOKENS - 1, cache_creation: 0 });
+        assert!(!rt.cache_binding_is_warm(&first));
+        rt.record_cache_usage(&first, &TokenUsage { input: 100, output: 1, cache_read: CACHE_AFFINITY_MIN_TOKENS, cache_creation: 0 });
+        assert!(rt.cache_binding_is_warm(&first));
+    }
+
+    #[test]
+    fn failed_cache_candidate_cannot_rewrite_affinity_and_expiry_releases_it() {
+        let rt = Runtime::default();
+        let first = rt.begin(CategoryType::Codex, "cache", "1", 1, "cfg", AffinityMode::Cache).unwrap();
+        rt.choose(&first, "model");
+        rt.served(&first, "key-a", "model");
+        rt.record_cache_usage(&first, &TokenUsage { input: 100, output: 1, cache_read: CACHE_AFFINITY_MIN_TOKENS, cache_creation: 0 });
+        assert!(rt.cache_binding_is_warm(&first));
+        rt.failed(&first);
+        assert!(rt.state(&first).unwrap().binding.is_none());
+
+        let second = rt.begin(CategoryType::Codex, "cache", "2", 2, "cfg", AffinityMode::Cache).unwrap();
+        assert!(rt.state(&second).unwrap().binding.is_none());
+        rt.choose(&second, "model");
+        rt.served(&second, "key-b", "model");
+        rt.record_cache_usage(&second, &TokenUsage { input: 100, output: 1, cache_read: CACHE_AFFINITY_MIN_TOKENS, cache_creation: 0 });
+        rt.sessions.lock().get_mut(&(CategoryType::Codex, "cache".into())).unwrap()
+            .binding.as_mut().unwrap().cache_until = Some(Instant::now() - Duration::from_secs(1));
+        assert!(!rt.cache_binding_is_warm(&second));
     }
 }

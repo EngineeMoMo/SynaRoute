@@ -24,7 +24,7 @@ export function SensitiveContentPanel({ category, value, onChange, terms, onTerm
   };
   return <section className="space-y-4">
     <p className="max-w-3xl text-sm leading-6 text-text-secondary">{t("routing.privacy.hint")}</p>
-    <div className="max-w-lg"><RoutingField label={t("routing.privacy")}><RoutingSelect value={value.mode} disabled={busy} options={["off", "warn", "block"].map((value) => ({ value, label: t(`routing.privacy.${value}`) }))} onChange={(e) => onChange({ ...value, mode: e.target.value as PrivacyMode })} /></RoutingField></div>
+    <div className="max-w-lg"><RoutingField label={t("routing.privacy")}><RoutingSelect value={value.mode} disabled={busy} options={["off", "warn", "block", "redact"].map((value) => ({ value, label: t(`routing.privacy.${value}`) }))} onChange={(e) => onChange({ ...value, mode: e.target.value as PrivacyMode })} /></RoutingField></div>
     <div className="space-y-2">{(["credentials", "emails", "phones"] as const).map((field) => <label key={field} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value[field]} disabled={busy} onChange={(e) => { setResult(null); onChange({ ...value, [field]: e.target.checked }); }} />{t(`routing.privacy.${field}`)}</label>)}</div>
     <div className="space-y-2 border-t border-border pt-4">
       <p className="text-xs text-text-secondary">{t("routing.privacy.termCount", { n: value.termCount })}</p>

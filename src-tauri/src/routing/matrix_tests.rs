@@ -56,7 +56,7 @@ impl Fixture {
         let key = ProviderKey { id: uuid::Uuid::new_v4().to_string(), category_id: CategoryType::Codex, base_url: endpoint, protocol, enabled: true,
             models: ["judge", "target", "default"].into_iter().map(|name| ModelInfo { real_name: name.into(), source: "manual".into(), fetched_at: None, context_window: None, max_output_tokens: None }).collect(), ..Default::default() };
         store.upsert_key(key.clone()).unwrap(); store.secrets.write().set(&key.id, "dummy-test-secret").unwrap();
-        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Test".into(), enabled: true, default_model: "default".into(), judge: Some(ModelRef { key_id: key.id.clone(), model: "judge".into() }), rules: vec![IntentRule { id: "tests".into(), intent: "write unit tests".into(), model: "target".into() }] };
+        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name: "Test".into(), enabled: true, default_model: "default".into(), judge: Some(ModelRef { key_id: key.id.clone(), model: "judge".into() }), rules: vec![IntentRule { id: "tests".into(), intent: "write unit tests".into(), model: "target".into() }], ..Default::default() };
         Self { dir, store, key, group, count, bodies, server }
     }
     fn identity(&self) -> Identity { Identity { session: "session".into(), turn: "turn".into(), position: 1, new_turn: true, prompt: Some("write tests".into()), source: "explicit" } }

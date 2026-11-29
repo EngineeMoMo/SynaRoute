@@ -100,12 +100,113 @@ fn collect_text(body: &Value, protocol: Protocol, merge_blocks: bool) -> AppResu
             text_values(value, &mut parts, &mut unscanned, merge_blocks);
         }
     }
-    if body.get("previous_response_id").is_some_and(|v| !v.is_null()) { unscanned = true; }
     let total = parts.iter().try_fold(0usize, |size, s| size.checked_add(s.len()))
         .filter(|size| *size <= MAX_TEXT_BYTES).ok_or_else(|| invalid("文本超过敏感内容检查上限，未发送请求"))?;
     let mut text = String::with_capacity(total);
     for part in parts { text.push_str(&part); }
     Ok((text, unscanned))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RedactScope { Content, Arguments }
+
+fn protected_key(key: &str) -> bool {
+    matches!(key, "id" | "call_id" | "tool_use_id" | "tool_call_id" | "name" | "role" | "type" | "model" | "cache_control" | "source" | "signature" | "encrypted_content")
+}
+
+fn argument_field(kind: &str, key: &str) -> bool {
+    key == "arguments" || kind == "tool_use" && key == "input"
+}
+
+fn redact_value(value: &mut Value, scope: RedactScope, config: &PrivacyConfig, terms: &[String]) -> AppResult<()> {
+    match value {
+        Value::String(text) => {
+            let result = detectors::scan(text, config, terms);
+            if result.limited { return Err(invalid("敏感内容命中数量超过遮罩上限，未发送请求")); }
+            if !result.findings.is_empty() { *text = result.redacted; }
+        }
+        Value::Array(values) => {
+            for value in values { redact_value(value, scope, config, terms)?; }
+        }
+        Value::Object(object) => {
+            let kind = object.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
+            let keys: Vec<String> = object.keys().cloned().collect();
+            for key in keys {
+                // Protocol metadata stays intact at every nesting level. Tool arguments are
+                // user data, but fields such as `signature`, `id`, and `type` can still be
+                // interpreted by an upstream parser when they appear inside that data.
+                if protected_key(&key) { continue; }
+                if scope == RedactScope::Arguments {
+                    let key_scan = detectors::scan(&key, config, terms);
+                    if key_scan.limited || !key_scan.findings.is_empty() {
+                        return Err(invalid("工具参数名称无法安全遮罩，未发送请求"));
+                    }
+                }
+                let child_scope = if scope == RedactScope::Arguments || argument_field(&kind, &key) {
+                    RedactScope::Arguments
+                } else {
+                    RedactScope::Content
+                };
+                if let Some(child) = object.get_mut(&key) { redact_value(child, child_scope, config, terms)?; }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn record_outcome(store: &Store, category: CategoryType, config: &PrivacyConfig, result: &Outcome, blocked: bool) {
+    store.routing_runtime.update(category, |activity| {
+        activity.checked = activity.checked.saturating_add(1);
+        activity.blocked = activity.blocked.saturating_add(u64::from(blocked));
+        activity.privacy = if blocked { "blocked" }
+            else if config.mode == PrivacyMode::Redact && !result.counts.is_empty() { "redacted" }
+            else if !result.counts.is_empty() { "warned" }
+            else if result.unscanned { "partial" }
+            else { "checked" }.into();
+        activity.findings = result.counts.clone();
+    });
+}
+
+pub fn prepare_request(store: &Store, category: CategoryType, body: &Value, protocol: Protocol, config: &PrivacyConfig) -> AppResult<(Value, Outcome)> {
+    if config.mode == PrivacyMode::Off { return Ok((body.clone(), Outcome::default())); }
+    let checked = terms(store, config).and_then(|terms| scan_request(body, protocol, config, &terms));
+    match checked {
+        Ok(result) => {
+            let blocked = config.mode == PrivacyMode::Block && !result.counts.is_empty();
+            if blocked { record_outcome(store, category, config, &result, true); return Err(invalid("敏感内容防护已拦截本次请求，未发送给判断模型或业务上游；请在路由策略中检查命中类型")); }
+            if config.mode == PrivacyMode::Redact && result.unscanned {
+                record_outcome(store, category, config, &result, true);
+                return Err(invalid("遮罩模式无法确认图片、附件或加密推理内容，未发送请求"));
+            }
+            let next = if config.mode == PrivacyMode::Redact && !result.counts.is_empty() {
+                let terms = terms(store, config)?;
+                let mut next = body.clone();
+                let fields: &[&str] = match protocol {
+                    Protocol::Anthropic => &["system", "messages", "tools"],
+                    Protocol::OpenaiChat => &["messages", "tools", "functions"],
+                    Protocol::OpenaiResponses => &["instructions", "input", "tools"],
+                };
+                let object = next.as_object_mut().ok_or_else(|| invalid("请求不是有效的 JSON 对象，无法执行敏感内容遮罩"))?;
+                for field in fields {
+                    if let Some(value) = object.get_mut(*field) { redact_value(value, RedactScope::Content, config, &terms)?; }
+                }
+                next
+            } else { body.clone() };
+            record_outcome(store, category, config, &result, false);
+            Ok((next, result))
+        }
+        Err(error) => {
+            let result = Outcome { unscanned: true, ..Default::default() };
+            let blocked = matches!(config.mode, PrivacyMode::Block | PrivacyMode::Redact);
+            store.routing_runtime.update(category, |activity| {
+                activity.privacy = "scan_failed".into();
+                activity.findings.clear();
+                activity.blocked = activity.blocked.saturating_add(u64::from(blocked));
+            });
+            if blocked { Err(error) } else { Ok((body.clone(), result)) }
+        }
+    }
 }
 
 pub fn scan_request(body: &Value, protocol: Protocol, config: &PrivacyConfig, terms: &[String]) -> AppResult<Outcome> {
@@ -125,29 +226,7 @@ pub fn scan_request(body: &Value, protocol: Protocol, config: &PrivacyConfig, te
 }
 
 pub fn enforce(store: &Store, category: CategoryType, body: &Value, protocol: Protocol, config: &PrivacyConfig) -> AppResult<Outcome> {
-    if config.mode == PrivacyMode::Off { return Ok(Outcome::default()); }
-    let checked = terms(store, config).and_then(|terms| scan_request(body, protocol, config, &terms));
-    match checked {
-        Ok(result) => {
-            let blocked = config.mode == PrivacyMode::Block && !result.counts.is_empty();
-            store.routing_runtime.update(category, |activity| {
-                activity.checked = activity.checked.saturating_add(1);
-                activity.blocked = activity.blocked.saturating_add(u64::from(blocked));
-                activity.privacy = if blocked { "blocked" } else if !result.counts.is_empty() { "warned" } else if result.unscanned { "partial" } else { "checked" }.into();
-                activity.findings = result.counts.clone();
-            });
-            if blocked { return Err(invalid("敏感内容防护已拦截本次请求，未发送给判断模型或业务上游；请在路由策略中检查命中类型")); }
-            Ok(result)
-        }
-        Err(error) => {
-            store.routing_runtime.update(category, |activity| {
-                activity.privacy = "scan_failed".into();
-                activity.findings.clear();
-                activity.blocked = activity.blocked.saturating_add(u64::from(config.mode == PrivacyMode::Block));
-            });
-            if config.mode == PrivacyMode::Block { Err(error) } else { Ok(Outcome { unscanned: true, ..Default::default() }) }
-        }
-    }
+    prepare_request(store, category, body, protocol, config).map(|(_, outcome)| outcome)
 }
 
 #[tauri::command]
@@ -268,5 +347,88 @@ mod tests {
         assert!(result.unscanned);
         assert_eq!(result.counts.get("api_key"), Some(&1));
         assert!(scan_request(&Value::Null, Protocol::Anthropic, &PrivacyConfig::default(), &[]).is_err());
+    }
+
+    #[test]
+    fn redact_request_preserves_protocol_fields_and_masks_user_content() {
+        let dir = std::env::temp_dir().join(format!("sr-redact-{}", uuid::Uuid::new_v4()));
+        let store = Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap();
+        let token = format!("sk-proj-{}", "A".repeat(32));
+        let body = json!({
+            "model": "fixture-model",
+            "messages": [{"role":"user", "content":[{"type":"text", "text":token}]}],
+            "tools": [{"name":"keep_this_tool", "input_schema":{"type":"object"}}]
+        });
+        let config = PrivacyConfig { mode: PrivacyMode::Redact, ..Default::default() };
+        let (masked, outcome) = prepare_request(&store, CategoryType::ClaudeCli, &body, Protocol::Anthropic, &config).unwrap();
+        assert_eq!(masked["model"], "fixture-model");
+        assert_eq!(masked["messages"][0]["role"], "user");
+        assert_eq!(masked["messages"][0]["content"][0]["text"], "[REDACTED]");
+        assert_eq!(masked["tools"][0]["name"], "keep_this_tool");
+        assert_eq!(outcome.counts.get("api_key"), Some(&1));
+        assert!(!masked.to_string().contains(&token));
+        drop(store); std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn redact_request_masks_tool_arguments_without_changing_argument_names() {
+        let dir = std::env::temp_dir().join(format!("sr-redact-tool-{}", uuid::Uuid::new_v4()));
+        let store = Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap();
+        let token = format!("sk-proj-{}", "B".repeat(32));
+        let body = json!({"messages":[{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":{"api_key_value":token}}}]}]});
+        let config = PrivacyConfig { mode: PrivacyMode::Redact, ..Default::default() };
+        let (masked, _) = prepare_request(&store, CategoryType::ClaudeCli, &body, Protocol::OpenaiChat, &config).unwrap();
+        assert_eq!(masked["messages"][0]["tool_calls"][0]["function"]["name"], "lookup");
+        assert_eq!(masked["messages"][0]["tool_calls"][0]["function"]["arguments"]["api_key_value"], "[REDACTED]");
+        drop(store); std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn redact_request_preserves_protocol_fields_inside_nested_tool_arguments() {
+        let dir = std::env::temp_dir().join(format!("sr-redact-protocol-fields-{}", uuid::Uuid::new_v4()));
+        let store = Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap();
+        let token = format!("sk-proj-{}", "C".repeat(32));
+        let body = json!({
+            "messages": [{
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                        "name": "lookup",
+                        "arguments": {
+                            "payload": {
+                                "signature": token,
+                                "encrypted_content": token,
+                                "cache_control": {"type": "ephemeral"},
+                                "tool_use_id": "toolu_2",
+                                "tool_call_id": "call_2",
+                                "id": "nested-id",
+                                "type": "user-data-type",
+                                "role": "user",
+                                "name": "nested-name",
+                                "model": "nested-model",
+                                "safe_value": token
+                            }
+                        }
+                    }
+                }]
+            }]
+        });
+        let config = PrivacyConfig { mode: PrivacyMode::Redact, ..Default::default() };
+        let (masked, _) = prepare_request(&store, CategoryType::ClaudeCli, &body, Protocol::OpenaiChat, &config).unwrap();
+        let payload = &masked["messages"][0]["tool_calls"][0]["function"]["arguments"]["payload"];
+        assert_eq!(payload["signature"], token);
+        assert_eq!(payload["encrypted_content"], token);
+        assert_eq!(payload["cache_control"]["type"], "ephemeral");
+        assert_eq!(payload["tool_use_id"], "toolu_2");
+        assert_eq!(payload["tool_call_id"], "call_2");
+        assert_eq!(payload["id"], "nested-id");
+        assert_eq!(payload["type"], "user-data-type");
+        assert_eq!(payload["role"], "user");
+        assert_eq!(payload["name"], "nested-name");
+        assert_eq!(payload["model"], "nested-model");
+        assert_eq!(payload["safe_value"], "[REDACTED]");
+        drop(store); std::fs::remove_dir_all(dir).ok();
     }
 }

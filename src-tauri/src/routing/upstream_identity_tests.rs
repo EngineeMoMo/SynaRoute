@@ -22,7 +22,7 @@ impl Fixture {
         crate::service::save_key(&store, key.clone()).unwrap();
         crate::service::save_secret(&store, &key.id, "fixture-secret-a").unwrap();
         let group = config::RouteGroup { id:uuid::Uuid::new_v4().to_string(), name:"Fixture".into(), enabled:true, default_model:"fixture-model".into(),
-            judge:Some(config::ModelRef { key_id:key.id.clone(), model:"fixture-model".into() }), rules:Vec::new() };
+            judge:Some(config::ModelRef { key_id:key.id.clone(), model:"fixture-model".into() }), rules:Vec::new(), ..Default::default() };
         let model = group.model_id();
         routing::save_policy(&store, key.category_id, config::CategoryPolicy { groups:vec![group], ..Default::default() }, None, 0).unwrap();
         Self { directory, store, key, model }

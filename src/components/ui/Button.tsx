@@ -3,14 +3,14 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium shadow-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-[background-color,border-color,color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:opacity-80 disabled:pointer-events-none disabled:opacity-50 select-none",
   {
     variants: {
       variant: {
         primary:
-          "bg-primary text-primary-foreground shadow-primary/20 hover:bg-primary/90 hover:shadow-primary/30",
+          "bg-primary text-primary-foreground hover:bg-primary/90",
         route:
-          "bg-route text-route-foreground shadow-route/20 hover:bg-route-deep hover:shadow-route/30",
+          "bg-route text-route-foreground hover:bg-route-deep",
         secondary:
           "border border-border bg-surface-elevated text-text-primary hover:border-border-strong hover:bg-surface-hover",
         subtle:
@@ -18,7 +18,7 @@ const buttonVariants = cva(
         ghost:
           "text-text-secondary hover:bg-surface-hover hover:text-text-primary hover:shadow-none",
         danger:
-          "bg-danger text-white shadow-danger/20 hover:bg-danger/90 hover:shadow-danger/30",
+          "bg-danger text-white hover:bg-danger/90",
         "danger-outline":
           "border border-danger/40 bg-transparent text-danger hover:border-danger/60 hover:bg-danger/8 hover:shadow-none",
         outline:

@@ -136,7 +136,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
           {/* 头部：进度指示 */}
           <div className="border-b border-border/80 px-5 py-4">
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-gradient-to-br from-primary to-primary-deep text-primary-foreground shadow-sm shadow-primary/25">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary text-primary-foreground">
                 <Waypoints size={17} />
               </div>
               <div className="min-w-0 flex-1">

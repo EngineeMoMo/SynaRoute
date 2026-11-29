@@ -18,19 +18,11 @@ export function Hero() {
   const lockWrap = lang === "zh" ? "whitespace-nowrap" : undefined;
 
   return (
-    <section className="relative overflow-hidden pt-28 sm:pt-32 lg:pt-36">
-      {/* 背景装饰：一团很淡的主色光晕。刻意只有一处、无动画 ——
-          模板第 7.2 节禁止大面积高饱和渐变，这里只用来把视线引向首屏中部。
-          0.14 → 0.18：全站唯一一处色彩深度，原值在 #FAFAFA 上几乎看不出来，
-          而它承担的正是「首屏不是一张白纸」这件事。仍远低于「大面积高饱和」。 */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px] bg-[radial-gradient(60%_60%_at_50%_0%,rgb(var(--primary)/0.18),transparent_70%)]"
-      />
+    <section className="relative overflow-hidden pt-24 sm:pt-28 lg:pt-32">
 
       <Container>
         <div className="mx-auto max-w-4xl text-center">
-          <p className="animate-fade-in inline-flex items-center rounded-pill border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-text-secondary">
+          <p className="animate-fade-in text-sm font-medium text-text-secondary">
             {t("hero.badge")}
           </p>
 
@@ -44,7 +36,7 @@ export function Hero() {
                 640px 起 hero(56px)。锁了 nowrap 的中文段在 36px 下要 325px，
                 而 320px 视口的容器只有 280px，不降档就会被裁掉右半句
               · max-w-4xl（不是 3xl）给 3.5rem 的字号留够横向空间 */}
-          <h1 className="animate-fade-up mt-6 text-balance text-hero-xs font-bold text-text-primary xs:text-hero-sm sm:text-hero">
+          <h1 className="animate-fade-up mt-5 text-balance text-hero-xs font-semibold tracking-[-0.04em] text-text-primary xs:text-hero-sm sm:text-hero">
             <span className={lockWrap}>{t("hero.titleLead")}</span>
             <span className={lockWrap}>{t("hero.titleTail")}</span>
           </h1>

@@ -72,7 +72,7 @@ mod tests {
     use crate::model::ModelInfo;
     #[test]
     fn groups_do_not_invent_keys_or_override_explicit_models() {
-        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name:"Work".into(), enabled:true, default_model:"real".into(), judge:None, rules:vec![] };
+        let group = RouteGroup { id: uuid::Uuid::new_v4().to_string(), name:"Work".into(), enabled:true, default_model:"real".into(), judge:None, rules:vec![], ..Default::default() };
         let key = ProviderKey { enabled:true, models:vec![ModelInfo { real_name:"real".into(), source:"manual".into(), fetched_at:None, context_window:Some(64000), max_output_tokens:None }], ..Default::default() };
         let models = advertised_for(std::slice::from_ref(&key), std::slice::from_ref(&group));
         assert_eq!(models[0].outward, "real");

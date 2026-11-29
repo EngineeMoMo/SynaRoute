@@ -52,11 +52,7 @@
     --primary-foreground: 255 255 255;
     /* 实心按钮/徽标的底色。浅色下与 --primary 同值；深色下见 .dark 的说明。 */
     --primary-solid: 109 94 247;
-    /* 渐变/强调的深端。**必须定义**：共享的 tailwind.config.js 早就注册了
-       `primary.deep → rgb(var(--primary-deep))`，而官网这份变量块此前没有它 ——
-       任何人写 `to-primary-deep` 都会生成一条 `var(--primary-deep)` 未定义的声明，
-       表现是「整条 background/color 直接失效」，而 check-opacity.mjs 只扫透明度
-       修饰符、压根不进那个集合，抓不到。值与桌面应用 src/styles.css 一致。 */
+    /* 品牌色深端，供使用量图表和少量需要层次的强调样式使用。 */
     --primary-deep: 88 72 228; /* #5848E4，白字 6.07:1 */
     --success: 34 197 94;
     --warning: 245 158 11;
@@ -68,10 +64,10 @@
        几乎看不见（两色本身只差 1.04:1），于是全站 30 余处 `hover:shadow-card-hover`
        实际上没有可感反馈。这里分成两档并加第二段扩散，让「静止」与「抬起」拉开。
        深色版见 .dark —— 那边不能沿用同一组值，理由写在那里。 */
-    --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05), 0 1px 3px rgb(24 24 27 / 0.04);
-    --shadow-card-hover: 0 2px 4px rgb(24 24 27 / 0.05), 0 10px 24px rgb(24 24 27 / 0.09);
+    --shadow-card: 0 1px 2px rgb(24 24 27 / 0.04);
+    --shadow-card-hover: 0 2px 5px rgb(24 24 27 / 0.08);
     /* 最高一档：只给「浮在页面之上」的东西 —— Hero 主图、截图、灯箱、下拉面板 */
-    --shadow-raised: 0 4px 10px rgb(24 24 27 / 0.05), 0 18px 44px rgb(24 24 27 / 0.11);
+    --shadow-raised: 0 4px 10px rgb(24 24 27 / 0.05), 0 14px 30px rgb(24 24 27 / 0.09);
   }
 
   .dark {
@@ -92,7 +88,7 @@
        提亮是为了「主色当文字/图标画在近黑底上」那种用法，与「白字压在主色块上」诉求相反。
        故按钮底色单独一档，取比品牌色略深的值 → 白字 5.1:1。浅色模式两者同值，观感不变。 */
     --primary-solid: 99 85 242; /* #6355F2 */
-    /* 渐变/强调的深端，同 :root 的说明。深色下比 --primary 略深即可。 */
+    /* 深色下保持较低明度，以维持白字对比度。 */
     --primary-deep: 104 92 240; /* #685CF0 */
     --success: 34 197 94;
     --warning: 245 158 11;
@@ -110,9 +106,9 @@
        `overflow-hidden` + 一张铺满的 <img>，inset 阴影画在背景之上、内容之下，
        会被图片整个盖住 —— 那正是最需要海拔的几个元素。边框提亮由
        `--border-strong` 承担（下面那条）。 */
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.55);
-    --shadow-raised: 0 4px 12px rgb(0 0 0 / 0.5), 0 20px 52px rgb(0 0 0 / 0.6);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.36);
+    --shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.46);
+    --shadow-raised: 0 4px 12px rgb(0 0 0 / 0.48), 0 16px 38px rgb(0 0 0 / 0.56);
   }
 
   * {

@@ -27,10 +27,7 @@ export default {
         "text-muted": "rgb(var(--text-muted) / <alpha-value>)",
         primary: {
           DEFAULT: "rgb(var(--primary) / <alpha-value>)",
-          // 渐变深端（UI-1）。注册成 primary.deep 后 `to-primary-deep` 才会生成 CSS——
-          // 不注册就写这个类名，属于本仓踩过两次的「静默失效」：不报错、只是零 CSS。
-          // 为什么是「深」而不是方案里写的「浅」：见 styles.css 里 --primary-deep 的注释
-          //（往亮处渐变会让白字对比度跌破 WCAG AA）。
+          // 品牌色深端，供图表和少量强调样式复用，并由 token parity 检查两端一致。
           deep: "rgb(var(--primary-deep) / <alpha-value>)",
           foreground: "rgb(var(--primary-foreground) / <alpha-value>)",
         },
@@ -45,8 +42,8 @@ export default {
         info: "rgb(var(--info) / <alpha-value>)",
       },
       borderRadius: {
-        card: "14px",
-        control: "10px",
+        card: "12px",
+        control: "9px",
         pill: "9999px",
       },
       // Tailwind 3.4 的 opacity 标度只有 5 的倍数，`bg-warning/8`、`bg-danger/12` 这类
@@ -60,8 +57,26 @@ export default {
         12: "0.12",
       },
       fontFamily: {
-        sans: ['"Segoe UI"', '"Microsoft YaHei"', "system-ui", "sans-serif"],
-        mono: ['"Cascadia Code"', "Consolas", "monospace"],
+        sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"SF Pro Text"',
+          '"SF Pro Display"',
+          '"Segoe UI"',
+          '"PingFang SC"',
+          '"Microsoft YaHei"',
+          "system-ui",
+          "sans-serif",
+        ],
+        mono: [
+          "ui-monospace",
+          '"SF Mono"',
+          "SFMono-Regular",
+          "Menlo",
+          '"Cascadia Code"',
+          "Consolas",
+          "monospace",
+        ],
       },
       /**
        * 海拔三档，**读 CSS 变量而不是在这里算**。

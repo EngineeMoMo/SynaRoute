@@ -82,9 +82,9 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
             key={item.key}
             onClick={() => onSelect(item.key)}
             className={cn(
-              "relative flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-[color] duration-150 active:scale-[0.99]",
+              "relative flex min-h-10 w-full items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors duration-150 active:opacity-80",
               isActive
-                ? "font-medium text-primary"
+                ? "bg-surface-hover font-medium text-primary"
                 : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
             )}
           >
@@ -99,7 +99,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
             {isActive && (
               <span
                 aria-hidden
-                className="absolute inset-0 rounded-control border border-primary/20 bg-primary/12"
+                className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary"
                 style={{ viewTransitionName: "nav-pill" }}
               />
             )}
@@ -125,7 +125,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
   );
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border/80 bg-surface/85 backdrop-blur-xl">
+    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-border bg-background/95">
       {/* Logo 区 */}
       <div className="flex items-center gap-2 border-b border-border/80 px-4 py-4">
         {/*
@@ -133,7 +133,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
           32px 方块里，实测用户看不见。更新提示改由顶部整宽横幅承担（见 UpdateBanner），
           常驻入口仍保留在下方「设置」导航项的圆点 + 版本徽章上。
         */}
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-gradient-to-br from-primary to-primary-deep text-primary-foreground shadow-sm shadow-primary/25">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary text-primary-foreground">
           <Waypoints size={18} />
         </div>
         <div className="min-w-0 leading-tight">
@@ -154,7 +154,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
         */}
         <button
           onClick={onOpenPalette}
-          className="mb-4 flex w-full items-center gap-2.5 rounded-control border border-transparent px-3 py-2 text-sm text-text-secondary transition-all duration-150 hover:border-border hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          className="mb-4 flex min-h-10 w-full items-center gap-2.5 rounded-control border border-border bg-surface/70 px-3 py-2 text-sm text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           <Search size={16} className="shrink-0" />
           <span className="truncate">{t("palette.launcher")}</span>

@@ -13,7 +13,8 @@ export function createRoutingMock(readKeys: (category: CategoryType) => Provider
   const check = (expected: number) => { if (expected !== revision) throw new Error("Configuration changed; refresh first."); };
   const view = (): RoutingPolicyView => ({ revision, vaultLocked: false, scenes: structuredClone(scenes), categories: ROUTING_CATEGORIES.map((categoryId) => {
     const keys = readKeys(categoryId);
-    return { categoryId, policy: structuredClone(policies.get(categoryId) ?? defaultRoutingPolicy()), keys: keys.map((k) => ({ id: k.id, name: k.name, enabled: k.enabled, models: k.models.map((m) => m.realName) })), models: discoverableModels(keys.filter((k) => k.enabled)), current: selections.get(categoryId) ?? { categoryId, primaryKeyId: keys.find((k) => k.enabled)?.id ?? null, model: null, effort: null }, issues: [], activity: null };
+    const policy = structuredClone(policies.get(categoryId) ?? defaultRoutingPolicy());
+    return { categoryId, policy, keys: keys.map((k) => ({ id: k.id, name: k.name, enabled: k.enabled, models: k.models.map((m) => m.realName) })), models: discoverableModels(keys.filter((k) => k.enabled)), current: selections.get(categoryId) ?? { categoryId, primaryKeyId: keys.find((k) => k.enabled)?.id ?? null, model: null, effort: null, affinity: policy.affinity, privacyMode: policy.privacy.mode, groupStrategies: Object.fromEntries(policy.groups.map((group) => [group.id, group.strategy])) }, issues: [], activity: null };
   }) });
   const sync = (categories: CategoryType[]): RoutingSyncResult[] => categories.map((categoryId) => ({ categoryId, status: "stopped", message: "Browser preview: no client files changed.", backupDir: null }));
   return {
@@ -42,7 +43,16 @@ export function createRoutingMock(readKeys: (category: CategoryType) => Provider
       const preview = previews.get(token); previews.delete(token);
       if (!preview || preview.revision !== revision) throw new Error("Preview expired; preview again.");
       let changed = false;
-      for (const route of preview.scene.routes) { const before = view().categories.find((r) => r.categoryId === route.categoryId)!.current; const after = { ...route, primaryKeyId: route.primaryKeyId ?? before.primaryKeyId }; changed ||= JSON.stringify(before) !== JSON.stringify(after); selections.set(route.categoryId, after); }
+      for (const route of preview.scene.routes) {
+        const before = view().categories.find((r) => r.categoryId === route.categoryId)!.current;
+        const after = { ...before, ...route, primaryKeyId: route.primaryKeyId ?? before.primaryKeyId, affinity: route.affinity ?? before.affinity, privacyMode: route.privacyMode ?? before.privacyMode, groupStrategies: { ...(before.groupStrategies ?? {}), ...(route.groupStrategies ?? {}) } };
+        const policy = structuredClone(policies.get(route.categoryId) ?? defaultRoutingPolicy());
+        if (route.affinity !== undefined) policy.affinity = route.affinity;
+        if (route.privacyMode !== undefined) policy.privacy.mode = route.privacyMode;
+        for (const [id, strategy] of Object.entries(route.groupStrategies ?? {})) { const group = policy.groups.find((item) => item.id === id); if (group) group.strategy = strategy; }
+        policies.set(route.categoryId, policy);
+        changed ||= JSON.stringify(before) !== JSON.stringify(after); selections.set(route.categoryId, after);
+      }
       return { view: view(), sync: sync(preview.scene.routes.map((r) => r.categoryId)), changed, backupPath: null };
     },
     syncRoutingClients: sync,

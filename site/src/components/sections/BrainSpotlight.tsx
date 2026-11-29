@@ -1,4 +1,4 @@
-import { Brain, Users, GitMerge, Sparkles, FileSearch, ImageIcon, Plug, ArrowRight } from "lucide-react";
+import { Brain, Users, GitMerge, FileSearch, ImageIcon, Plug, ArrowRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Section, Reveal } from "@/components/ui/Section";
 import { ButtonLink } from "@/components/ui/Button";
@@ -88,25 +88,11 @@ export function BrainSpotlight() {
   const shot = screenshots.find((s) => s.id === "brain");
 
   return (
-    // 独立底色：这是整页唯一换背景的区块，用来把「这一段不一样」直接说出来。
-    //
-    // 🔴 原先是 `bg-surface-hover/40`，而它合成后是 #F8F8F8 —— 页面底色是 #FAFAFA，
-    // **两者只差 2/255**，也就是这个「刻意换底色」的设计意图在浅色模式下压根没兑现
-    // （深色下差 8/255，勉强能看出）。换成 5% 主色淡底：浅色算出来是 #F3F2FA、
-    // 深色是 #14131A，两个主题都真的看得出是一条带。
-    // 5 在 Tailwind 默认透明度标度内（5 的倍数），不会像 /8 那样静默失效。
-    //
-    // 对比度已核：text-secondary 压在 primary/5 上比压在 primary/8 上更宽松，
-    // 而 styles.css 已量过 primary/8 那一档是 4.98~5.34，达标。
-    // 节奏给 loose —— 全页唯一一处，让「换底色」与「留白更大」两个信号叠在一起。
-    <Section id="brain" rhythm="loose" className="border-y border-primary/12 bg-primary/5">
+    <Section id="brain" rhythm="loose" className="border-y border-border bg-surface-hover/50">
       <div className="mx-auto max-w-3xl text-center">
         <Reveal>
-          {/* 徽标底色用 surface 而不是 primary/8：主色文字压在自己的 8% 淡色底上
-              只有 3.89:1（浅色模式），换成纯白底后 4.79:1 达标。边框保留主色，
-              视觉上仍是「品牌色徽标」 */}
-          <span className="inline-flex items-center gap-2 rounded-pill border border-primary/30 bg-surface px-3.5 py-1.5 text-xs font-medium text-primary">
-            <Sparkles size={14} aria-hidden="true" />
+          <span className="inline-flex items-center gap-2 rounded-pill border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-text-secondary">
+            <GitMerge size={14} aria-hidden="true" />
             {t("brain.badge")}
           </span>
           <h2 className="mt-5 text-3xl font-bold tracking-tight text-text-primary sm:text-section-title">
