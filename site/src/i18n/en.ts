@@ -121,8 +121,8 @@ export const en: Dict = {
     "Anthropic Messages, OpenAI Chat Completions, and OpenAI Responses convert bidirectionally, covering streaming and non-streaming, tool use, and multi-turn history. This also means failover can cross protocols — the primary and backup keys are not necessarily the same provider.",
 
   // ---------- Features ----------
-  "features.title": "Everything else",
-  "features.subtitle": "Built around three problems: many keys, many clients, many protocols.",
+  "features.title": "The full toolset",
+  "features.subtitle": "From keys, clients and protocols to route inspection, policy control and session history.",
 
   // `features.failover.*` and `features.protocol.*` removed — they were the same things
   // told twice, with identical id to the two in `benefits`. The mechanism explanations
@@ -202,6 +202,37 @@ export const en: Dict = {
   "features.codexModels.desc":
     "Connecting Codex also writes a model catalog for it to read, so the models you configured — including non-GPT names like Claude or GLM — show up in its model menu, with reasoning-effort levels attached. Those levels are derived from the upstream protocol: vendors that only have a thinking on/off switch deliberately get none, because changing the level in Codex would do nothing for them. Changing the model list needs Codex restarted once.",
 
+  // ---------- Routing and session capabilities added after v0.1.94 ----------
+  "features.overview.name": "Routing overview",
+  "features.overview.short": "Compare all three clients with their latest observed route attempts.",
+  "features.overview.desc":
+    "Keep configured routes, the key and model that actually served them, current status and streaming activity in one view. Configuration stays separate from observed outcomes, so troubleshooting does not depend on guesswork.",
+
+  "features.policies.name": "Routing policies",
+  "features.policies.short": "Save scenes, keep sessions on a route, select models by intent and check sensitive text.",
+  "features.policies.desc":
+    "Preview scene changes before applying them. Session affinity still respects circuit breakers, quotas, balance and budgets. Intent routing falls back to the default model when judging fails. Sensitive-content checks can warn or block before forwarding, with custom terms encrypted locally.",
+
+  "features.sessions.name": "Codex session management",
+  "features.sessions.short": "Browse, sync, archive and export local Codex conversation history.",
+  "features.sessions.desc":
+    "Find history by project or time, inspect the provider and model recorded for each conversation, and spot sessions whose configuration has changed. Export Markdown, archive in bulk or delete with a recoverable backup made first.",
+
+  "features.activeRequests.name": "Live request control",
+  "features.activeRequests.short": "See requests in flight and stop one when you need to.",
+  "features.activeRequests.desc":
+    "Requests expose routing, queued, waiting, receiving and stopping phases together with the actual model, key and retry details. Stopping follows the proxy chain to cancel the upstream request, so a stuck stream can finish cleanly.",
+
+  "features.traffic.name": "Live route activity",
+  "features.traffic.short": "Watch the routing overview change as requests pass through the proxy.",
+  "features.traffic.desc":
+    "Active requests update their state and progress, then leave an inspectable latest attempt when a stream ends. The route view puts configured choices and observed request results on the same timeline.",
+
+  "features.reliability.name": "Reliability overview",
+  "features.reliability.short": "See circuit breakers, rate limits, balance, budgets and concurrency in one place.",
+  "features.reliability.desc":
+    "Lay out the current effect of all five resilience layers for each key, including skipped keys, locked models and recovery conditions. That gives failures the context a single response cannot show.",
+
   // ---------- Brain aggregation spotlight ----------
   // Only claims the app actually delivers. The "decider is required" and "tools are off
   // by default and cost more" notes are deliberate: state the cost up front.
@@ -257,6 +288,13 @@ export const en: Dict = {
     "Theme, language, ports, logging and security switches — each one spelling out what it costs to turn on.",
   "screenshots.vendors.title": "Vendor management",
   "screenshots.vendors.desc": "Keep the base URLs and protocol types you use often, ready to pick when adding a key.",
+
+  "screenshots.overview.title": "Routing overview",
+  "screenshots.overview.desc": "Compare the three clients, their latest route attempts and live request activity.",
+  "screenshots.policies.title": "Routing policies",
+  "screenshots.policies.desc": "Manage scenes, session affinity, intent routing and sensitive-content checks, with a preview before applying.",
+  "screenshots.sessions.title": "Codex session management",
+  "screenshots.sessions.desc": "Search local conversation history, inspect providers and models, then archive, delete or export Markdown.",
 
   // ---------- Download ----------
   "download.title": "Download",

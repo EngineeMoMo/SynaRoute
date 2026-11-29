@@ -16,6 +16,12 @@ import {
   Wallet,
   Network,
   SlidersHorizontal,
+  Waypoints,
+  Sliders,
+  History,
+  Ban,
+  Activity,
+  Gauge,
 } from "lucide-react";
 
 /**
@@ -54,7 +60,7 @@ export interface Feature {
    * 这条约束原先写的是「六个 third」并只说了三列那一档 —— 0.1.30~0.1.33 加了
    * 四条 third（变成 10 条）之后它就破了，而**注释不是判据**，没有任何东西报错：
    * 桌面端最后一行只剩「余额查询」一张孤卡、右侧空掉约 770×255px，
-   * 看起来像是漏排了。本轮补到 12 条并把约束写准。
+   * 看起来像是漏排了。现在保持为 18 条，让旧能力与近期路由、会话能力各自排满。
    *
    * ⚠️ 只在 `lg` 那一档才看得出来（<640px 单列、640~1023px 两列都排得满），
    * 所以自测时窗口不拉到 1024 以上是发现不了的。
@@ -89,10 +95,17 @@ export const features: Feature[] = [
   { id: "resilience", icon: ShieldOff, i18nPrefix: "features.resilience", span: "third" },
   { id: "usage", icon: TrendingUp, i18nPrefix: "features.usage", span: "third" },
   { id: "balance", icon: Wallet, i18nPrefix: "features.balance", span: "third" },
-  // 0.1.41~0.1.42 的两条，官网此前一个字都没提。补上它们同时把 third 凑回 12
+  // 0.1.41~0.1.42 的两条，官网此前一个字都没提。补上它们同时把 third 凑回 18
   //（6 的倍数，见上面 span 的说明）。
   { id: "lan", icon: Network, i18nPrefix: "features.lan", span: "third" },
   { id: "codexModels", icon: SlidersHorizontal, i18nPrefix: "features.codexModels", span: "third" },
+  // v0.1.94 之后的路由与会话能力，按产品里的入口顺序放在最后一组。
+  { id: "overview", icon: Waypoints, i18nPrefix: "features.overview", span: "third" },
+  { id: "policies", icon: Sliders, i18nPrefix: "features.policies", span: "third" },
+  { id: "sessions", icon: History, i18nPrefix: "features.sessions", span: "third" },
+  { id: "activeRequests", icon: Ban, i18nPrefix: "features.activeRequests", span: "third" },
+  { id: "traffic", icon: Activity, i18nPrefix: "features.traffic", span: "third" },
+  { id: "reliability", icon: Gauge, i18nPrefix: "features.reliability", span: "third" },
 ];
 
 export interface Step {

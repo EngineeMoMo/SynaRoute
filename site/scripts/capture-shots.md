@@ -1,6 +1,6 @@
 # 产品截图采集步骤
 
-官网的 5 张截图取自**桌面应用的浏览器预览模式**，不是真机运行截图。
+官网的 8 张截图取自**桌面应用的浏览器预览模式**，不是真机运行截图。
 
 这样做的原因：预览模式走 `src/lib/mockData.ts` 的示例数据（`relay.example.com`、
 `GLM5.1 → opus-4-7` 之类），界面是真的、数据是假的，**不存在泄露真实密钥或真实厂商地址的风险**。
@@ -9,6 +9,10 @@
 ## 路由功能补图（2026-11-07）
 
 新增 `routing-overview.jpg`、`routing-scenes.jpg`、`routing-affinity.jpg`、`routing-intent.jpg`、`routing-privacy.jpg`，用于首页路由说明与中英文 CLI 指南。取自当前应用浏览器预览，保留示例/草稿状态，不含真实配置。这批是单套中文界面截图，不冒充旧图库的1440×900明暗双版本；首页以折叠示例呈现，点击原图放大。场景和意图图展示未保存编辑入口，不表示策略已启用。
+
+## 最新界面图（2026-11-28）
+
+补充路由总览、路由策略和 Codex 会话管理三组明暗截图。路由策略图固定展示「敏感内容」标签页，便于读者看到已经实现的检查选项与本地试扫入口。
 
 ## 采集
 
@@ -29,6 +33,9 @@
    | 页面 | 浅色文件名 | 深色文件名 |
    |---|---|---|
    | Claude CLI 分类页 | `category-light.png` | `category-dark.png` |
+   | 路由总览 | `overview-light.png` | `overview-dark.png` |
+   | 路由策略（敏感内容） | `policies-light.png` | `policies-dark.png` |
+   | Codex 会话管理 | `sessions-light.png` | `sessions-dark.png` |
    | 大脑聚合 | `brain-light.png` | `brain-dark.png` |
    | 运行日志 | `logs-light.png` | `logs-dark.png` |
    | 设置 | `settings-light.png` | `settings-dark.png` |

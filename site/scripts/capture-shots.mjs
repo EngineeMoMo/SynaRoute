@@ -29,6 +29,9 @@ const SCALE = 2;
 /** 要拍的页面：侧栏按钮的可见文字 → 输出文件名前缀 */
 const PAGES = [
   { nav: "Claude CLI", id: "category" },
+  { nav: "路由总览", id: "overview" },
+  { nav: "路由策略", id: "policies" },
+  { nav: "Codex 会话", id: "sessions" },
   { nav: "大脑聚合", id: "brain" },
   { nav: "运行日志", id: "logs" },
   { nav: "厂商管理", id: "vendors" },
@@ -172,17 +175,23 @@ async function main() {
 
     // 首启向导（OnboardingWizard）会盖住整个界面，必须先跳过。
     // 它只在「未完成引导 且 一条 Key 都没有」时出现，mock 数据下会命中。
+    // 引导状态由异步加载，先等它出现再查找按钮，避免截图时遮罩晚一拍挂载。
+    for (let i = 0; i < 40; i++) {
+      const visible = await cdp.evaluate("document.body.innerText.includes('欢迎使用') || document.body.innerText.includes('Welcome to')");
+      if (visible) break;
+      await sleep(150);
+    }
     const skipped = await cdp.evaluate(`(() => {
-      const btn = [...document.querySelectorAll('button')]
-        .find(b => ['跳过', 'Skip'].includes(b.textContent.trim()));
+      const btn = [...document.querySelectorAll('button, a')]
+        .find(b => ["跳过", "Skip"].includes(b.textContent?.trim()));
       if (!btn) return 'absent';
       btn.click();
       return 'clicked';
     })()`);
     if (skipped === "clicked") {
-      await sleep(600);
+      await sleep(700);
       const still = await cdp.evaluate(
-        `document.body.innerText.includes('欢迎使用') || document.body.innerText.includes('Welcome to')`
+        "document.body.innerText.includes('欢迎使用') || document.body.innerText.includes('Welcome to')"
       );
       if (still) throw new Error("点了「跳过」但首启向导仍在，会挡住所有截图");
       console.log("  · 已跳过首启向导");
@@ -218,6 +227,18 @@ async function main() {
           continue;
         }
         await sleep(900); // 等页面切换与 mock 数据渲染完
+        if (p.id === "policies") {
+          const selected = await cdp.evaluate(
+            `(() => {
+              const button = [...document.querySelectorAll('button')]
+                .find((item) => item.textContent?.trim() === "敏感内容");
+              if (!button) return false;
+              button.click();
+              return true;
+            })()`
+          );
+          if (selected) await sleep(500);
+        }
 
         const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
         const file = join(OUT_DIR, `${p.id}-${theme}.png`);

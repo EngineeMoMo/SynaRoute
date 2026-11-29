@@ -158,7 +158,7 @@ export const zh: Dict = {
   // 数字写进文案就会静默过期。
   "features.title": "完整能力",
   "features.subtitle":
-    "从故障转移、协议转换，到用量花费、余额查询与排障响应头 —— 每条都写明它做什么、代价是什么。",
+    "从 Key、客户端和协议管理，到线路观察、策略控制与历史会话。",
 
   "features.mapping.name": "模型映射",
   "features.mapping.short": "把厂商的真实模型名，映射成客户端认识的名字。",
@@ -238,6 +238,37 @@ export const zh: Dict = {
   "features.codexModels.desc":
     "接入 Codex 时会顺带写一份模型目录给它读，于是你配的模型（包括 Claude、GLM 这类非 GPT 的名字）会直接出现在它的模型菜单里，并带上思考强度档位。档位按上游协议推导：只有「思考开关」而没有档位的厂商刻意不声明 —— 声明了在 Codex 里调也不会有任何效果。改完模型列表要重开一次 Codex 才生效。",
 
+  // ---------- v0.1.94 之后的路由与会话能力 ----------
+  "features.overview.name": "路由总览",
+  "features.overview.short": "并排查看三个客户端的配置与最近线路尝试。",
+  "features.overview.desc":
+    "把配置值、实际命中的 Key、模型、当前状态和流式请求放在同一页，实时线路活动会随着请求更新。配置写了什么与请求实际上走了什么分开呈现，排查时不用猜。",
+
+  "features.policies.name": "路由策略",
+  "features.policies.short": "保存场景方案，保持会话线路，按意图选模并检查敏感内容。",
+  "features.policies.desc":
+    "场景在应用前先预览改动；会话保持仍服从熔断、配额、余额与预算；意图选模失败会回默认模型；敏感内容检查可在请求发出前提醒或拦截。自定义词加密保存在本机。",
+
+  "features.sessions.name": "Codex 会话管理",
+  "features.sessions.short": "浏览、同步、归档和导出本地 Codex 历史会话。",
+  "features.sessions.desc":
+    "按项目或时间查找历史会话，查看记录对应的 provider 与模型，识别配置已变化的记录。支持导出 Markdown、批量归档与删除，删除前会先备份可恢复副本。",
+
+  "features.activeRequests.name": "实时请求控制",
+  "features.activeRequests.short": "查看正在转发的请求，必要时从界面停止。",
+  "features.activeRequests.desc":
+    "请求会显示路由、排队、等待、接收和停止中的阶段，以及实际模型、Key 与重试信息。停止操作会沿代理链路取消上游请求，让卡住的流式请求可以及时收尾。",
+
+  "features.traffic.name": "实时线路活动",
+  "features.traffic.short": "让路由总览随着请求经过代理实时变化。",
+  "features.traffic.desc":
+    "活动请求会持续更新状态与进度，流式响应结束后留下可核对的最近尝试。线路图把当前配置和实际请求结果放在同一条时间线上。",
+
+  "features.reliability.name": "可靠性总览",
+  "features.reliability.short": "一页查看熔断、限流、余额、预算和并发状态。",
+  "features.reliability.desc":
+    "把五层弹性机制对每条 Key 的当前影响展开，查看哪些 Key 被跳过、哪些模型被锁定以及恢复条件，避免只从一次失败响应反推整条链路。",
+
   // ---------- 大脑聚合专区 ----------
   // 只写软件真的能做的事。「决策者必填」「工具调用默认关且更耗额度」这两条
   // 是刻意写进来的：先说清代价，用户装了之后不会觉得被夸大宣传骗了。
@@ -288,6 +319,13 @@ export const zh: Dict = {
   "screenshots.settings.desc": "主题、语言、端口、日志与安全相关开关，每个开关都写明了代价。",
   "screenshots.vendors.title": "厂商管理",
   "screenshots.vendors.desc": "维护常用厂商的地址与协议类型，新增 Key 时直接选用。",
+
+  "screenshots.overview.title": "路由总览",
+  "screenshots.overview.desc": "并列查看三个客户端的配置、最近线路尝试与实时请求活动。",
+  "screenshots.policies.title": "路由策略",
+  "screenshots.policies.desc": "管理场景、会话保持、意图选模与敏感内容检查，并在应用前预览变化。",
+  "screenshots.sessions.title": "Codex 会话管理",
+  "screenshots.sessions.desc": "搜索本地历史会话，检查 provider 与模型，归档、删除或导出 Markdown。",
 
   // ---------- 下载 ----------
   "download.title": "下载",

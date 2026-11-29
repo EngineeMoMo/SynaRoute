@@ -158,7 +158,7 @@ Security → FAQ → FinalCTA。
 
 | 位置 | 约束 |
 |---|---|
-| `data/features.ts` | 2 个 `half` + **12 个 `third`**。`half` 必须是**偶数**（`md:grid-cols-2`）；`third` 必须是 **6 的倍数**（`sm:grid-cols-2 lg:grid-cols-3`，两档都要排满） |
+| `data/features.ts` | 0 个 `half` + **18 个 `third`**。`half` 必须是**偶数**（`md:grid-cols-2`）；`third` 必须是 **6 的倍数**（`sm:grid-cols-2 lg:grid-cols-3`，两档都要排满） |
 | `sections/Security.tsx` | `facts` 六条走 `sm:grid-cols-2 lg:grid-cols-3`（同样是 6 的倍数）；风险提示单独整行、不进网格 |
 | `data/faq.ts` | 十条，一体化列表纵向排列，无行数约束 |
 
