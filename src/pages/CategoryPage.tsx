@@ -6,7 +6,6 @@ import { KeyCard } from "@/components/KeyCard";
 import { ProxyStatusBar } from "@/components/ProxyStatusBar";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { api } from "@/lib/bridge";
@@ -18,11 +17,19 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
 import type { EventLogEntry, ProviderKey } from "@/types";
-import { Plus, AlertTriangle, RefreshCw, X } from "lucide-react";
+import { Activity, AlertTriangle, CircleAlert, CircleCheck, GitBranch, Plus, RefreshCw, Server, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { EnvConflictBanner } from "@/components/EnvConflictBanner";
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
 import { RouteEmptyState } from "@/components/RouteEmptyState";
+
+function CategoryHeroIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="sr-category-hero__icon" aria-hidden="true">
+      <Icon size={22} strokeWidth={1.8} />
+    </span>
+  );
+}
 
 /** 分类主页：代理状态条 + 模型映射兜底提示 + Key 卡片列表 */
 export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }: {
@@ -61,6 +68,12 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   // 托盘同口径。卡片徽标据此画，而不是各自用 `priority === 0`：那个判据在
   // 「priority-0 被禁用」与「多条同为 0」（历史配置/cc-switch 导入）时会与实际路由不符。
   const routingPrimaryId = useMemo(() => routingPrimaryKey(keys)?.id, [keys]);
+  const routingPrimary = useMemo(() => routingPrimaryKey(keys), [keys]);
+  const enabledKeys = useMemo(() => keys.filter((key) => key.enabled), [keys]);
+  const healthyKeys = useMemo(
+    () => enabledKeys.filter((key) => key.health.status === "up"),
+    [enabledKeys],
+  );
 
   // 模型映射兜底检查（FR-006a）：统计启用 Key 中，各期望模型的覆盖缺口
   const gaps = useMemo(() => detectMappingGaps(keys.filter((k) => k.enabled)), [keys]);
@@ -200,28 +213,78 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   useBackendEvent(["logs"], refreshRecentFailure);
   usePolling(refreshRecentFailure, FALLBACK_POLL_MS);
 
+  const proxyRunning = proxy?.status === "running";
+  const proxyEndpoint = proxy?.port ? `127.0.0.1:${proxy.port}` : "—";
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="sr-category-page flex h-full flex-col">
       <ProxyStatusBar proxy={proxy} />
 
-      <PageHeader
-        icon={CATEGORY_ICONS[activeCategory]}
-        title={t(`nav.${activeCategory}`)}
-        description={
-          <Tooltip content={t("category.keyCountTip")} side="bottom">
-            <span className="cursor-default text-xs text-text-secondary">
-              {t("category.keyCount", { total: keys.length, enabled: keys.filter((k) => k.enabled).length })}
-            </span>
-          </Tooltip>
-        }
-        actions={
+      <section className="sr-category-hero" aria-labelledby="category-page-title">
+        <div className="sr-category-hero__copy">
+          <div className="sr-category-hero__eyebrow">
+            <span className="sr-category-hero__eyebrow-mark" aria-hidden="true" />
+            <span>{t("overview.signalHubHint")}</span>
+          </div>
+          <div className="sr-category-hero__title-row">
+            <CategoryHeroIcon icon={CATEGORY_ICONS[activeCategory]} />
+            <div className="min-w-0">
+              <h1 id="category-page-title" className="sr-category-hero__title">
+                {t(`nav.${activeCategory}`)}
+              </h1>
+              <Tooltip content={t("category.keyCountTip")} side="bottom">
+                <p className="sr-category-hero__subtitle">
+                  {t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}
+                </p>
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+
+        <div className="sr-category-hero__actions">
+          <div className="sr-category-hero__state" role="status" aria-live="polite">
+            {proxyRunning ? <CircleCheck size={15} aria-hidden="true" /> : <CircleAlert size={15} aria-hidden="true" />}
+            <span>{proxyRunning ? t("proxy.running") : t("proxy.stopped")}</span>
+          </div>
           <Tooltip content={t("category.addKey")} side="left">
-            <Button size="icon" onClick={onAddKey} aria-label={t("category.addKey")}>
-              <Plus size={18} />
+            <Button size="md" onClick={onAddKey} aria-label={t("category.addKey")}>
+              <Plus size={16} />
+              <span>{t("category.addKey")}</span>
             </Button>
           </Tooltip>
-        }
-      />
+        </div>
+
+        <div className="sr-category-hero__stats" aria-label={t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}>
+          <div className="sr-category-stat">
+            <span className="sr-category-stat__icon" aria-hidden="true"><Server size={15} /></span>
+            <div className="min-w-0">
+              <span className="sr-category-stat__label">{t("proxy.primaryKey")}</span>
+              <strong className="sr-category-stat__value truncate">{routingPrimary?.name ?? t("proxy.primaryKeyNone")}</strong>
+            </div>
+          </div>
+          <div className="sr-category-stat">
+            <span className="sr-category-stat__icon" aria-hidden="true"><GitBranch size={15} /></span>
+            <div className="min-w-0">
+              <span className="sr-category-stat__label">{t("proxy.failoverMode", { n: enabledKeys.length })}</span>
+              <strong className="sr-category-stat__value tabular-nums">{enabledKeys.length}</strong>
+            </div>
+          </div>
+          <div className="sr-category-stat">
+            <span className="sr-category-stat__icon" aria-hidden="true"><ShieldCheck size={15} /></span>
+            <div className="min-w-0">
+              <span className="sr-category-stat__label">{t("health.up")}</span>
+              <strong className="sr-category-stat__value tabular-nums">{healthyKeys.length}/{enabledKeys.length}</strong>
+            </div>
+          </div>
+          <div className="sr-category-stat sr-category-stat--endpoint">
+            <span className="sr-category-stat__icon" aria-hidden="true"><Activity size={15} /></span>
+            <div className="min-w-0">
+              <span className="sr-category-stat__label">{t("proxy.copyEndpoint")}</span>
+              <strong className="sr-category-stat__value font-mono text-[12px]">{proxyEndpoint}</strong>
+            </div>
+          </div>
+        </div>
+      </section>
 
 
       {/* 桌面端接入被其他工具接管（cc-switch 一被点开就整份重写 _meta.json）：
@@ -306,7 +369,16 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
           不贴着窗口边缘；要改数值请按视觉效果自行决定，不必再顾虑 FAB 重叠。 */}
       {/* `drag.scrollRef` 必须挂在**这个**滚动容器上：拖到视口外时靠它自动滚动，
           不挂的话长列表里「把末尾那条拖到首位」根本走不到（首位那张卡在视口外）。 */}
-      <div ref={drag.scrollRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-24">
+      <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-24">
+        <div className="sr-category-list__heading">
+          <div>
+            <p className="sr-section-label">{t("overview.signalHubHint")}</p>
+            <p className="mt-1 text-sm font-semibold text-text-primary">{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</p>
+          </div>
+          <span className="sr-category-list__route-note">
+            {enabledKeys.length > 1 ? t("proxy.failoverMode", { n: enabledKeys.length }) : t("proxy.directMode")}
+          </span>
+        </div>
         <ActiveRequestsPanel key={activeCategory} category={activeCategory} />
         {loading && sorted.length > 0 && (
           <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-control border border-primary/15 bg-primary/8 px-3 py-2 text-xs text-primary">

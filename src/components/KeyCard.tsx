@@ -166,7 +166,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
 
   return (
     <Card
-      className={`relative p-0 ${dragging ? "opacity-50 ring-1 ring-primary" : ""}`}
+      className={`sr-key-card ${isRoutingPrimary ? "sr-key-card--primary" : ""} ${!k.enabled ? "sr-key-card--disabled" : ""} relative p-0 ${dragging ? "opacity-50 ring-1 ring-primary" : ""}`}
       /* 拖动中禁用 hover 高亮：卡片正跟着指针「浮起」，再叠一层 hover 会让人以为
          松手会落在它身上。 */
     >
@@ -179,7 +179,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
           className="absolute -top-1 left-0 right-0 h-0.5 rounded-full bg-primary"
         />
       )}
-      <div className="flex items-start gap-3 p-4">
+      <div className="sr-key-card__body flex items-start gap-3 p-4">
         {/* 优先级调整（FR-010）：越靠上越优先，故障转移先用它。
             三个控件刻意并存，各自补另一个的短板：
             - **拖动把手**：跨多位一步到位（用户原话「一个一个点太麻烦了」）；
@@ -222,7 +222,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
 
         <BrandIcon hint={k.vendor} fallbackLabel={k.name} iconUrl={vendorIcon} size={28} className="mt-0.5" />
 
-        <div className="min-w-0 flex-1">
+        <div className="sr-key-card__identity min-w-0 flex-1">
           {/* 标题行 */}
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-semibold text-text-primary">
@@ -412,7 +412,7 @@ export const KeyCard = React.memo(function KeyCard({ k, onEdit, onDuplicate, isF
         </div>
 
         {/* 右侧操作区 */}
-        <div className="flex flex-col items-end gap-2">
+        <div className="sr-key-card__actions flex flex-col items-end gap-2">
           <Switch
             checked={k.enabled}
             onCheckedChange={(v) => void toggleKey(k.id, v)}
