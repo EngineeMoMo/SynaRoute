@@ -62,8 +62,8 @@ console.log(`[postbuild] 已生成 sitemap.xml（${urls.length} 条 URL）`);
 // 都不该靠人记得，放在这里每次构建自动查。
 const shotsDir = join(dist, "screenshots");
 const EXPECTED_SHOTS = ["category", "overview", "policies", "sessions", "brain", "logs", "settings", "vendors"].flatMap((id) => [
-  `${id}-light.png`,
-  `${id}-dark.png`,
+  `${id}-light.webp`,
+  `${id}-dark.webp`,
 ]);
 
 if (!existsSync(shotsDir)) {
