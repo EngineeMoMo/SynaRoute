@@ -61,24 +61,13 @@ export const zh: Dict = {
   // 首屏第一句话与同页下载区互相矛盾。平台清单交给下方的 PlatformBadges，
   // 这条徽标只说「是桌面软件、在本机跑、不用注册」这三件都能取证的事。
   "hero.badge": "桌面软件 · 全部本地运行 · 无需注册账号",
-  // 标题拆两段：中文两段各自套 whitespace-nowrap 锁成整体，避免窄屏在
-  // 「Key 互为备份」中间断行。切分点就是那个逗号，改文案时保持这个结构。
-  "hero.pageTitle": "本地 AI 路由、API Key 故障转移与多模型协作",
-  "hero.titleLead": "多个 Key 互为备份，",
-  "hero.titleTail": "多个模型协同思考",
-  // 🔴 这两句里的每个数字都必须能对着源码核（同本文件顶部那条准则）：
-  //   33 家 —— `src-tauri/src/vendors.rs` 的 `builtin_seed()`，实测 33 条 `mk(`
-  //   三种协议 —— 同 `benefits.protocol.more` 的枚举，别写成抽象的「3 种」
-  //   三次 / 60 秒 —— `src-tauri/src/health.rs:38` `BREAKER_THRESHOLD: u32 = 3`
-  //                    与 `:40` `BREAKER_COOLDOWN_MS: i64 = 60_000`
-  //   2～4 个 —— 同 `brain.flow.members`
-  // 原文写的是「多家厂商」「多个模型」，换任何同类工具都成立 —— 而首屏是唯一
-  // 一次免费的可信度机会，「33 家」恰好是竞品抄不走的那句（它 20 条 provider 里
-  // 16 个中转站连图标都没有）。改这两句时同步核一遍上面五个数字。
+  "hero.pageTitle": "SynaRoute — 面向 AI 工具的本地路由工作区",
+  "hero.titleLead": "所有 AI 路由，",
+  "hero.titleTail": "一处管理。",
   "hero.desc":
-    "本机运行的 API 路由代理，为 Claude CLI、Claude 桌面端和 Codex 桌面端统管 Key 与模型：内置 33 家厂商的地址预设，Anthropic Messages / OpenAI Chat / OpenAI Responses 三种协议自动互转。",
+    "在本机管理模型与 API Key，让 Claude、Codex 等工具用上更可靠的连接。",
   "hero.descSecond":
-    "主 Key 报错自动换下一个，连续失败三次的 Key 停用 60 秒后自动放回；也能让 2～4 个模型并行回答同一个问题，再由决策者综合出结论。",
+    "主 Key 报错时，同一次请求里自动换到下一条。客户端档案、模型映射和线路状态，都在一个地方看清楚。",
   "hero.ctaPrimary": "下载 Windows 版",
   // 三个平台都已发布（v0.1.33 起同时出 exe / dmg×2 / AppImage+deb+rpm），
   // 故主 CTA 按访客所在平台取词，而不是恒写「Windows 版」。
@@ -90,6 +79,12 @@ export const zh: Dict = {
   "hero.ctaPrimaryMacHint": "当前版本暂无可用的 macOS 安装包",
   "hero.ctaSecondary": "查看 GitHub",
   "hero.versionPrefix": "当前版本",
+  "hero.previewStatus": "示例数据",
+  "hero.previewLabel": "路由工作区",
+  "hero.previewDetail": "Key、模型与线路状态",
+  "hero.signalFailover": "同一次请求内自动接管",
+  "hero.signalProfiles": "客户端档案彼此分开",
+  "hero.signalAffinity": "按会话保持线路",
   "hero.screenshotAlt": "SynaRoute 主界面：Claude CLI 分类下的多个厂商 Key 列表，含优先级排序、健康状态与代理端点",
 
   // ---------- 核心优势 ----------

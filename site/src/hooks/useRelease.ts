@@ -33,11 +33,14 @@ const FALLBACK: ReleaseInfo = {
 // GitHub 匿名 API 限流是 60 次/小时/IP。站内每次路由切换都请求一遍很容易撞上，
 // 故在会话内缓存；关掉标签页即失效，不会长期拿着过期版本号。
 const CACHE_KEY = "synaroute-latest-release";
+let cachedRelease: ReleaseInfo | null = null;
 
 function readCache(): ReleaseInfo | null {
+  if (cachedRelease) return cachedRelease;
   try {
     const raw = sessionStorage.getItem(CACHE_KEY);
-    return raw ? (JSON.parse(raw) as ReleaseInfo) : null;
+    cachedRelease = raw ? (JSON.parse(raw) as ReleaseInfo) : null;
+    return cachedRelease;
   } catch {
     return null;
   }
@@ -59,6 +62,48 @@ function parseAssets(raw: unknown): ReleaseAsset[] {
   });
 }
 
+let latestReleasePromise: Promise<ReleaseInfo> | null = null;
+
+function fetchLatestRelease(): Promise<ReleaseInfo> {
+  const cached = readCache();
+  if (cached) return Promise.resolve(cached);
+  if (latestReleasePromise) return latestReleasePromise;
+
+  latestReleasePromise = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+
+    try {
+      const res = await fetch(siteConfig.github.apiLatestRelease, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as Record<string, unknown>;
+      const info: ReleaseInfo = {
+        version: typeof data.tag_name === "string" ? data.tag_name : FALLBACK.version,
+        publishedAt: typeof data.published_at === "string" ? data.published_at : "",
+        assets: parseAssets(data.assets),
+        source: "api",
+      };
+      cachedRelease = info;
+      try {
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify(info));
+      } catch {
+        /* 隐私模式下 sessionStorage 可能不可写，缓存失败不影响功能 */
+      }
+      return info;
+    } catch {
+      return FALLBACK;
+    } finally {
+      window.clearTimeout(timer);
+      latestReleasePromise = null;
+    }
+  })();
+
+  return latestReleasePromise;
+}
+
 /**
  * 取最新发布版本。
  *
@@ -67,49 +112,30 @@ function parseAssets(raw: unknown): ReleaseAsset[] {
  * 一个没有下载入口的页面。
  */
 export function useLatestRelease(): { release: ReleaseInfo; loading: boolean } {
-  const [release, setRelease] = useState<ReleaseInfo>(() => readCache() ?? FALLBACK);
-  const [loading, setLoading] = useState(() => readCache() === null);
+  const cached = readCache();
+  const [release, setRelease] = useState<ReleaseInfo>(() => cached ?? FALLBACK);
+  const [loading, setLoading] = useState(() => cached === null);
 
   useEffect(() => {
-    if (readCache()) return;
-    let alive = true;
-    const controller = new AbortController();
-    // 8 秒还没回来就用兜底，不让下载区一直转圈
-    const timer = window.setTimeout(() => controller.abort(), 8000);
+    const cachedNow = readCache();
+    if (cachedNow) {
+      setRelease(cachedNow);
+      setLoading(false);
+      return;
+    }
 
-    (async () => {
-      try {
-        const res = await fetch(siteConfig.github.apiLatestRelease, {
-          headers: { Accept: "application/vnd.github+json" },
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as Record<string, unknown>;
-        const info: ReleaseInfo = {
-          version: typeof data.tag_name === "string" ? data.tag_name : FALLBACK.version,
-          publishedAt: typeof data.published_at === "string" ? data.published_at : "",
-          assets: parseAssets(data.assets),
-          source: "api",
-        };
+    let alive = true;
+    const schedule = window.setTimeout(() => {
+      fetchLatestRelease().then((info) => {
         if (!alive) return;
         setRelease(info);
-        try {
-          sessionStorage.setItem(CACHE_KEY, JSON.stringify(info));
-        } catch {
-          /* 隐私模式下 sessionStorage 可能不可写，缓存失败不影响功能 */
-        }
-      } catch {
-        if (alive) setRelease(FALLBACK);
-      } finally {
-        window.clearTimeout(timer);
-        if (alive) setLoading(false);
-      }
-    })();
+        setLoading(false);
+      });
+    }, 200);
 
     return () => {
       alive = false;
-      controller.abort();
-      window.clearTimeout(timer);
+      window.clearTimeout(schedule);
     };
   }, []);
 

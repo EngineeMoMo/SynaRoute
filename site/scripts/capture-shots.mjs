@@ -5,14 +5,14 @@
 // 零新增依赖。
 //
 // 图片来源是**应用的浏览器预览模式**（走 src/lib/mockData.ts 的示例数据），
-// 界面真实、数据是假的，不存在泄露真实密钥或厂商地址的风险。详见 capture-shots.md。
+// 界面真实、数据是假的，不包含真实密钥或私有厂商地址。详见 capture-shots.md。
 //
 // 用法：
 //   1) 先起应用 dev server：npm run dev（仓库根目录，端口 1420）
 //   2) node site/scripts/capture-shots.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 
@@ -105,7 +105,11 @@ async function main() {
   // 之前它建在 public/.chrome-capture，Vite 会把 public/ 整个复制进 dist/ ——
   // 于是 24MB 的浏览器配置目录（含 Cookie/缓存数据库）会被一起发布到公网。
   // 放系统临时目录，并在结束时删掉。
-  const profileDir = join(tmpdir(), `synaroute-capture-${process.pid}`);
+  const profileRoot = resolve(tmpdir());
+  const profileDir = resolve(profileRoot, `synaroute-capture-${process.pid}`);
+  if (dirname(profileDir) !== profileRoot || existsSync(profileDir)) {
+    throw new Error(`无法安全创建临时浏览器目录: ${profileDir}`);
+  }
 
   const proc = spawn(
     chrome,
@@ -170,7 +174,7 @@ async function main() {
       `document.body.innerText.includes('浏览器预览模式') || document.body.innerText.includes('browser preview')`
     );
     if (!isMock) {
-      console.warn("⚠️ 没检测到「浏览器预览模式」提示条 —— 请人工确认画面里没有真实数据");
+      throw new Error("未检测到浏览器预览模式，停止截图");
     }
 
     // 首启向导（OnboardingWizard）会盖住整个界面，必须先跳过。
@@ -240,11 +244,11 @@ async function main() {
           if (selected) await sleep(500);
         }
 
-        const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
-        const file = join(OUT_DIR, `${p.id}-${theme}.png`);
+        const { data } = await cdp.send("Page.captureScreenshot", { format: "webp", quality: 90 });
+        const file = join(OUT_DIR, `${p.id}-${theme}.webp`);
         writeFileSync(file, Buffer.from(data, "base64"));
         count++;
-        console.log(`  ✓ ${p.id}-${theme}.png`);
+        console.log(`  ✓ ${p.id}-${theme}.webp`);
       }
     }
 

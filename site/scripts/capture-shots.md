@@ -3,7 +3,7 @@
 官网的 8 张截图取自**桌面应用的浏览器预览模式**，不是真机运行截图。
 
 这样做的原因：预览模式走 `src/lib/mockData.ts` 的示例数据（`relay.example.com`、
-`GLM5.1 → opus-4-7` 之类），界面是真的、数据是假的，**不存在泄露真实密钥或真实厂商地址的风险**。
+`GLM5.1 → opus-4-7` 之类），界面是真的、数据是假的，不含真实密钥或私有厂商地址。
 用真机截图则每张都要人工核对有没有漏掉敏感信息。
 
 ## 路由功能补图（2026-11-07）
@@ -32,14 +32,14 @@
 
    | 页面 | 浅色文件名 | 深色文件名 |
    |---|---|---|
-   | Claude CLI 分类页 | `category-light.png` | `category-dark.png` |
-   | 路由总览 | `overview-light.png` | `overview-dark.png` |
-   | 路由策略（敏感内容） | `policies-light.png` | `policies-dark.png` |
-   | Codex 会话管理 | `sessions-light.png` | `sessions-dark.png` |
-   | 大脑聚合 | `brain-light.png` | `brain-dark.png` |
-   | 运行日志 | `logs-light.png` | `logs-dark.png` |
-   | 设置 | `settings-light.png` | `settings-dark.png` |
-   | 厂商管理 | `vendors-light.png` | `vendors-dark.png` |
+   | Claude CLI 分类页 | `category-light.webp` | `category-dark.webp` |
+   | 路由总览 | `overview-light.webp` | `overview-dark.webp` |
+   | 路由策略（敏感内容） | `policies-light.webp` | `policies-dark.webp` |
+   | Codex 会话管理 | `sessions-light.webp` | `sessions-dark.webp` |
+   | 大脑聚合 | `brain-light.webp` | `brain-dark.webp` |
+   | 运行日志 | `logs-light.webp` | `logs-dark.webp` |
+   | 设置 | `settings-light.webp` | `settings-dark.webp` |
+   | 厂商管理 | `vendors-light.webp` | `vendors-dark.webp` |
 
 4. 全部放进 `site/public/screenshots/`。
 

@@ -3,7 +3,7 @@
  *
  * 图片取自软件的浏览器预览模式（`launch.json` 的 `synaroute-web`），
  * 界面真实、数据是 mock 里的示例数据（relay.example.com 之类），
- * **不含任何真实密钥或真实厂商地址**。采集步骤见 site/scripts/capture-shots.md。
+ * 不含真实密钥或私有厂商地址。采集步骤见 site/scripts/capture-shots.md。
  *
  * 每张图存明暗两版，随站点主题切换 —— 深色站点配浅色截图会很突兀。
  */
@@ -29,64 +29,64 @@ export const screenshots: Screenshot[] = [
   {
     id: "category",
     i18nPrefix: "screenshots.category",
-    light: "/screenshots/category-light.png",
-    dark: "/screenshots/category-dark.png",
+    light: "/screenshots/category-light.webp",
+    dark: "/screenshots/category-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "overview",
     i18nPrefix: "screenshots.overview",
-    light: "/screenshots/overview-light.png",
-    dark: "/screenshots/overview-dark.png",
+    light: "/screenshots/overview-light.webp",
+    dark: "/screenshots/overview-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "policies",
     i18nPrefix: "screenshots.policies",
-    light: "/screenshots/policies-light.png",
-    dark: "/screenshots/policies-dark.png",
+    light: "/screenshots/policies-light.webp",
+    dark: "/screenshots/policies-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "sessions",
     i18nPrefix: "screenshots.sessions",
-    light: "/screenshots/sessions-light.png",
-    dark: "/screenshots/sessions-dark.png",
+    light: "/screenshots/sessions-light.webp",
+    dark: "/screenshots/sessions-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "brain",
     i18nPrefix: "screenshots.brain",
-    light: "/screenshots/brain-light.png",
-    dark: "/screenshots/brain-dark.png",
+    light: "/screenshots/brain-light.webp",
+    dark: "/screenshots/brain-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "logs",
     i18nPrefix: "screenshots.logs",
-    light: "/screenshots/logs-light.png",
-    dark: "/screenshots/logs-dark.png",
+    light: "/screenshots/logs-light.webp",
+    dark: "/screenshots/logs-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "settings",
     i18nPrefix: "screenshots.settings",
-    light: "/screenshots/settings-light.png",
-    dark: "/screenshots/settings-dark.png",
+    light: "/screenshots/settings-light.webp",
+    dark: "/screenshots/settings-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },
   {
     id: "vendors",
     i18nPrefix: "screenshots.vendors",
-    light: "/screenshots/vendors-light.png",
-    dark: "/screenshots/vendors-dark.png",
+    light: "/screenshots/vendors-light.webp",
+    dark: "/screenshots/vendors-dark.webp",
     width: SHOT_WIDTH,
     height: SHOT_HEIGHT,
   },

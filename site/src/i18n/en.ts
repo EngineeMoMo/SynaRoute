@@ -61,15 +61,13 @@ export const en: Dict = {
   // The platform list belongs to PlatformBadges right below; this badge only
   // claims the three things we can point at in code.
   "hero.badge": "Desktop app · Runs entirely on your machine · No account",
-  // Split in two so the zh build can lock each half with whitespace-nowrap — see zh.ts.
-  // English must NOT be locked (measured: one half alone needs 325px at a 320px viewport).
-  "hero.pageTitle": "Local AI routing, API key failover and multi-model collaboration",
-  "hero.titleLead": "Many keys backing each other up, ",
-  "hero.titleTail": "many models thinking together",
+  "hero.pageTitle": "SynaRoute — A local routing workspace for AI tools",
+  "hero.titleLead": "Your AI routes.",
+  "hero.titleTail": "All in one place.",
   "hero.desc":
     "A local API routing proxy that manages keys and models from multiple vendors for Claude CLI, the Claude desktop app and the Codex desktop app.",
   "hero.descSecond":
-    "When the primary key errors out, the next one takes over. It can also put several models on the same question in parallel and have a decider synthesise the answer.",
+    "When a key fails, the next one takes over inside the same request. Keep client profiles, model mappings and route health in one place.",
   "hero.ctaPrimary": "Download for Windows",
   "hero.ctaFor": "Download for {platform}",
   "hero.ctaWindows": "Download for Windows",
@@ -78,6 +76,12 @@ export const en: Dict = {
   "hero.ctaPrimaryMacHint": "No macOS installer is available for this release",
   "hero.ctaSecondary": "View on GitHub",
   "hero.versionPrefix": "Current version",
+  "hero.previewStatus": "Sample data",
+  "hero.previewLabel": "Routing workspace",
+  "hero.previewDetail": "Keys, models and route health",
+  "hero.signalFailover": "Failover inside the same request",
+  "hero.signalProfiles": "Separate client profiles",
+  "hero.signalAffinity": "Session-aware routing",
   "hero.screenshotAlt":
     "SynaRoute main window: the Claude CLI category listing several vendor keys with priority order, health status and the local proxy endpoint",
 

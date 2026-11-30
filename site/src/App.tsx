@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import {
   BrowserRouter,
   Outlet,
@@ -17,12 +17,13 @@ import { normalizeSitePath } from "@/lib/seoPath";
 import { useT } from "@/hooks/useLang";
 
 import HomePage from "@/pages/HomePage";
-import DownloadPage from "@/pages/DownloadPage";
-import DocsIndexPage from "@/pages/DocsIndexPage";
-import DocPage from "@/pages/DocPage";
-import ChangelogPage from "@/pages/ChangelogPage";
-import LegalPage from "@/pages/LegalPage";
-import NotFoundPage from "@/pages/NotFoundPage";
+
+const DownloadPage = lazy(() => import("@/pages/DownloadPage"));
+const DocsIndexPage = lazy(() => import("@/pages/DocsIndexPage"));
+const DocPage = lazy(() => import("@/pages/DocPage"));
+const ChangelogPage = lazy(() => import("@/pages/ChangelogPage"));
+const LegalPage = lazy(() => import("@/pages/LegalPage"));
+const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
 
 /**
  * 路由切换后的滚动行为。
@@ -73,7 +74,15 @@ function LangLayout() {
           —— ErrorBoundary 的 state 不会自己因为路由变化而重置。
         */}
         <ErrorBoundary key={location.pathname} label={location.pathname}>
-          {isLang(lang) || location.pathname === "/" ? <Outlet /> : <NotFoundPage />}
+          <Suspense
+            fallback={
+              <div className="mx-auto flex min-h-[40vh] max-w-content items-center justify-center px-5 py-24 text-sm text-text-secondary sm:px-6 lg:px-8">
+                {t("common.loading")}
+              </div>
+            }
+          >
+            {isLang(lang) || location.pathname === "/" ? <Outlet /> : <NotFoundPage />}
+          </Suspense>
         </ErrorBoundary>
       </main>
       <Footer />
