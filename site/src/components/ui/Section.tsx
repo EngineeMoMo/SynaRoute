@@ -51,7 +51,7 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className={cn("scroll-mt-20", RHYTHM[rhythm], className)}>
+    <section id={id} className={cn("section-lazy scroll-mt-20", RHYTHM[rhythm], className)}>
       <Container>{children}</Container>
     </section>
   );

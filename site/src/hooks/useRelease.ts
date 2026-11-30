@@ -131,7 +131,7 @@ export function useLatestRelease(): { release: ReleaseInfo; loading: boolean } {
         setRelease(info);
         setLoading(false);
       });
-    }, 200);
+    }, 800);
 
     return () => {
       alive = false;

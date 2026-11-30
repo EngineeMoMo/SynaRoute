@@ -191,6 +191,11 @@
 }
 
 @layer components {
+  .section-lazy {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 720px;
+  }
+
   /**
    * 移动端菜单面板：必须自己能滚，且底部要躲开 iPhone 的 home indicator。
    *
