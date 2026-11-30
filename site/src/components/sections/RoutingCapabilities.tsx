@@ -16,7 +16,7 @@ export function RoutingCapabilities() {
             <summary className="cursor-pointer font-medium text-primary">{t("routingSite.showExample")}</summary>
             <figure className="mt-3">
               <a href={`/screenshots/routing-${item}.jpg`} target="_blank" rel="noopener noreferrer" aria-label={t(`routingSite.${item}`)}>
-                <img src={`/screenshots/routing-${item}.jpg`} alt={t(`routingSite.${item}`)} loading="lazy" className="h-auto w-full rounded-control border border-border" />
+                <img src={`/screenshots/routing-${item}.jpg`} alt={t(`routingSite.${item}`)} loading="lazy" decoding="async" className="h-auto w-full rounded-control border border-border" />
               </a>
               <figcaption className="mt-2 text-xs">{t("routingSite.exampleNote")}</figcaption>
             </figure>

@@ -73,7 +73,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
   const ProxyIcon = proxyStatus === "error" ? AlertCircle : Activity;
 
   const renderGroup = (group: NavItem["group"], title?: string) => (
-    <div className="mb-6">
+    <div className="mb-5">
       {title && (
         <div className="sr-section-label px-3 pb-1.5">{title}</div>
       )}
@@ -86,10 +86,10 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
             key={item.key}
             onClick={() => onSelect(item.key)}
             className={cn(
-              "relative flex min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-sm transition-[background-color,box-shadow,color] duration-150 active:opacity-80",
+              "relative flex min-h-10 w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-sm transition-[background-color,box-shadow,color] duration-150 active:opacity-80",
               isActive
-                ? "bg-surface font-medium text-text-primary shadow-card ring-1 ring-border-strong/45"
-                : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+                ? "bg-primary/8 font-medium text-text-primary ring-1 ring-primary/15"
+                : "text-text-secondary hover:bg-surface-hover/75 hover:text-text-primary"
             )}
           >
             {/* 选中态的背景条是一个**独立元素**，只在选中项上渲染，并带
@@ -107,7 +107,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
                 style={{ viewTransitionName: "nav-pill" }}
               />
             )}
-            <span className={cn("relative flex h-8 w-8 shrink-0 items-center justify-center rounded-control transition-colors", isActive ? "bg-primary text-primary-foreground shadow-sm" : "bg-surface-hover text-text-secondary")}>
+            <span className={cn("relative flex h-7 w-7 shrink-0 items-center justify-center rounded-control transition-colors", isActive ? "bg-primary/12 text-primary" : "bg-surface-hover/70 text-text-secondary")}>
               <Icon size={16} />
               {showDot && (
                 <span
