@@ -7,7 +7,7 @@ import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
 import { useRoutingOverview } from "@/lib/useRoutingOverview";
-import { attemptLabel, connectionReason, type CategoryOverview, type LatestAttempt } from "@/lib/routingOverview";
+import { attemptLabel, connectionReason, type CategoryOverview, type LatestAttempt, type RoutingOverview } from "@/lib/routingOverview";
 import type { CategoryType } from "@/types";
 import { RoutePulse } from "@/components/RoutePulse";
 
@@ -94,22 +94,80 @@ export function RoutingOverviewPage({ onManage, onOpenLogs, onOpenReliability, o
     <PageHeader icon={Waypoints} title={t("nav.overview")} description={t("overview.description")} actions={
       <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}><RefreshCw size={14} className={loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden />{t("overview.refresh")}</Button>
     } />
-    <div className="mx-auto max-w-7xl space-y-4 px-6 py-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs leading-5 text-text-secondary">{t("overview.readOnly")}</p>
-        <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={onOpenPolicies}>{t("routing.manage")}</Button><Button size="sm" variant="ghost" onClick={onOpenLogs}><ScrollText size={14} aria-hidden />{t("overview.logs")}</Button><Button size="sm" variant="ghost" onClick={onOpenReliability}><ShieldCheck size={14} aria-hidden />{t("overview.reliability")}</Button></div>
-      </div>
+    <div className="sr-overview-content mx-auto max-w-7xl space-y-4 px-6 pb-8">
       {failed && <InlineAlert tone="warning" className="text-text-primary" role="alert">{t(data ? "overview.stale" : "overview.error")}</InlineAlert>}
       {data?.vaultLocked && <InlineAlert tone="warning" className="text-text-primary" icon={LockKeyhole}>{t("overview.vaultLocked")}</InlineAlert>}
       {!data && !failed && <OverviewSkeleton label={t("common.loading")} />}
       {data && <>
+        <OverviewSummary data={data} activeRoutes={activeRoutes} onOpenPolicies={onOpenPolicies} onOpenLogs={onOpenLogs} onOpenReliability={onOpenReliability} />
         <RoutePulse categories={data.categories} vaultLocked={data.vaultLocked} activeRoutes={activeRoutes} refreshing={loading} />
-        {data.categories.map((row) => <ClientRow key={row.categoryId} row={row} onManage={onManage} />)}
+        <section aria-label={t("overview.configTitle")} className="sr-client-grid">
+          {data.categories.map((row) => <ClientRow key={row.categoryId} row={row} onManage={onManage} />)}
+        </section>
         <div className="grid gap-3 text-xs leading-5 text-text-secondary lg:grid-cols-2"><p>{t("overview.configNote")}</p><p>{t("overview.latestNote")}</p></div>
         <p className="text-xs tabular-nums text-text-secondary">{t("overview.updated", { time: new Date(data.capturedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") })}</p>
       </>}
     </div>
   </div>;
+}
+
+function OverviewSummary({
+  data,
+  activeRoutes,
+  onOpenPolicies,
+  onOpenLogs,
+  onOpenReliability,
+}: {
+  data: RoutingOverview;
+  activeRoutes: ReadonlySet<CategoryType>;
+  onOpenPolicies: () => void;
+  onOpenLogs: () => void;
+  onOpenReliability: () => void;
+}) {
+  const t = useT();
+  const running = data.categories.filter((category) => category.running).length;
+  const configured = data.categories.filter((category) => category.connection.state === "configured").length;
+  const enabledKeys = data.categories.reduce((sum, category) => sum + category.enabledCount, 0);
+  const active = activeRoutes.size;
+  const statusKey = data.vaultLocked
+    ? "overview.signalLocked"
+    : active > 0
+      ? "overview.signalTraffic"
+      : running > 0
+        ? "overview.signalLive"
+        : "overview.signalIdle";
+
+  return (
+    <section className="sr-overview-summary" aria-label={t("overview.signalTitle")}>
+      <div className="sr-overview-summary__intro">
+        <div className="sr-overview-summary__icon" aria-hidden="true"><Waypoints size={23} strokeWidth={1.7} /></div>
+        <div className="min-w-0">
+          <p className="sr-section-label">{t("overview.signalEyebrow")}</p>
+          <h2 className="mt-1 text-xl font-semibold tracking-[-0.03em] text-text-primary">{t("overview.signalTitle")}</h2>
+          <p className="mt-1 max-w-xl text-xs leading-5 text-text-secondary">{t("overview.readOnly")}</p>
+        </div>
+      </div>
+
+      <div className="sr-overview-summary__status">
+        <span className="sr-overview-summary__status-dot" aria-hidden="true" />
+        <span className="text-xs font-medium text-text-secondary">{t(statusKey)}</span>
+        <strong className="text-2xl font-semibold tracking-[-0.04em] text-text-primary tabular-nums">{active}</strong>
+        <span className="text-xs text-text-muted">{t(active > 0 ? "overview.signalTraffic" : "overview.signalListening")}</span>
+      </div>
+
+      <div className="sr-overview-summary__metrics">
+        <div><span>{t("overview.signalListening")}</span><strong>{running}/{data.categories.length}</strong></div>
+        <div><span>{t("overview.signalConfigured")}</span><strong>{configured}/{data.categories.length}</strong></div>
+        <div><span>{t("overview.signalKeys")}</span><strong>{enabledKeys}</strong></div>
+      </div>
+
+      <div className="sr-overview-summary__actions">
+        <Button size="sm" onClick={onOpenPolicies}>{t("routing.manage")}</Button>
+        <Button size="sm" variant="outline" onClick={onOpenLogs}><ScrollText size={14} aria-hidden />{t("overview.logs")}</Button>
+        <Button size="sm" variant="ghost" onClick={onOpenReliability}><ShieldCheck size={14} aria-hidden />{t("overview.reliability")}</Button>
+      </div>
+    </section>
+  );
 }
 
 function OverviewSkeleton({ label }: { label: string }) {

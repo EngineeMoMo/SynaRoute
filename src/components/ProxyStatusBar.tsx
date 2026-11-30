@@ -138,7 +138,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
     // 改成：外层 `items-start` 不换行；左区 `flex-1` 自己 wrap 装所有状态/下拉，
     // 右区 `shrink-0` 装按钮、钉在右上角。左区超宽时在自己内部换行、按钮岿然不动，
     // 与第一行顶部对齐，没有空隙。
-    <div className="relative flex items-start gap-3 border-b border-border/80 bg-surface/75 px-6 py-2.5 backdrop-blur-md">
+    <div className="sr-proxy-bar relative mx-6 mt-3 flex items-start gap-3 rounded-card border border-border bg-surface/85 px-4 py-3 shadow-card backdrop-blur-md">
       {/* 「链路活着」的流动线：一道极淡的品牌色光沿底边扫过，只在代理**确实运行**且
           Key 没有全挂时出现。它回答的是一个用户真会问的问题（「它还在转吗」）——
           代理停止或全部 Key 不可用时不渲染，界面回到完全静止，静止本身就是信息。

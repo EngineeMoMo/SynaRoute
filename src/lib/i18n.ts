@@ -47,7 +47,7 @@ const zh: Dict = {
   "common.listSep": "、",
 
   // 品牌 / 侧栏
-  "app.tagline": "智能 Key 路由",
+  "app.tagline": "本机 Key 路由",
   "app.browserPreview": "浏览器预览模式（使用 mock 数据，非真实代理）",
   "sidebar.groupTools": "目标工具",
   "sidebar.groupFeature": "能力",
@@ -721,7 +721,7 @@ const en: Dict = {
   "common.retry": "Retry",
   "common.listSep": ", ",
 
-  "app.tagline": "Smart Key Routing",
+  "app.tagline": "Local Key Routing",
   "app.browserPreview": "Browser preview mode (mock data, not a real proxy)",
   "sidebar.groupTools": "Target Tools",
   "sidebar.groupFeature": "Features",

@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
-import { QuickToggles } from "@/components/QuickToggles";
 import { Kbd } from "@/components/ui/Kbd";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
@@ -15,6 +14,8 @@ import {
   History,
   Waypoints,
   Search,
+  Activity,
+  AlertCircle,
   type LucideIcon,
 } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -65,11 +66,14 @@ interface SidebarProps {
 export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
   const t = useT();
   const updateCheck = useStore((s) => s.updateCheck);
+  const proxy = useStore((s) => s.proxy);
   const hasUpdate = updateCheck?.status === "available";
   const updateVer = updateCheck?.version;
+  const proxyStatus = proxy?.status ?? "stopped";
+  const ProxyIcon = proxyStatus === "error" ? AlertCircle : Activity;
 
   const renderGroup = (group: NavItem["group"], title?: string) => (
-    <div className="mb-5">
+    <div className="mb-6">
       {title && (
         <div className="sr-section-label px-3 pb-1.5">{title}</div>
       )}
@@ -82,9 +86,9 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
             key={item.key}
             onClick={() => onSelect(item.key)}
             className={cn(
-              "relative flex min-h-10 w-full items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors duration-150 active:opacity-80",
+              "relative flex min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-sm transition-[background-color,box-shadow,color] duration-150 active:opacity-80",
               isActive
-                ? "bg-surface-hover font-medium text-primary"
+                ? "bg-surface font-medium text-text-primary shadow-card ring-1 ring-border-strong/45"
                 : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
             )}
           >
@@ -103,11 +107,11 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
                 style={{ viewTransitionName: "nav-pill" }}
               />
             )}
-            <span className="relative shrink-0">
+            <span className={cn("relative flex h-8 w-8 shrink-0 items-center justify-center rounded-control transition-colors", isActive ? "bg-primary text-primary-foreground shadow-sm" : "bg-surface-hover text-text-secondary")}>
               <Icon size={16} />
               {showDot && (
                 <span
-                  className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-surface"
+                   className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-surface"
                   aria-hidden
                 />
               )}
@@ -125,28 +129,23 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
   );
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-border bg-background/95">
-      {/* Logo 区 */}
-      <div className="flex items-center gap-2 border-b border-border/80 px-4 py-4">
+    <aside className="sr-sidebar flex h-full w-[264px] shrink-0 flex-col">
+      <div className="sr-brand-card">
         {/*
           这里原先挂着一个「有新版本」角标（ArrowUpCircle）。已移除：它与 Logo 图形挤在同一个
           32px 方块里，实测用户看不见。更新提示改由顶部整宽横幅承担（见 UpdateBanner），
           常驻入口仍保留在下方「设置」导航项的圆点 + 版本徽章上。
         */}
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary text-primary-foreground">
+        <div className="sr-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-primary text-primary-foreground">
           <Waypoints size={18} />
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="text-sm font-semibold text-text-primary">SynaRoute</div>
-          <div className="truncate text-[11px] text-text-secondary">{t("app.tagline")}</div>
-        </div>
-        {/* 语言 / 主题快捷切换：无需进设置（FR-快捷切换） */}
-        <div className="ml-auto shrink-0">
-          <QuickToggles />
+          <div className="text-[15px] font-semibold tracking-[-0.02em] text-text-primary">SynaRoute</div>
+          <div className="mt-0.5 truncate text-[11px] text-text-secondary">{t("app.tagline")}</div>
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3">
+      <nav className="flex-1 overflow-y-auto px-2 py-4">
         {/*
           命令面板入口（UX#7）。纯快捷键的功能等于没做 —— 没人会去猜一个没有任何视觉线索的
           Ctrl+K。这一条同时承担「告诉用户有这个功能」和「鼠标用户也能用」两件事，
@@ -154,7 +153,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
         */}
         <button
           onClick={onOpenPalette}
-          className="mb-4 flex min-h-10 w-full items-center gap-2.5 rounded-control border border-border bg-surface/70 px-3 py-2 text-sm text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          className="sr-sidebar-search mb-5 flex min-h-10 w-full items-center gap-2.5 rounded-control border border-border bg-surface/70 px-3 py-2 text-sm text-text-secondary transition-colors duration-150 hover:border-border-strong hover:bg-surface hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           <Search size={16} className="shrink-0" />
           <span className="truncate">{t("palette.launcher")}</span>
@@ -165,6 +164,18 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
         {renderGroup("feature", t("sidebar.groupFeature"))}
         {renderGroup("system", t("sidebar.groupSystem"))}
       </nav>
+
+      <div className="sr-sidebar-status mx-2 mb-2 rounded-card border border-border bg-surface/75 p-3 shadow-card">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">{t("overview.signalHubHint")}</span>
+          <span className={cn("h-2 w-2 rounded-full", proxyStatus === "running" ? "bg-success" : proxyStatus === "error" ? "bg-danger" : "bg-text-muted")} aria-hidden="true" />
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-sm font-medium text-text-primary">
+          <ProxyIcon size={15} className={proxyStatus === "error" ? "text-danger" : proxyStatus === "running" ? "text-success" : "text-text-secondary"} aria-hidden="true" />
+          <span>{proxyStatus === "error" ? t("overview.signalAttention") : proxyStatus === "running" ? t("proxy.running") : t("proxy.stopped")}</span>
+        </div>
+        <div className="mt-1 truncate font-mono text-[10px] text-text-muted">{proxy?.port ? `127.0.0.1:${proxy.port}` : t("overview.signalHubHint")}</div>
+      </div>
     </aside>
   );
 }

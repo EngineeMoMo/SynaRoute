@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { Sidebar, type NavKey } from "@/components/Sidebar";
+import { WorkspaceChrome } from "@/components/WorkspaceChrome";
 import { RoutingOverviewPage } from "@/pages/RoutingOverviewPage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toast } from "@/components/Toast";
@@ -218,13 +219,15 @@ export default function App() {
   };
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-background text-text-primary">
+    <div className="sr-app-frame relative flex h-screen w-screen flex-col overflow-hidden bg-background text-text-primary">
       {/* 更新横幅：整宽置顶、跨所有页面。原先只有侧栏 Logo 右上角一个小角标，不显眼。 */}
       <UpdateBanner onOpenSettings={() => handleNav("settings")} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-3 p-3 pt-2">
         <Sidebar active={nav} onSelect={handleNav} onOpenPalette={() => setPaletteOpen(true)} />
 
+        <div className="sr-workspace-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <WorkspaceChrome active={nav} onOpenPalette={() => setPaletteOpen(true)} />
         {/* 页面级错误边界：任何一个页面 render 抛异常时，此前会**整窗口白屏**
             （React 卸载整棵树，连侧栏都没了）—— 真机反馈的「用量统计整页空白」就是
             这个形态。套上边界后异常收敛成一张可读的错误卡片，侧栏与导航照常可用，
@@ -232,13 +235,14 @@ export default function App() {
         {/* `view-transition-name` 挂在 <main> 上而不是各页根节点上：切页时新旧页面是
             两个不同的组件，只有这个**始终存在的容器**才能被浏览器认成「同一个元素的
             前后两态」。名字全局唯一（同一时刻只渲染一个 main），重名会让整场过渡被中止。 */}
-        <main className="flex-1 overflow-hidden" style={{ viewTransitionName: "page-main" }}>
+        <main className="min-h-0 flex-1 overflow-hidden" style={{ viewTransitionName: "page-main" }}>
           <ErrorBoundary resetKey={nav} label={t(`nav.${nav}`)}>
             <React.Suspense fallback={<div role="status" className="p-6 text-sm text-text-muted">{t("common.loading")}</div>}>
               {renderMain()}
             </React.Suspense>
           </ErrorBoundary>
         </main>
+        </div>
       </div>
 
       {editorOpen && (
