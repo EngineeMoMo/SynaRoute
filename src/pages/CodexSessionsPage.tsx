@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/bridge";
 import type { SessionMaintenanceProgress as Progress } from "@/lib/sessionMaintenance";
 import { SessionMaintenanceProgress } from "@/components/SessionMaintenanceProgress";
@@ -47,7 +47,7 @@ export function chooseKnownTarget(
     ?? "";
 }
 
-export function CodexSessionsPage() {
+export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: boolean) => ReactNode } = {}) {
   const t = useT();
   const [data, setData] = useState<CodexSessionList | null>(null);
   const [targets, setTargets] = useState<CodexProviderTargetList | null>(null);
@@ -307,6 +307,7 @@ export function CodexSessionsPage() {
         }
       />
 
+      {clientTabs?.(busy || syncing || repairing)}
       {data && (
         <div className="rounded-control border border-border">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2 p-4 text-sm sm:grid-cols-4">

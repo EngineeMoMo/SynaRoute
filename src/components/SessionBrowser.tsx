@@ -39,7 +39,8 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
   const currentPage = data.page?.page ?? Math.min(page, pageCount - 1);
   const pageRows = data.page ? data.rows : ordered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const pageGroups = groupSessions(pageRows, mode);
-  const pageSelected = pageRows.length > 0 && pageRows.every((row) => picked.has(row.relPath));
+  const selectableRows = pageRows.filter((row) => !row.databaseOnly);
+  const pageSelected = selectableRows.length > 0 && selectableRows.every((row) => picked.has(row.relPath));
   const visiblePaths = new Set(pageRows.map((row) => row.relPath));
   const hiddenSelected = [...picked].filter((path) => !visiblePaths.has(path)).length;
   const selectClass = "rounded-control border border-border bg-surface px-2 py-1.5 text-sm text-text-primary";
@@ -89,8 +90,8 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
       <span className="ml-auto text-xs text-text-muted" role="status">{t("sessions.filtered", { n: filteredTotal, total: data.stats.total })}</span>
     </div>
     <div className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface-hover p-3">
-      <Button variant="outline" size="sm" disabled={disabled || !pageRows.length}
-        onClick={() => onSelect(pageRows.map((row) => row.relPath), !pageSelected)}>
+      <Button variant="outline" size="sm" disabled={disabled || !selectableRows.length}
+        onClick={() => onSelect(selectableRows.map((row) => row.relPath), !pageSelected)}>
         {t(pageSelected ? "sessions.deselectPage" : "sessions.selectPage")}
       </Button>
       {picked.size > 0 && <>
@@ -113,7 +114,8 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
       const expanded = !collapsed.has(group.key);
       const region = `session-group-${index}`;
       const label = mode === "time" ? t(`sessions.time.${group.key}`) : group.label || t("sessions.unknownProject");
-      const allSelected = allRows.every((row) => picked.has(row.relPath));
+      const selectable = allRows.filter((row) => !row.databaseOnly);
+      const allSelected = selectable.length > 0 && selectable.every((row) => picked.has(row.relPath));
       return <div key={group.key} className="space-y-2">
         <div className="flex items-center gap-2 rounded-control bg-surface-hover px-3 py-2">
           <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium text-text-primary"
@@ -126,8 +128,8 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
             <span className="truncate" title={label}>{label}</span>
             <span className="shrink-0 text-xs font-normal text-text-muted">{allRows.length}</span>
           </button>
-          <Button variant="ghost" size="sm" disabled={disabled}
-            onClick={() => onSelect(allRows.map((row) => row.relPath), !allSelected)}>
+          <Button variant="ghost" size="sm" disabled={disabled || !selectable.length}
+            onClick={() => onSelect(selectable.map((row) => row.relPath), !allSelected)}>
             {t(data.page ? (allSelected ? "sessions.deselectPage" : "sessions.selectPage") : (allSelected ? "sessions.deselectGroup" : "sessions.selectGroup"))}
           </Button>
         </div>

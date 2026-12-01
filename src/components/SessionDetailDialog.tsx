@@ -56,6 +56,7 @@ export function SessionDetailDialog({ row, disabled, onClose, onExport, onArchiv
       <Button variant="ghost" size="icon" aria-label={t("sessions.close")} onClick={onClose}><X size={18} /></Button>
     </DialogHeader>
     <DialogBody className="space-y-4">
+      {row.databaseOnly && <p className="text-sm text-text-muted">{t("sessions.databaseOnlyHint")}</p>}
       <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[8rem_1fr]">
         {entries.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd className="min-w-0 break-words text-text-primary">{value || "—"}</dd></div>)}
       </dl>
@@ -70,9 +71,9 @@ export function SessionDetailDialog({ row, disabled, onClose, onExport, onArchiv
       {notice && <p role="status" className="text-sm text-text-muted">{notice}</p>}
     </DialogBody>
     <DialogFooter className="flex-wrap">
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onExport(row)}><Download size={14} />{t("sessions.export")}</Button>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive(row)}><Archive size={14} />{t(row.archived ? "sessions.restore" : "sessions.archive")}</Button>
-      <Button variant="danger-outline" size="sm" disabled={disabled} onClick={() => onDelete(row)}><Trash2 size={14} />{t("sessions.delete")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onExport(row)}><Download size={14} />{t("sessions.export")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onArchive(row)}><Archive size={14} />{t(row.archived ? "sessions.restore" : "sessions.archive")}</Button>
+      <Button variant="danger-outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onDelete(row)}><Trash2 size={14} />{t("sessions.delete")}</Button>
     </DialogFooter>
   </DialogFrame>;
 }

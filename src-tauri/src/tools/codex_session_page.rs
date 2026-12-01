@@ -49,7 +49,7 @@ fn stamp(path: PathBuf) -> Stamp {
 
 fn identity(home: &Path, paths: &[(PathBuf, bool)]) -> Vec<Stamp> {
     let mut files: Vec<_> = paths.iter().map(|(path, _)| path.clone()).collect();
-    files.extend(["config.toml", ".codex-global-state.json", "session_index.jsonl"].map(|name| home.join(name)));
+    files.extend(["config.toml", ".codex-global-state.json", "session_index.jsonl", "tmp/provider-sync-tombstones.json"].map(|name| home.join(name)));
     for database in super::session_db_paths(home) {
         files.push(database.clone());
         files.push(PathBuf::from(format!("{}-wal", database.display())));
@@ -183,7 +183,7 @@ fn select(snapshot: &CodexSessionList, query: &PageQuery) -> CodexSessionList {
     let page = query.page.min(total.saturating_sub(1) / page_size);
     let mut provider_counts = BTreeMap::new();
     for row in &rows { *provider_counts.entry(row.provider.clone()).or_default() += 1; }
-    let paths: std::collections::HashSet<_> = snapshot.rows.iter().map(|row| row.rel_path.as_str()).collect();
+    let paths: std::collections::HashSet<_> = snapshot.rows.iter().filter(|row| !row.database_only).map(|row| row.rel_path.as_str()).collect();
     let retained_selection = query.selected.iter().filter(|path| paths.contains(path.as_str())).cloned().collect();
     CodexSessionList { rows: rows.into_iter().skip(page * page_size).take(page_size).cloned().collect(),
         page: Some(PageInfo { filtered_total: total, page, page_size, provider_counts, retained_selection }),

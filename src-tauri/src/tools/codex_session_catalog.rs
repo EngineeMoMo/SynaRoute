@@ -1,53 +1,9 @@
-//! Codex 的 `local_thread_catalog`（Desktop 会话列表的**索引表**）—— 第三份 provider 副本。
-//!
-//! # 🔴 这是审查这一轮才发现的一处真缺口
-//!
-//! provider 在磁盘上有**三份**，而我们此前只写两份：
-//!
-//! | 位置 | 谁的事实来源 | 我们此前写吗 |
-//! |---|---|---|
-//! | rollout 首行 `session_meta.payload.model_provider` | **路由**（`thread/resume` 读它） | ✅ |
-//! | `state_5.sqlite` 的 `threads.model_provider` | 列表；新版也用于恢复 | ✅ |
-//! | `local_thread_catalog.model_provider` | **Desktop 列表** | ❌ |
-//!
-//! 本机实测（2026-09-06，codex-cli 0.151.0-alpha.7.2）：`local_thread_catalog` **不在**
-//! `state_5.sqlite` 里，而在**新布局**的 `sqlite/codex-dev.db` 里；而那个库里**没有**
-//! `threads` 表。也就是说两张表在两个不同的库里 —— 只按「有 `threads` 表的库」去写，
-//! 这一份永远不会被碰到。
-//!
-//! `local_thread_catalog` 用于 Desktop 列表；不要与恢复时使用的 `threads` 表混为一谈。
-//!
-//! # 三件事，风险递增，都只在列已存在时做
-//!
-//! 1. **同步 `model_provider`**（UPDATE）—— 补上上面那张表里缺的第三份；
-//! 2. **清 `missing_candidate`**（UPDATE）—— 那一位是 Codex 给「找不到对应 rollout 的条目」
-//!    打的标记。我们手上恰好有「磁盘上真的存在」这个事实，所以能确定地清掉它。
-//!    CodexPlusPlus 也做同一件事（`SET missing_candidate = 0`）；
-//! 3. **精确清掉已确认的内部索引行**（DELETE 只按 local `host_id` + `thread_id`）—— rollout、
-//!    `threads`、edge/job 证据表、正文与全局状态一律不碰；冲突与未知证据一律保留。
-//!
-//! # 🔴 补缺行与清理为什么要格外小心（以及我们收窄了哪些）
-//!
-//! 这张表带着 Codex 自己的账：`observation_sequence`（每条一个递增序号）、
-//! `local_thread_catalog_metadata.catalog_revision`、`local_thread_catalog_sync_state`
-//! 的水位线。写错这些不是「少一行」，而可能让 **Codex 自己的扫描器**判断错。故：
-//!
-//! - **列必须齐**才动手（[`supports_repair`]），少一列就整个跳过 —— schema 改过多次，
-//!   而这里宁可不做；
-//! - `host_id` 从 `local_thread_catalog_hosts` 里取真实值，取不到就**不做**
-//!   （不硬编码 `"local"`：那是猜，而猜错会插出一条 Codex 认不出的行）；
-//! - **刻意不写 `local_thread_catalog_sync_state`**。CodexPlusPlus 在「全量同步」时会推进
-//!   那张表的水位线（`update_full_sync_state`），我们只做定点补行/清理，不声称完成全量扫描；
-//! - 删除必须有正向 child 证据且无 user/fork 冲突；catalog 自身的证据只作用于同一个 DB 路径；
-//! - 每个实际 mutation 的库先由父模块做一致 SQLite 快照，备份失败则该库一个字节都不写。
-//!
-//! # 🔴 「修它就能让会话回到列表」这句话我们没有取证
-//!
-//! `has_user_event` 在 codex.exe 里只出现在 DDL 与 migration 文本里，**没有**证据表明它
-//! 门控列表可见性；CodexPlusPlus 的 README 也只说「切 provider 后旧会话从列表里消失」。
-//! 故用户可见文案只说**做了什么**（「补了 N 条索引记录」），不承诺「会话会回来」——
-//! 同父模块那条「只说已指向 SynaRoute，不说已恢复可用」。
+//! Codex Desktop 本地主机的会话目录修复。
+//! 共享记录读取器选择最新 canonical 副本，归档、无用户内容和内部线程不能重新补入。
+//! 修复遵守 CodexPlusPlus 删除标记；只修改 local host 的目录行，并在事务中更新 revision。
+//! 父模块在写入前备份数据库，原始 threads 与 rollout 不因目录清理而删除。
 
+#[cfg(test)]
 use super::files;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::Connection;
@@ -151,6 +107,8 @@ pub(in crate::tools) struct CatalogRow {
     /// 文件名/首行已确认是 fork；即使 source 像内部线程也不得清理。
     pub forked: bool,
     pub attached_parent_id: Option<String>,
+    pub listing_allowed: bool,
+    pub remove_from_catalog: bool,
 }
 
 /// 标题的 SQL 表达式：按 catalog 自己的优先级取（`name` 是 Codex 生成的短标题，
@@ -161,7 +119,7 @@ pub(in crate::tools) struct CatalogRow {
 /// **空串**（Codex 异步生成标题，没生成时就是 `''`）。裸 `COALESCE` 那时返回空串 →
 /// 我们往 Desktop 侧栏补一条**没有标题的空行**，用户看到一条点不出名字的记录。
 /// `view::thread_info` 一直是带 NULLIF 的，`plan_from` 这一处漏了 —— 同一件事两份实现漂移。
-fn title_expr_for(cols: &HashSet<String>) -> String {
+pub(super) fn title_expr_for(cols: &HashSet<String>) -> String {
     let inner = ["name", "title", "preview", "first_user_message"]
         .iter()
         .filter(|c| cols.contains(**c))
@@ -186,215 +144,38 @@ fn title_expr_for(cols: &HashSet<String>) -> String {
 /// **`source_kind` 取不到就不补那一行**：它是 NOT NULL，而随便填一个（比如 `"synaroute"`）
 /// 会插出一条 Codex 自己认不出来源的记录。宁可少补。
 pub(in crate::tools) fn plan_from(home: &Path, target: &str, ids: &[String]) -> Vec<CatalogRow> {
-    let want: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
-    let mut out: Vec<CatalogRow> = Vec::new();
-    for db in super::session_db_paths(home) {
-        let Ok(conn) = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
-            continue;
-        };
-        let _ = conn.busy_timeout(std::time::Duration::from_millis(800));
-        let cols = columns_of(&conn, "threads");
-        if !cols.contains("id") {
-            continue;
-        }
-        let title_expr = title_expr_for(&cols);
-        // 时间戳两种形态都可能在：毫秒列优先（更精确），回落秒列。
-        let ts = |ms: &str, s: &str| -> String {
-            match (cols.contains(ms), cols.contains(s)) {
-                (true, true) => format!("COALESCE({ms} / 1000.0, {s}, 0)"),
-                (true, false) => format!("COALESCE({ms} / 1000.0, 0)"),
-                (false, true) => format!("COALESCE({s}, 0)"),
-                (false, false) => "0".into(),
-            }
-        };
-        let source_expr = if cols.contains("source") {
-            "COALESCE(NULLIF(source, ''), 'cli')"
-        } else {
-            "'cli'"
-        };
-        let src_expr = if cols.contains("thread_source") {
-            "COALESCE(thread_source, '')"
-        } else {
-            "''"
-        };
-        let attached_expr = if cols.contains("attached_thread_parent_id") {
-            "NULLIF(TRIM(attached_thread_parent_id), '')"
-        } else { "NULL" };
-        let sql = format!(
-            "SELECT id, {title_expr}, COALESCE(cwd, ''), {}, {}, {source_expr}, {src_expr}, {attached_expr} FROM threads",
-            ts("created_at_ms", "created_at"),
-            ts("updated_at_ms", "updated_at"),
-        );
-        let Ok(mut stmt) = conn.prepare(&sql) else { continue };
-        let rows = stmt.query_map([], |r| {
-            let thread_id: String = r.get(0)?;
-            let attached_parent_id = r.get::<_, Option<String>>(7)?.filter(|parent| parent != &thread_id);
-            Ok(CatalogRow {
-                thread_id,
-                title: r.get(1)?,
-                cwd: files::display_path(&r.get::<_, String>(2)?),
-                created_at: r.get(3)?,
-                updated_at: r.get(4)?,
-                source_kind: r.get(5)?,
-                provider: target.to_string(),
-                thread_source: r.get(6)?,
-                forked: false,
-                attached_parent_id,
-            })
-        });
-        if let Ok(iter) = rows {
-            for row in iter.flatten() {
-                if want.contains(row.thread_id.as_str())
-                    && !out.iter().any(|x| x.thread_id == row.thread_id)
-                {
-                    out.push(row);
-                }
-            }
-        }
-    }
-    out
+    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let snapshot = super::records::load(home, target);
+    if snapshot.failures > 0 { return Vec::new(); }
+    snapshot.rows.into_values()
+        .filter(|record| wanted.contains(record.catalog.thread_id.as_str()))
+        .map(|record| record.catalog).collect()
 }
 
-/// 从 canonical `threads` 收集可安全补入本地主机 catalog 的用户线程。
-///
-/// 这条路径覆盖 CodexPlus++ 的 native/paginated 会话。它们的历史可能已经迁入 SQLite，
-/// 当前 `sessions/` 没有对应 rollout，因而不能依赖 `done_ids` 生成 catalog 修复计划。
 pub(in crate::tools) fn plan_from_all(home: &Path, target: &str) -> Vec<CatalogRow> {
-    let mut out: Vec<CatalogRow> = Vec::new();
-    for db in super::session_db_paths(home) {
-        let Ok(conn) = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
-            continue;
-        };
-        let _ = conn.busy_timeout(std::time::Duration::from_millis(800));
-        let cols = columns_of(&conn, "threads");
-        if !cols.contains("id") {
-            continue;
-        }
-        let title_expr = title_expr_for(&cols);
-        let text_expr = |column: &str| {
-            if cols.contains(column) {
-                format!("COALESCE({column}, '')")
-            } else {
-                "''".to_string()
-            }
-        };
-        let source_kind_expr = if cols.contains("source") {
-            "COALESCE(NULLIF(source, ''), 'cli')".to_string()
-        } else if cols.contains("source_kind") {
-            "COALESCE(NULLIF(source_kind, ''), 'cli')".to_string()
-        } else {
-            "'cli'".to_string()
-        };
-        let ts = |ms: &str, seconds: &str| -> String {
-            match (cols.contains(ms), cols.contains(seconds)) {
-                (true, true) => format!("COALESCE({ms} / 1000.0, {seconds}, 0)"),
-                (true, false) => format!("COALESCE({ms} / 1000.0, 0)"),
-                (false, true) => format!("COALESCE({seconds}, 0)"),
-                (false, false) => "0".into(),
-            }
-        };
-        let archived_expr = if cols.contains("archived") {
-            "COALESCE(archived, 0)"
-        } else {
-            "0"
-        };
-        // CodexPlus++ 的 app-server 列表以 preview 判断是否有用户内容。
-        // paginated 会话迁入 SQLite 后，旧的 has_user_event 可能仍是 0。
-        let user_content_expr = if cols.contains("preview") {
-            "CASE WHEN COALESCE(preview, '') <> '' THEN 1 ELSE 0 END".to_string()
-        } else if cols.contains("has_user_event") {
-            "COALESCE(has_user_event, 1)".to_string()
-        } else {
-            "1".to_string()
-        };
-        let sql = format!(
-            "SELECT id, {title_expr}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {archived_expr}, {user_content_expr} FROM threads",
-            text_expr("cwd"),
-            ts("created_at_ms", "created_at"),
-            ts("updated_at_ms", "updated_at"),
-            text_expr("source"),
-            text_expr("thread_source"),
-            text_expr("rollout_path"),
-            text_expr("history_mode"),
-            text_expr("agent_role"),
-            source_kind_expr,
-        );
-        let Ok(mut statement) = conn.prepare(&sql) else { continue };
-        let Ok(rows) = statement.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, f64>(3)?,
-                row.get::<_, f64>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, String>(9)?,
-                row.get::<_, String>(10)?,
-                row.get::<_, i64>(11)?,
-                row.get::<_, i64>(12)?,
-            ))
-        }) else { continue };
-        for row in rows.flatten() {
-            let (
-                thread_id,
-                title,
-                cwd,
-                created_at,
-                updated_at,
-                source,
-                thread_source,
-                rollout_path,
-                history_mode,
-                agent_role,
-                source_kind,
-                archived,
-                has_user_content,
-            ) = row;
-            // 空 rollout_path 是 CodexPlus++ 认可的 native/paginated 形态。
-            let history_available = history_mode.trim().eq_ignore_ascii_case("paginated")
-                || rollout_path.trim().is_empty()
-                || super::resolve_in_home(home, rollout_path.trim())
-                    .is_some_and(|path| path.is_file());
-            let non_user = !thread_source.trim().is_empty()
-                && !thread_source.trim().eq_ignore_ascii_case("user");
-            let internal = thread_source_marks_child(&thread_source)
-                || source_kind_marks_child(&source)
-                || source_kind_marks_child(&source_kind);
-            if thread_id.trim().is_empty()
-                || archived != 0
-                || has_user_content == 0
-                || non_user
-                || internal
-                || agent_role.trim() != ""
-                || source_kind.trim().is_empty()
-                || source_kind.trim().eq_ignore_ascii_case("exec")
-                || !history_available
-            {
-                continue;
-            }
-            let row = CatalogRow {
-                thread_id,
-                title,
-                cwd: files::display_path(&cwd),
-                created_at,
-                updated_at,
-                source_kind,
-                provider: target.to_string(),
-                thread_source,
-                forked: false,
-                attached_parent_id: None,
-            };
-            if worth_listing(&row) && !out.iter().any(|existing| existing.thread_id == row.thread_id) {
-                out.push(row);
-            }
+    let snapshot = super::records::load(home, target);
+    if snapshot.failures > 0 { return Vec::new(); }
+    snapshot.rows.into_values()
+        .filter(|record| record.eligible())
+        .map(|record| record.catalog).collect()
+}
+
+pub(super) fn reconcile_rows(home: &Path, target: &str, rows: &mut Vec<CatalogRow>) {
+    let snapshot = super::records::load(home, target);
+    let deleted = super::records::tombstones(home);
+    for row in rows.iter_mut().filter(|row| deleted.contains(&row.thread_id)) { row.listing_allowed = false; }
+    if snapshot.failures > 0 {
+        for row in rows { row.listing_allowed = false; row.remove_from_catalog = false; }
+        return;
+    }
+    for record in snapshot.rows.into_values() {
+        if let Some(row) = rows.iter_mut().find(|row| row.thread_id == record.catalog.thread_id) {
+            row.listing_allowed &= record.catalog.listing_allowed;
+            row.remove_from_catalog = record.catalog.remove_from_catalog && !row.forked;
+        } else if record.catalog.remove_from_catalog {
+            rows.push(record.catalog);
         }
     }
-    out
 }
 
 pub(super) fn thread_source_marks_child(source: &str) -> bool {
@@ -402,13 +183,13 @@ pub(super) fn thread_source_marks_child(source: &str) -> bool {
         "guardian_review" | "subagent" | "memory_consolidation")
 }
 
-fn source_kind_marks_child(source: &str) -> bool {
+pub(super) fn source_kind_marks_child(source: &str) -> bool {
     let source = source.trim();
-    if matches!(source.to_ascii_lowercase().as_str(),
-        "guardian_review" | "subagent" | "memory_consolidation") {
+    if super::source_text_marks_internal(source) {
         return true;
     }
     let Ok(value) = serde_json::from_str::<serde_json::Value>(source) else { return false };
+    if value.is_string() { return super::source_value_marks_internal(&value); }
     let serde_json::Value::Object(object) = value else { return false };
     ["sub_agent", "subagent", "internal"].iter().any(|key| {
         object.get(*key).is_some_and(|value| match value {
@@ -469,6 +250,8 @@ pub(in crate::tools) fn add_child_ids(rows: &mut Vec<CatalogRow>, ids: &HashSet<
                 thread_source: String::new(),
                 forked: false,
                 attached_parent_id: None,
+                listing_allowed: false,
+                remove_from_catalog: false,
             });
         }
     }
@@ -490,7 +273,7 @@ pub(in crate::tools) fn would_mutate(
             "SELECT 1 FROM local_thread_catalog WHERE host_id=?1 AND thread_id=?2 LIMIT 1",
             (&host, &row.thread_id), |_| Ok(true),
         ).unwrap_or(false);
-        if exists && row.attached_parent_id.is_some() { return Ok(true) }
+        if exists && (row.attached_parent_id.is_some() || row.remove_from_catalog) { return Ok(true) }
         if row_has_user_veto(row) { continue }
         if exists && row_is_confirmed_child(row) { return Ok(true) }
         if exists && ((cols.contains("model_provider") && row.provider != target)
@@ -514,109 +297,41 @@ pub(in crate::tools) fn would_mutate(
 /// provider 同步的范围按 CodexPlus++ 的数据库语义覆盖完整 local host catalog，
 /// 不依赖当前 rollout 是否存在。内部派生线程由父模块收集的排除集合保护，远端 host
 /// 的投影则始终跳过。
-pub(in crate::tools) fn provider_would_mutate(
-    db_path: &Path,
-    target: &str,
-    excluded_ids: &HashSet<String>,
-) -> Result<bool, String> {
-    let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| format!("{}: {e}", db_path.display()))?;
-    let cols = columns_of(&conn, "local_thread_catalog");
-    if !cols.contains("host_id")
-        || !cols.contains("thread_id")
-        || !cols.contains("model_provider")
-    {
-        return Ok(false);
-    }
-    let Some(host) = host_id(&conn) else { return Ok(false) };
-    let mut excluded = excluded_ids.iter().collect::<Vec<_>>();
-    excluded.sort_unstable();
-    let chunks = if excluded.is_empty() {
-        vec![&excluded[..]]
-    } else {
-        excluded.chunks(super::SQL_CHUNK).collect::<Vec<_>>()
-    };
-    for chunk in chunks {
-        let exclusion = if chunk.is_empty() {
-            String::new()
-        } else {
-            let holes = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
-            format!(" AND thread_id NOT IN ({holes})")
-        };
-        let sql = format!(
-            "SELECT 1 FROM local_thread_catalog \
-             WHERE host_id = ?1 AND COALESCE(model_provider, '') <> ?2{exclusion} LIMIT 1"
-        );
-        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&host, &target];
-        params.extend(chunk.iter().map(|id| *id as &dyn rusqlite::ToSql));
-        match conn.query_row(&sql, params.as_slice(), |_| Ok(())) {
-            Ok(()) => return Ok(true),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {}
-            Err(error) => return Err(format!("{}: {error}", db_path.display())),
-        }
-    }
-    Ok(false)
+pub(in crate::tools) fn provider_would_mutate(db_path: &Path, target: &str, excluded_ids: &HashSet<String>) -> Result<bool, String> {
+    let result = (|| -> rusqlite::Result<bool> {
+        let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_millis(1500))?;
+        let columns = columns_of(&conn, "local_thread_catalog");
+        if !["host_id", "thread_id", "model_provider"].iter().all(|column| columns.contains(*column)) { return Ok(false); }
+        let Some(host) = host_id(&conn) else { return Ok(false) };
+        Ok(!super::records::provider_candidates(&conn, "local_thread_catalog", "thread_id", Some(&host), target, excluded_ids)?.is_empty())
+    })();
+    result.map_err(|error| format!("{}: {error}", db_path.display()))
 }
 
-/// 把本地主机 catalog 中的所有可同步 provider 改成目标值。
-pub(in crate::tools) fn sync_all_provider_rows(
-    db_path: &Path,
-    target: &str,
-    excluded_ids: &HashSet<String>,
-    report: &mut CatalogReport,
-) {
-    let Ok(mut conn) = Connection::open(db_path) else {
-        report.skipped.push(format!("{}: 打不开", db_path.display()));
-        return;
-    };
-    let _ = conn.busy_timeout(std::time::Duration::from_millis(1500));
-    let cols = columns_of(&conn, "local_thread_catalog");
-    if !cols.contains("host_id")
-        || !cols.contains("thread_id")
-        || !cols.contains("model_provider")
-    {
-        return;
-    }
-    let Some(host) = host_id(&conn) else { return };
-    let tx = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
-        Ok(tx) => tx,
-        Err(error) => {
-            report.skipped.push(format!("{}: provider 未同步（{error}）", db_path.display()));
-            return;
-        }
-    };
-    let mut excluded = excluded_ids.iter().collect::<Vec<_>>();
-    excluded.sort_unstable();
-    let chunks = if excluded.is_empty() {
-        vec![&excluded[..]]
-    } else {
-        excluded.chunks(super::SQL_CHUNK).collect::<Vec<_>>()
-    };
-    let mut updated = 0usize;
-    for chunk in chunks {
-        let exclusion = if chunk.is_empty() {
-            String::new()
-        } else {
+pub(in crate::tools) fn sync_all_provider_rows(db_path: &Path, target: &str, excluded_ids: &HashSet<String>, report: &mut CatalogReport) {
+    let result = (|| -> rusqlite::Result<usize> {
+        let mut conn = Connection::open(db_path)?;
+        conn.busy_timeout(std::time::Duration::from_millis(1500))?;
+        let columns = columns_of(&conn, "local_thread_catalog");
+        if !["host_id", "thread_id", "model_provider"].iter().all(|column| columns.contains(*column)) { return Ok(0); }
+        let Some(host) = host_id(&conn) else { return Ok(0) };
+        let transaction = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let ids = super::records::provider_candidates(&transaction, "local_thread_catalog", "thread_id", Some(&host), target, excluded_ids)?;
+        let mut updated = 0;
+        for chunk in ids.chunks(super::SQL_CHUNK) {
             let holes = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
-            format!(" AND thread_id NOT IN ({holes})")
-        };
-        let sql = format!(
-            "UPDATE local_thread_catalog SET model_provider = ?1 \
-             WHERE host_id = ?2 AND COALESCE(model_provider, '') <> ?1{exclusion}"
-        );
-        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&target, &host];
-        params.extend(chunk.iter().map(|id| *id as &dyn rusqlite::ToSql));
-        match tx.execute(&sql, params.as_slice()) {
-            Ok(count) => updated += count,
-            Err(error) => {
-                report.skipped.push(format!("{}: provider 未同步（{error}）", db_path.display()));
-                return;
-            }
+            let sql = format!("UPDATE local_thread_catalog SET model_provider = ?1 WHERE host_id = ?2 AND thread_id IN ({holes}) AND model_provider IS NOT ?1");
+            let mut params: Vec<&dyn rusqlite::ToSql> = vec![&target, &host];
+            params.extend(chunk.iter().map(|id| id as &dyn rusqlite::ToSql));
+            updated += transaction.execute(&sql, params.as_slice())?;
         }
-    }
-    match tx.commit() {
-        Ok(()) => report.provider_updated += updated,
-        Err(error) => report.skipped.push(format!("{}: provider 提交失败（{error}）", db_path.display())),
+        transaction.commit()?;
+        Ok(updated)
+    })();
+    match result {
+        Ok(updated) => report.provider_updated += updated,
+        Err(error) => report.skipped.push(format!("{}: provider 未同步（{error}）", db_path.display())),
     }
 }
 
@@ -633,6 +348,8 @@ pub(in crate::tools) fn merge_rollout_evidence(rows: &mut Vec<CatalogRow>, sessi
             thread_source: session.thread_source.clone(),
             forked: session.forked,
             attached_parent_id: session.attached_parent_id.clone(),
+            listing_allowed: !session.archived,
+            remove_from_catalog: false,
         };
         if let Some(row) = rows.iter_mut().find(|row| row.thread_id == session.thread_id) {
             row.forked |= rollout.forked;
@@ -676,7 +393,7 @@ pub(in crate::tools) fn repair_one(
     // 也排除掉：那些行随后会被删掉，更新它们无害；而**被 catalog 自身 user 标记救下来**的
     // 冲突行必须照常同步 —— 排除它会让第三份 provider 副本在那些行上永远是旧值（写这条
     // 判据的用例当场抓到了这一点）。
-    let mutable_ids: Vec<&str> = rows.iter().filter(|row| !row_has_user_veto(row))
+    let mutable_ids: Vec<&str> = rows.iter().filter(|row| row.listing_allowed && !row_has_user_veto(row))
         .map(|row| row.thread_id.as_str()).collect();
 
     // ① provider：只改 local host，避免同库里的远端 catalog 副本被连带改写。
@@ -729,7 +446,7 @@ pub(in crate::tools) fn repair_one(
         .iter()
         .filter(|row| {
             existing.contains(&row.thread_id)
-                && (row.attached_parent_id.is_some()
+                && (row.attached_parent_id.is_some() || row.remove_from_catalog
                     || (!catalog_users.contains(&row.thread_id) && row_is_confirmed_child(row)))
         })
         .collect();
@@ -837,7 +554,7 @@ pub(in crate::tools) fn repair_one(
 /// 明确 user、fork 或任何冲突都保留；由附属父关系确认的侧边聊天只清理主列表索引。
 /// 标题只用于防止旧 schema 的未知来源被**插入**，绝不作为 DELETE 证据。
 fn worth_listing(r: &CatalogRow) -> bool {
-    if r.attached_parent_id.is_some() || row_is_confirmed_child(r) || r.forked {
+    if !r.listing_allowed || r.attached_parent_id.is_some() || row_is_confirmed_child(r) || r.forked {
         return false;
     }
     !super::view::is_injected_prompt(&r.title)
@@ -937,6 +654,8 @@ mod tests {
             thread_source: "user".into(),
             forked: false,
             attached_parent_id: None,
+            listing_allowed: true,
+            remove_from_catalog: false,
         }
     }
 
@@ -1252,7 +971,7 @@ mod tests {
             assert!(!source_kind_marks_child(safe), "{safe:?} 不是正向证据");
         }
         for child in [r#"{"internal":true}"#, r#"{"subagent":{"kind":"review"}}"#,
-            r#"{"sub_agent":"guardian"}"#, "guardian_review", "subagent", "memory_consolidation"] {
+            r#"{"sub_agent":"guardian"}"#, "guardian_review", "subagent", "subagent_review", r#""guardian_review""#, "memory_consolidation"] {
             assert!(source_kind_marks_child(child), "{child:?} 应是正向证据");
         }
     }
@@ -1382,7 +1101,8 @@ mod tests {
             "codex_session_catalog.rs"
         ));
         assert!(
-            me.contains("for db in super::session_db_paths(home)"),
+            me.contains("super::records::load(home, target)")
+                && include_str!("codex_session_records.rs").contains("for path in super::session_db_paths(home)"),
             "plan_from 必须遍历所有库 —— 本机的 threads 与 catalog 在两个不同的库里"
         );
     }

@@ -54,8 +54,12 @@ fn live_ids(home: &Path) -> Result<BTreeSet<String>, String> {
                     [table], |row| row.get(0),
                 )?;
                 if !has_table { continue; }
-                let mut statement = database.prepare(&format!("SELECT {column} FROM {table}"))?;
-                for id in statement.query_map([], |row| row.get::<_, Option<String>>(0))? {
+                let host = if table == "local_thread_catalog" {
+                    super::super::catalog::host_id(&database)
+                } else { None };
+                let scope = if host.is_some() { " WHERE host_id = ?1" } else { "" };
+                let mut statement = database.prepare(&format!("SELECT {column} FROM {table}{scope}"))?;
+                for id in statement.query_map(rusqlite::params_from_iter(host.iter()), |row| row.get::<_, Option<String>>(0))? {
                     if let Some(id) = id?.filter(|id| !id.trim().is_empty()) { ids.insert(id); }
                 }
             }

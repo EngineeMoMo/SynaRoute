@@ -73,7 +73,7 @@ export function SessionTable({
                   <input
                     type="checkbox"
                     aria-label={t("sessions.selectSession", { title: r.title || r.threadId || r.relPath })}
-                    disabled={disabled}
+                    disabled={disabled || r.databaseOnly}
                     checked={picked.has(r.relPath)}
                     onChange={() => onToggle(r.relPath)}
                   />
@@ -84,6 +84,7 @@ export function SessionTable({
                   </button>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1">
                     {r.archived && <Badge variant="neutral">{t("sessions.archived")}</Badge>}
+                    {r.databaseOnly && <Badge variant="neutral">{t("sessions.databaseOnly")}</Badge>}
                     {r.forked && <Badge variant="neutral">{t("sessions.forked")}</Badge>}
                     {/* `user` 是绝大多数，只标注例外 —— 每行都挂一个「user」是纯噪音 */}
                     {r.threadSource !== "" && r.threadSource !== "user" && (
@@ -133,7 +134,7 @@ export function SessionTable({
                 <td className="whitespace-nowrap px-3 py-2 text-right">
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={disabled || r.databaseOnly}
                     onClick={() => onExport(r)}
                     title={t("sessions.export")}
                     className="inline-flex items-center gap-1 rounded-control border border-border px-2 py-1 text-xs text-text-primary transition-colors hover:border-border-strong hover:bg-surface-hover"
@@ -141,12 +142,12 @@ export function SessionTable({
                     <Download className="h-3.5 w-3.5" />
                     {t("sessions.export")}
                   </button>
-                  <button type="button" disabled={disabled} onClick={() => onArchive(r)}
+                  <button type="button" disabled={disabled || r.databaseOnly} onClick={() => onArchive(r)}
                     aria-label={t(r.archived ? "sessions.restore" : "sessions.archive")} title={t(r.archived ? "sessions.restore" : "sessions.archive")}
                     className="ml-1 inline-flex rounded-control p-1.5 text-text-muted hover:bg-surface-hover hover:text-primary disabled:opacity-50">
                     {r.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
                   </button>
-                  <button type="button" disabled={disabled} onClick={() => onDelete(r)} aria-label={t("sessions.delete")} title={t("sessions.delete")}
+                  <button type="button" disabled={disabled || r.databaseOnly} onClick={() => onDelete(r)} aria-label={t("sessions.delete")} title={t("sessions.delete")}
                     className="ml-1 inline-flex rounded-control p-1.5 text-text-muted hover:bg-danger/8 hover:text-danger disabled:opacity-50"><Trash2 size={15} /></button>
                 </td>
               </tr>

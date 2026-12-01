@@ -733,6 +733,7 @@ export interface MasterPasswordState {
  * 的那些。这一列是这个页面存在的主要理由。
  */
 export interface CodexSessionRow {
+  databaseOnly?: boolean;
   /** 相对 `$CODEX_HOME` 的路径，用 `/` 分隔。删除与导出都拿它当句柄 */
   relPath: string;
   /**

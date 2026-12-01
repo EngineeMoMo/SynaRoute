@@ -2,7 +2,6 @@
 //! 从父模块抽出只为守住 900 行门；语义与判据仍由父模块测试段覆盖。
 
 use super::{catalog, files, ManifestEntry, SqliteManifestEntry, SqliteOutcome};
-use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -45,7 +44,7 @@ pub(super) fn sqlite_root_of(env: Option<std::ffi::OsString>, home: &Path) -> Pa
     }
 }
 
-fn sqlite_root(home: &Path) -> PathBuf {
+pub(super) fn sqlite_root(home: &Path) -> PathBuf {
     sqlite_root_of(std::env::var_os("CODEX_SQLITE_HOME"), home)
 }
 
@@ -120,41 +119,28 @@ pub(super) fn collect_child_thread_ids(home: &Path) -> std::collections::HashSet
 }
 
 pub(super) fn provider_exclusions(home: &Path, edges: &HashSet<String>, sessions: &[super::SessionRef]) -> HashSet<String> {
-    let mut users: HashSet<String> = sessions.iter().filter(|session| session.thread_source.trim().eq_ignore_ascii_case("user"))
-        .map(|session| session.thread_id.clone()).collect();
-    let mut hints = edges.clone();
-    let mut confirmed = HashSet::new();
+    let snapshot = super::records::load(home, "");
+    let mut excluded = edges.clone();
+    excluded.extend(snapshot.rows.iter().filter(|(_, record)| record.internal).map(|(id, _)| id.clone()));
+    let users: HashSet<&str> = sessions.iter().filter(|session| session.thread_source.trim().eq_ignore_ascii_case("user"))
+        .map(|session| session.thread_id.as_str()).collect();
     for path in session_db_paths(home) {
         let Ok(conn) = rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { continue };
-        for (table, id, source) in [("threads", "id", "source"), ("local_thread_catalog", "thread_id", "source_kind")] {
-            let cols = catalog::columns_of(&conn, table);
-            if !cols.contains(id) || !(cols.contains(source) || cols.contains("thread_source")) { continue; }
-            let host = if table == "local_thread_catalog" && cols.contains("host_id") {
-                let Some(host) = catalog::host_id(&conn) else { continue };
-                Some(host)
-            } else { None };
-            let source = if cols.contains(source) { source } else { "NULL" };
-            let kind = if cols.contains("thread_source") { "thread_source" } else { "NULL" };
-            let scope = if host.is_some() { " AND host_id = ?1" } else { "" };
-            let sql = format!("SELECT {id}, {source}, {kind} FROM {table} WHERE {id} <> ''{scope}");
-            let Ok(mut stmt) = conn.prepare(&sql) else { continue };
-            let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(host.iter()), |row| Ok((
-                row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-            ))) else { continue };
-            for (id, source, kind) in rows.flatten() {
-                if catalog::thread_source_marks_child(&kind) || serde_json::from_str(&source).is_ok_and(|value| super::source_value_marks_internal(&value)) {
-                    confirmed.insert(id);
-                } else if kind.trim().eq_ignore_ascii_case("user") {
-                    users.insert(id);
-                } else if super::source_text_marks_internal(&source) {
-                    hints.insert(id);
-                }
-            }
+        let columns = catalog::columns_of(&conn, "local_thread_catalog");
+        if !columns.contains("host_id") || !columns.contains("thread_id") { continue; }
+        let Some(host) = catalog::host_id(&conn) else { continue };
+        let source = if columns.contains("source_kind") { "source_kind" } else { "NULL" };
+        let kind = if columns.contains("thread_source") { "thread_source" } else { "NULL" };
+        let sql = format!("SELECT thread_id, {source}, {kind} FROM local_thread_catalog WHERE host_id = ?1");
+        let Ok(mut statement) = conn.prepare(&sql) else { continue };
+        let Ok(rows) = statement.query_map([host], |row| Ok((row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?.unwrap_or_default(), row.get::<_, Option<String>>(2)?.unwrap_or_default()))) else { continue };
+        for (id, source, kind) in rows.flatten() {
+            if snapshot.rows.contains_key(&id) || users.contains(id.as_str()) { continue; }
+            if catalog::is_internal_source(&kind, &source, false) { excluded.insert(id); }
         }
     }
-    confirmed.extend(hints.into_iter().filter(|id| !users.contains(id)));
-    confirmed
+    excluded
 }
 
 /// 记录本次批量 provider 同步会改动的 SQLite 原值。
@@ -176,6 +162,8 @@ pub(super) fn collect_provider_manifest_entries(
         )
         .map_err(|e| format!("{}: {e}", db.display()))?;
         conn.busy_timeout(std::time::Duration::from_millis(1500))
+            .map_err(|e| format!("{}: {e}", db.display()))?;
+        conn.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |row| row.get::<_, i64>(0))
             .map_err(|e| format!("{}: {e}", db.display()))?;
         let database_path = backup_path_key(&db);
 
@@ -296,6 +284,7 @@ pub(super) fn sync_sqlite(
         }
     }
     let mut out = SqliteOutcome::default();
+    catalog::reconcile_rows(home, target, &mut planned_rows);
     for db in dbs {
         let thread_mutation = match threads_would_mutate_all(&db, target, index_facts.excluded_ids) {
             Ok(value) => value,
@@ -369,92 +358,33 @@ fn has_provider_column(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
     conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='model_provider')", [], |row| row.get(0))
 }
 
-fn threads_would_mutate_all(
-    db: &Path,
-    target: &str,
-    excluded_ids: &HashSet<String>,
-) -> rusqlite::Result<bool> {
+fn threads_would_mutate_all(db: &Path, target: &str, excluded_ids: &HashSet<String>) -> rusqlite::Result<bool> {
     let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(std::time::Duration::from_millis(1500))?;
-    let columns = catalog::columns_of(&conn, "threads");
-    if !columns.contains("model_provider") {
-        return Ok(false);
-    }
-    if !columns.contains("id") {
-        conn.prepare("SELECT id FROM threads LIMIT 1")?;
-        return Ok(false);
-    }
-    let mut excluded = excluded_ids.iter().collect::<Vec<_>>();
-    excluded.sort_unstable();
-    let chunks = if excluded.is_empty() {
-        vec![&excluded[..]]
-    } else {
-        excluded.chunks(SQL_CHUNK).collect::<Vec<_>>()
-    };
-    for chunk in chunks {
-        let exclusion = if chunk.is_empty() {
-            String::new()
-        } else {
-            let holes = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
-            format!(" AND id NOT IN ({holes})")
-        };
-        let sql = format!(
-            "SELECT 1 FROM threads WHERE COALESCE(model_provider, '') <> ?1{exclusion} LIMIT 1"
-        );
-        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&target];
-        params.extend(chunk.iter().map(|id| *id as &dyn rusqlite::ToSql));
-        if conn
-            .query_row(&sql, params.as_slice(), |_| Ok(()))
-            .optional()?
-            .is_some()
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    if !catalog::columns_of(&conn, "threads").contains("model_provider") { return Ok(false); }
+    Ok(!super::records::provider_candidates(&conn, "threads", "id", None, target, excluded_ids)?.is_empty())
 }
 
-fn set_all_threads_provider(
-    db: &Path,
-    provider: &str,
-    excluded_ids: &HashSet<String>,
-) -> Result<usize, String> {
-    let mut conn = rusqlite::Connection::open(db).map_err(|e| format!("{}: {e}", db.display()))?;
-    let _ = conn.busy_timeout(std::time::Duration::from_millis(1500));
-    let columns = catalog::columns_of(&conn, "threads");
-    if !columns.contains("id") || !columns.contains("model_provider") {
-        return Ok(0);
-    }
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("{}: {e}", db.display()))?;
-    let mut excluded = excluded_ids.iter().collect::<Vec<_>>();
-    excluded.sort_unstable();
-    let mut updated = 0;
-    let chunks = if excluded.is_empty() {
-        vec![&excluded[..]]
-    } else {
-        excluded.chunks(SQL_CHUNK).collect::<Vec<_>>()
-    };
-    for chunk in chunks {
-        let exclusion = if chunk.is_empty() {
-            String::new()
-        } else {
+fn set_all_threads_provider(db: &Path, provider: &str, excluded_ids: &HashSet<String>) -> Result<usize, String> {
+    let result = (|| -> rusqlite::Result<usize> {
+        let mut conn = rusqlite::Connection::open(db)?;
+        conn.busy_timeout(std::time::Duration::from_millis(1500))?;
+        let columns = catalog::columns_of(&conn, "threads");
+        if !columns.contains("id") || !columns.contains("model_provider") { return Ok(0); }
+        let transaction = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let ids = super::records::provider_candidates(&transaction, "threads", "id", None, provider, excluded_ids)?;
+        let mut updated = 0;
+        for chunk in ids.chunks(SQL_CHUNK) {
             let holes = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
-            format!(" AND id NOT IN ({holes})")
-        };
-        let sql = format!(
-            "UPDATE threads SET model_provider = ?1 \
-             WHERE COALESCE(model_provider, '') <> ?1{exclusion}"
-        );
-        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&provider];
-        params.extend(chunk.iter().map(|id| *id as &dyn rusqlite::ToSql));
-        updated += tx
-            .execute(&sql, params.as_slice())
-            .map_err(|e| format!("{}: {e}", db.display()))?;
-    }
-    tx.commit().map_err(|e| format!("{}: {e}", db.display()))?;
-    Ok(updated)
+            let sql = format!("UPDATE threads SET model_provider = ?1 WHERE id IN ({holes}) AND model_provider IS NOT ?1");
+            let mut params: Vec<&dyn rusqlite::ToSql> = vec![&provider];
+            params.extend(chunk.iter().map(|id| id as &dyn rusqlite::ToSql));
+            updated += transaction.execute(&sql, params.as_slice())?;
+        }
+        transaction.commit()?;
+        Ok(updated)
+    })();
+    result.map_err(|error| format!("{}: {error}", db.display()))
 }
 
 fn thread_metadata_would_mutate(

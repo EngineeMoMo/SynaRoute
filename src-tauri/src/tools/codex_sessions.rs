@@ -26,6 +26,7 @@ const MANIFEST_FILE: &str = "codex-session-providers.json";
 #[path = "codex_session_view.rs"] pub(in crate::tools) mod view;
 #[path = "codex_session_catalog.rs"] mod catalog; // Desktop 列表索引 local_thread_catalog（第三份 provider 副本）；理由见该文件模块头
 #[path = "codex_session_sqlite.rs"] mod sqlite;
+#[path = "codex_session_records.rs"] mod records;
 #[path = "codex_session_report.rs"] mod report;
 #[path = "codex_session_sync.rs"] pub(crate) mod sync;
 #[path = "codex_session_ids.rs"] mod ids;
@@ -33,6 +34,7 @@ const MANIFEST_FILE: &str = "codex-session-providers.json";
 #[path = "codex_session_target.rs"] mod target;
 #[path = "codex_session_maintenance.rs"] pub(crate) mod maintenance;
 #[path = "codex_session_archive.rs"] pub(crate) mod archive;
+#[path = "codex_session_trash.rs"] pub(crate) mod trash;
 
 // 文件层的原语都在 [`files`] 里。这里再导出一次，让 [`ops`]/[`view`]/[`sync`] 与本模块
 // 用同一个名字 —— 各处 `files::` 前缀写法不一致时，「到底哪份实现」会变成一个要查的问题。
@@ -55,6 +57,8 @@ use sqlite::{set_threads_provider, sqlite_root_of, DB_BACKUP_KEEP};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SessionRef {
+    #[serde(default)]
+    pub database_only: bool,
     /// 相对 `$CODEX_HOME` 的路径。清单里存的也是它 —— 存绝对路径会在换机器或改
     /// `CODEX_HOME` 之后认领到别人的文件上去。
     pub rel_path: String,
@@ -362,6 +366,7 @@ fn scan_paths(home: &Path, paths: Vec<(PathBuf, bool)>) -> ScanReport {
         let thread_id = files::thread_id_from_filename(&name).unwrap_or_default();
         let attached_parent_id = attached_parent_id.filter(|parent| parent != &thread_id);
         report.sessions.push(SessionRef {
+            database_only: false,
             // 首行的 id 与文件名末尾的 id 不同 = 这是从那条会话 fork 出来的分支。
             forked: !thread_id.is_empty() && !meta_id.is_empty() && thread_id != meta_id,
             rel_path,
@@ -1335,7 +1340,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_users_override_stale_edges_but_not_confirmed_internal_sources() {
+    fn spawned_children_stay_excluded_even_with_user_markers() {
         let home = tmp_home("sync-origin-priority");
         let db_path = home.join("state_5.sqlite");
         let db = rusqlite::Connection::open(&db_path).unwrap();
@@ -1345,9 +1350,10 @@ mod tests {
             INSERT INTO local_thread_catalog_hosts VALUES ('this-host','local'),('other-host','remote');
             CREATE TABLE local_thread_catalog (host_id TEXT, thread_id TEXT, thread_source TEXT);").unwrap();
         let cases = [
-            ("db-user", "user", "subagent_review", true, "synaroute"),
-            ("catalog-user", "", "cli", true, "synaroute"),
-            ("rollout-user", "", "cli", true, "synaroute"),
+            ("db-user", "user", "subagent_review", true, "openai"),
+            ("catalog-user", "", "cli", true, "openai"),
+            ("rollout-user", "", "cli", true, "openai"),
+            ("root-user", "user", "vscode", false, "synaroute"),
             ("remote-user", "", "cli", true, "openai"),
             ("guardian", "guardian_review", "cli", false, "openai"),
             ("structured", "user", r#"{"subagent":{"other":"guardian"}}"#, false, "openai"),
@@ -1370,7 +1376,7 @@ mod tests {
         }
         drop(db);
         let report = sync_to_at(&home, &home.join("appdata"), "synaroute").unwrap();
-        assert_eq!((report.changed, report.sqlite.unwrap().updated), (3, 3));
+        assert_eq!((report.changed, report.sqlite.unwrap().updated), (1, 1));
         for (path, id, expected) in files {
             assert_eq!(provider_of(&path), expected, "{}", path.display());
             assert_eq!(provider_of_id(&db_path, &id), expected);

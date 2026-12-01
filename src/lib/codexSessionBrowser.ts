@@ -29,8 +29,9 @@ export function normalizeProjectPath(path: string): string {
 }
 
 export function isInternalSession(row: CodexSessionRow): boolean {
+  if (row.internal !== undefined) return row.internal;
   if (row.forked || row.threadSource?.trim().toLowerCase() === "user") return false;
-  return row.internal ?? ["guardian_review", "subagent", "memory_consolidation"]
+  return ["guardian_review", "subagent", "memory_consolidation"]
     .includes(row.threadSource?.trim().toLowerCase());
 }
 
@@ -91,7 +92,7 @@ export function selectSessionPaths(previous: Set<string>, paths: string[], selec
 }
 
 export function retainSessionSelection(previous: Set<string>, rows: CodexSessionRow[]): Set<string> {
-  const existing = new Set(rows.map((row) => row.relPath));
+  const existing = new Set(rows.filter((row) => !row.databaseOnly).map((row) => row.relPath));
   return new Set([...previous].filter((path) => existing.has(path)));
 }
 
@@ -106,6 +107,7 @@ export function normalizeSessionRow(value: unknown): CodexSessionRow | null {
     timestamp: text("timestamp"), updatedAt: text("updatedAt"), effort: text("effort"),
     threadSource: text("threadSource"), source: text("source"),
     archived: row.archived === true, forked: row.forked === true,
+    databaseOnly: row.databaseOnly === true,
     internal: typeof row.internal === "boolean" ? row.internal : undefined,
     modelUnserviceable: row.modelUnserviceable === true,
     bytes: typeof row.bytes === "number" && Number.isFinite(row.bytes) ? Math.max(0, row.bytes) : 0,

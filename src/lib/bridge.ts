@@ -50,6 +50,7 @@ import type { ResilienceOverview } from "@/lib/resilience";
 import type { RoutingOverview } from "./routingOverview";
 import type { CategoryPolicy, RoutingPolicyView, RoutingSaveResult, RoutingScene, RoutingSyncResult, SceneApplied, ScenePreview, SensitiveScan } from "./routingPolicies";
 import { mockBridge } from "./mockData";
+import type { AgentClient, AgentSessionList } from "./agentSessions";
 import type { ActiveRequest, RequestStopResult, RouteActivity } from "./activeRequests";
 import type { KeyChatRequest, KeyChatReply, KeyChatStarted } from "./keyChat";
 import type { EventCursor, EventDelta } from "./eventFeed";
@@ -334,6 +335,21 @@ export const api = {
     call<string | null>("get_codex_config_model", undefined, () => mockBridge.getCodexConfigModel()),
 
   /** Codex 本地会话列表（会话管理页）。只读每个 rollout 的首行，几百条也很快。 */
+  listAgentSessions: (client: AgentClient) =>
+    call<AgentSessionList>("list_agent_sessions", { client }, async () => {
+      if (!import.meta.env.DEV) return desktopOnly();
+      return (await import("./mockData.agentSessions")).mockAgentSessions(client);
+    }),
+
+  deleteAgentSession: (client: AgentClient, key: string) =>
+    call<string>("delete_agent_session", { client, key }, desktopOnly),
+
+  deleteCodexSessionWithUndo: (relPath: string) =>
+    call<{ undoToken: string; backupDir: string }>("delete_codex_session_with_undo", { relPath }, desktopOnly),
+
+  undoCodexSessionDelete: (token: string) =>
+    call<void>("undo_codex_session_delete", { token }, desktopOnly),
+
   listCodexSessions: (query?: SessionPageQuery) =>
     call<CodexSessionList>("list_codex_sessions", { query }, async () => {
       const data = await mockBridge.listCodexSessions();

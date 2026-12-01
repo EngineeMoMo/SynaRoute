@@ -95,7 +95,7 @@ describe("会话页与后端的两处契约", () => {
       ["en", sessionsEn],
     ] as const) {
       const none = dict["sessions.syncConfirmNone"];
-      expect(none, `${lang} 不能把 cleanup-only 说成无动作`).toContain("local_thread_catalog");
+      expect(none, `${lang} 不能把 cleanup-only 说成无动作`).toMatch(/本地侧栏的索引|local sidebar entries/);
       expect(none, `${lang} 必须披露写库前备份`).toMatch(/备份|back(?:up|ing up)/i);
       expect(none, `${lang} 必须披露不删对话文件`).toMatch(/不(?:会)?删除|does not delete/i);
     }

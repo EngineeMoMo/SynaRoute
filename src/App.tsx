@@ -25,7 +25,7 @@ const RoutingPoliciesPage = React.lazy(() => import("@/pages/RoutingPoliciesPage
 const CategoryPage = React.lazy(() => import("@/pages/CategoryPage").then((module) => ({ default: module.CategoryPage })));
 const BrainPage = React.lazy(() => import("@/pages/BrainPage").then((module) => ({ default: module.BrainPage })));
 const LogsPage = React.lazy(() => import("@/pages/LogsPage").then((module) => ({ default: module.LogsPage })));
-const CodexSessionsPage = React.lazy(() => import("@/pages/CodexSessionsPage").then((module) => ({ default: module.CodexSessionsPage })));
+const SessionsPage = React.lazy(() => import("@/pages/SessionsPage").then((module) => ({ default: module.SessionsPage })));
 const UsagePage = React.lazy(() => import("@/pages/UsagePage").then((module) => ({ default: module.UsagePage })));
 const ReliabilityPage = React.lazy(() => import("@/pages/ReliabilityPage").then((module) => ({ default: module.ReliabilityPage })));
 const SettingsPage = React.lazy(() => import("@/pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
@@ -206,7 +206,7 @@ export default function App() {
     if (nav === "policies") return <RoutingPoliciesPage />;
     if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} onOpenPolicies={() => handleNav("policies")} />;
     if (nav === "brain") return <BrainPage />;
-    if (nav === "sessions") return <CodexSessionsPage />;
+    if (nav === "sessions") return <SessionsPage />;
     if (nav === "logs") return <LogsPage />;
     if (nav === "usage") return <UsagePage />;
     if (nav === "resilience") return <ReliabilityPage />;

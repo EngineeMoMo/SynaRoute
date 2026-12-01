@@ -65,7 +65,7 @@ pub(super) fn describe(r: &SyncReport) -> Option<String> {
         }
         if db.catalog.removed > 0 {
             parts.push(format!(
-                "从 Codex Desktop 本地会话索引移除 {} 条内部或侧边聊天记录（不影响路由，不删除会话、rollout 或正文）",
+                "从 Codex Desktop 本地会话索引移除 {} 条不应列出的记录（已归档、无用户内容、内部或侧边聊天；不删除会话、rollout 或正文）",
                 db.catalog.removed
             ));
         }

@@ -43,12 +43,13 @@ describe("Codex session browsing", () => {
     expect(html).not.toContain("Conversation off-page");
   });
   it("keeps user forks and unknown sources visible while separating known internal sessions", () => {
-    const rows = [session("user"), session("fork", { forked: true, internal: true }),
+    const rows = [session("user"), session("fork", { forked: true, internal: false }),
       session("internal", { threadSource: "guardian_review", internal: true }),
       session("unknown", { threadSource: "new-source" }), session("archived", { archived: true })];
     expect(filterSessions(rows, defaultSessionFilters, "synaroute").map((row) => row.threadId).sort())
       .toEqual(["archived", "fork", "unknown", "user"]);
-    expect(isInternalSession(session("veto", { internal: true }))).toBe(false);
+    expect(isInternalSession(session("child-edge", { internal: true }))).toBe(true);
+    expect(isInternalSession(session("user-fork", { forked: true, internal: false }))).toBe(false);
     expect(filterSessions(rows, { ...defaultSessionFilters, source: "internal" }, "synaroute").map((row) => row.threadId))
       .toEqual(["internal"]);
     expect(filterSessions(rows, { ...defaultSessionFilters, archive: "archived" }, "synaroute").map((row) => row.threadId))
@@ -113,6 +114,17 @@ describe("Codex session browsing", () => {
 
 describe("Session management rendering", () => {
   const noop = () => {};
+
+  it("shows database history with resume details while disabling file operations", () => {
+    const row = session("01a05d14-4e5b-7773-b425-25ae029f078f", { databaseOnly: true, relPath: "database:native" });
+    const html = renderToStaticMarkup(createElement(SessionDetailDialog, {
+      row, disabled: false, onClose: noop, onExport: noop, onArchive: noop, onDelete: noop,
+    }));
+    expect(html).toContain(sessionsZh["sessions.databaseOnlyHint"]);
+    expect(html).toContain(`codex resume ${row.threadId}`);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+    expect([...retainSessionSelection(new Set([row.relPath]), [row])]).toEqual([]);
+  });
 
   it("renders at most one page of rows while keeping group selection and pagination accessible", () => {
     const data = mockCodexSessions();

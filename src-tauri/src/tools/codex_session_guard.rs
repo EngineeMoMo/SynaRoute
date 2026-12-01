@@ -2,14 +2,22 @@ use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 
 pub(super) struct MaintenanceGuard {
-    _file: File,
+    _files: Vec<File>,
 }
 
 pub(super) fn acquire(home: &Path) -> Result<MaintenanceGuard, String> {
     let directory = home.join("tmp");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let path = directory.join("synaroute-session-maintenance.lock");
-    if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    let local = acquire_file(&directory.join("synaroute-session-maintenance.lock"))?;
+    let shared = acquire_file(&directory.join("provider-sync.lifecycle.lock"))?;
+    if directory.join("provider-sync.lock").try_exists().map_err(|error| error.to_string())? {
+        return Err("Codex++ 的会话同步锁仍存在，请等待其维护结束后重试".into());
+    }
+    Ok(MaintenanceGuard { _files: vec![local, shared] })
+}
+
+fn acquire_file(path: &Path) -> Result<File, String> {
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err("会话维护锁路径不能是符号链接".into());
     }
     let mut options = OpenOptions::new();
@@ -19,7 +27,7 @@ pub(super) fn acquire(home: &Path) -> Result<MaintenanceGuard, String> {
         use std::os::windows::fs::OpenOptionsExt;
         options.share_mode(0);
     }
-    let file = options.open(&path)
+    let file = options.open(path)
         .map_err(|error| format!("会话维护正在其他进程执行，或锁文件不可访问：{error}"))?;
     #[cfg(unix)]
     {
@@ -28,7 +36,7 @@ pub(super) fn acquire(home: &Path) -> Result<MaintenanceGuard, String> {
             return Err(format!("会话维护锁不可用：{}", std::io::Error::last_os_error()));
         }
     }
-    Ok(MaintenanceGuard { _file: file })
+    Ok(file)
 }
 
 fn is_codex_process(line: &str) -> bool {
@@ -83,6 +91,22 @@ mod tests {
         assert!(home.join("tmp/synaroute-session-maintenance.lock").exists());
         assert!(acquire(&home).is_ok());
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn codexplusplus_lifecycle_lock_blocks_synaroute_and_is_released_afterwards() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        fs::create_dir_all(home.join("tmp")).unwrap();
+        let reference = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(home.join("tmp/provider-sync.lifecycle.lock")).unwrap();
+        reference.try_lock().unwrap();
+        assert!(acquire(home).is_err());
+        drop(reference);
+        let synaroute = acquire(home).unwrap();
+        assert!(acquire(home).is_err());
+        drop(synaroute);
+        assert!(acquire(home).is_ok());
     }
 
     #[test]

@@ -1,30 +1,6 @@
-//! 会话列表的**展示层**：标题、模型、档位、token、统计。
-//!
-//! # 为什么单独一层
-//!
-//! 父模块 [`super`] 只读 rollout 首行，那是**路由正确性**要的全部信息。但首行里没有
-//! 「这是哪条对话」—— 用户看到的是一堆时间戳与同一个工作目录，认不出哪条是哪条。
-//! CodexPlusPlus 的会话页之所以可读，是因为它整个列表**直接读 `state_5.sqlite`**
-//! （它的界面上就写着「读取 Codex 本地 state_5.sqlite」）。
-//!
-//! 🔴 **我们刻意不照抄那个数据源**，而是「文件为准 + 库来补充」：
-//!
-//! - 本机实测磁盘上有 **5** 个 rollout，而 `threads` 表只有 **3** 行 —— fork 出来的子会话
-//!   压根没有 `threads` 记录。以库为准的列表会把它们整个漏掉，而它们**也带 provider**、
-//!   也会被 `thread/resume` 用到；
-//! - Codex 在跑时 sqlite 常被 WAL 锁着，以库为准的列表那时会变成空的，
-//!   而「Codex 正开着」恰恰是用户来这一页的典型时刻；
-//! - provider 的事实来源是 rollout（见父模块模块头），列表与同步该看同一份东西。
-//!
-//! 所以库只用来补三样**纯展示**的东西：标题、模型/档位、token 数。取不到就留空 ——
-//! 那时回落到从正文里读第一条用户消息。
-//!
-//! # 标题的取值顺序：`name` → `title` → `first_user_message` → 正文
-//!
-//! 实测 `threads` 里这几列同时存在，而 **`name` 是 Codex 自己生成的短标题**
-//! （「实现 Java 快速排序」），`title` / `first_user_message` / `preview` 都是**原始的
-//! 第一条用户消息**（「使用java写一个快速排序」）。CodexPlusPlus 显示的是后者。
-//! 优先 `name` 是因为那一列本来就是为「让人认出这条对话」而存在的。
+//! 会话展示合并本地 threads 与 rollout，保留尚未入库的用户分支。
+//! 跨库副本按更新时间选择；标题优先使用 session_index.jsonl 中的侧栏名称。
+//! 数据库中的原生分页历史参与展示与 provider 同步，文件操作仍只接受实际 rollout。
 
 use super::{files, SessionRef};
 use serde::Serialize;
@@ -70,6 +46,7 @@ pub(in crate::tools) struct ThreadInfo {
     pub updated_at_ms: Option<i64>,
     pub thread_source: String,
     pub source: String,
+    pub internal: bool,
 }
 
 /// 列表页顶部那张统计卡。
@@ -204,12 +181,19 @@ fn project_names(home: &Path) -> HashMap<String, String> {
 /// 空切片 = 不做这个判定，一条都不标（见 [`SessionRef::model_unserviceable`]）。
 pub(in crate::tools) fn enrich(
     home: &Path,
-    rows: &mut [SessionRef],
+    rows: &mut Vec<SessionRef>,
     current_provider: &str,
     codex_keys: &[crate::model::ProviderKey],
 ) -> SessionStats {
-    let (info, metadata_failures) = thread_info(home);
+    let snapshot = super::records::load(home, current_provider);
+    super::records::add_database_sessions(&snapshot, rows);
+    let metadata_failures = snapshot.failures;
+    let info: HashMap<_, _> = snapshot.rows.into_iter().map(|(id, record)| (id, record.info)).collect();
+    let deleted = super::records::tombstones(home);
+    rows.retain(|row| !deleted.contains(&row.thread_id));
     let projects = project_names(home);
+    let names = super::records::thread_names(home);
+    let child_ids = super::sqlite::collect_child_thread_ids(home);
     let mut stats = SessionStats {
         metadata_failures,
         total: rows.len(),
@@ -256,7 +240,9 @@ pub(in crate::tools) fn enrich(
                 r.source = i.source.clone();
             }
         }
-        r.internal = super::catalog::is_internal_source(&r.thread_source, &r.source, r.forked);
+        r.internal = r.attached_parent_id.is_some() || child_ids.contains(&r.thread_id)
+            || info.get(&r.thread_id).is_some_and(|info| info.internal)
+            || super::catalog::is_internal_source(&r.thread_source, &r.source, r.forked);
         if r.archived {
             stats.archived += 1;
         } else {
@@ -265,6 +251,9 @@ pub(in crate::tools) fn enrich(
         if r.title.is_empty() {
             // 库里没有它（fork 子会话），或那几列都是空的 / 是注入 —— 回落到读正文。
             r.title = cached_title(home, &r.rel_path).unwrap_or_default();
+        }
+        if let Some(name) = names.get(&r.thread_id).filter(|name| !is_injected_prompt(name)) {
+            r.title = clip(name);
         }
         // 只在「有模型名 + 确实有启用的 Key」时才敢下这个结论。
         if !r.model.is_empty() && !codex_keys.is_empty() {
@@ -294,83 +283,6 @@ fn clip(s: &str) -> String {
 /// 读会话库里的展示信息。任何失败都返回目前收集到的那部分 —— 这一层**不许影响列表能不能
 /// 出来**：库被 Codex 锁着是常态，那时用户看到的应该是「没有标题的完整列表」，
 /// 而不是一个错误页。
-fn thread_info(home: &Path) -> (HashMap<String, ThreadInfo>, usize) {
-    let mut out: HashMap<String, ThreadInfo> = HashMap::new();
-    let mut failures = 0;
-    for db in super::session_db_paths(home) {
-        let Ok(conn) = rusqlite::Connection::open_with_flags(
-            &db,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        ) else {
-            failures += 1;
-            continue;
-        };
-        let _ = conn.busy_timeout(std::time::Duration::from_millis(800));
-        // 列是**按名字探测**的，不是写死一串 SELECT：Codex 的 schema 改过多次（`state_5`
-        // 里那个数字就是版本号），少一列就整条查询报错的话，这一层会在某次 Codex 升级后
-        // 静默变成「所有标题都没了」。
-        let cols: Vec<String> = conn
-            .prepare("PRAGMA table_info('threads')")
-            .and_then(|mut s| {
-                s.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()
-            })
-            .unwrap_or_default();
-        let has = |c: &str| cols.iter().any(|x| x == c);
-        if !has("id") {
-            failures += 1;
-            continue;
-        }
-        // 标题的取值顺序见模块头。`COALESCE` 里只放**确实存在**的列。
-        let title_expr = ["name", "title", "first_user_message", "preview"]
-            .iter()
-            .filter(|c| has(c))
-            .map(|c| format!("NULLIF({c}, '')"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let title_expr =
-            if title_expr.is_empty() { "''".to_string() } else { format!("COALESCE({title_expr}, '')") };
-        let pick = |c: &str| if has(c) { c.to_string() } else { "''".to_string() };
-        let sql = format!(
-            "SELECT id, {title_expr}, {}, {}, {}, {}, {}, {}, {} FROM threads",
-            pick("model"),
-            pick("reasoning_effort"),
-            if has("tokens_used") { "tokens_used" } else { "0" },
-            if has("archived") { "archived" } else { "NULL" },
-            if has("updated_at_ms") && has("updated_at") {
-                "COALESCE(NULLIF(updated_at_ms, 0), updated_at * 1000)"
-            } else if has("updated_at_ms") { "updated_at_ms" }
-            else if has("updated_at") { "updated_at * 1000" } else { "NULL" },
-            pick("thread_source"),
-            pick("source"),
-        );
-        let Ok(mut stmt) = conn.prepare(&sql) else { failures += 1; continue };
-        let Ok(rows) = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                ThreadInfo {
-                    title: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    model: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                    effort: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                    tokens: r.get::<_, Option<i64>>(4)?.unwrap_or(0).max(0) as u64,
-                    archived: r.get::<_, Option<bool>>(5)?,
-                    updated_at_ms: r.get::<_, Option<i64>>(6)?.filter(|value| *value > 0),
-                    thread_source: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
-                    source: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
-                },
-            ))
-        }) else {
-            failures += 1;
-            continue;
-        };
-        for row in rows {
-            let Ok((id, info)) = row else { failures += 1; continue; };
-            // 多个库时**先到的赢**（`session_db_paths` 把新布局排在 legacy 之前）——
-            // legacy 库里可能是迁移前的旧快照，用它覆盖新库会让标题倒退。
-            out.entry(id).or_insert(info);
-        }
-    }
-    (out, failures)
-}
 
 /// 从 rollout 正文里读第一条用户消息。
 ///
