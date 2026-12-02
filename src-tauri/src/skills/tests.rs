@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
-use tempfile::{tempdir, TempDir};
+use super::files::skill_tempdir as tempdir;
+use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 
 fn fixture() -> (TempDir, Manager) {
@@ -352,6 +353,31 @@ fn migration_moves_only_owned_skills_and_rolls_back_on_collision() {
         .unwrap();
     assert!(manager.data.join("skills/demo").exists());
     assert!(shared.join("unmanaged").exists());
+}
+
+#[test]
+fn managed_link_targets_must_be_direct_and_absolute() {
+    let temp = tempdir().unwrap();
+    let managed = skill(temp.path(), "managed", "body");
+    let other = skill(temp.path(), "other", "other");
+    assert!(is_direct_target(&managed, &managed).unwrap());
+    assert!(!is_direct_target(Path::new("managed"), &managed).unwrap());
+    assert!(!is_direct_target(&other, &managed).unwrap());
+    let mut indirect = other.as_os_str().to_os_string();
+    indirect.push(std::path::MAIN_SEPARATOR_STR);
+    indirect.push("..");
+    indirect.push(std::path::MAIN_SEPARATOR_STR);
+    indirect.push("managed");
+    assert!(!is_direct_target(Path::new(&indirect), &managed).unwrap());
+    let alias = temp.path().join("alias");
+    if link_dir(&managed, &alias).is_ok() {
+        assert!(!is_direct_target(&alias, &managed).unwrap());
+    }
+    #[cfg(windows)]
+    {
+        let ordinary = std::env::temp_dir().join(temp.path().file_name().unwrap()).join("managed");
+        assert!(is_direct_target(&ordinary, &managed.canonicalize().unwrap()).unwrap());
+    }
 }
 
 #[test]

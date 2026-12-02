@@ -186,7 +186,7 @@ pub async fn fetch_repo(mut repo: SkillRepo) -> AppResult<Repository> {
     }
     let bytes = download(archive_url(&repo)?, MAX_DOWNLOAD).await?;
     tauri::async_runtime::spawn_blocking(move || {
-        let temp = tempfile::tempdir()?;
+        let temp = skill_tempdir()?;
         extract_zip(std::io::Cursor::new(bytes), temp.path())?;
         let entries = std::fs::read_dir(temp.path())?.collect::<Result<Vec<_>, _>>()?;
         let root = if entries.len() == 1 && entries[0].file_type()?.is_dir() {

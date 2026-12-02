@@ -20,6 +20,20 @@ pub fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
+pub fn skill_tempdir() -> std::io::Result<TempDir> {
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)
+}
+
+pub fn is_direct_target(actual: &Path, expected: &Path) -> AppResult<bool> {
+    if !actual.is_absolute()
+        || actual.components().any(|part| part == Component::ParentDir)
+        || check_ancestors(actual).is_err()
+    {
+        return Ok(false);
+    }
+    Ok(actual.canonicalize()? == expected.canonicalize()?)
+}
+
 pub fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path)
         .map(|metadata| {

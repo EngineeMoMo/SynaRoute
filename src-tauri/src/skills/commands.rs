@@ -116,7 +116,7 @@ pub async fn install_skill_zip(path: String, targets: SkillTargets) -> AppResult
         if std::fs::metadata(&path)?.len() > MAX_DOWNLOAD as u64 {
             return Err(invalid("ZIP 超过 64 MiB 限制"));
         }
-        let staging = tempfile::tempdir()?;
+        let staging = skill_tempdir()?;
         extract_zip(std::fs::File::open(&path)?, staging.path())?;
         let candidates = find_skills(staging.path())?;
         if candidates.is_empty() {

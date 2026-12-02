@@ -223,7 +223,9 @@ impl Manager {
             .get(target.key())
             .ok_or_else(|| invalid(format!("{}: 目标目录不属于 SynaRoute", target.key())))?;
         if deployment.method == SyncMethod::Symlink {
-            if !is_link(&path) || fs::read_link(&path)? != managed.canonicalize()? {
+            if !fs::symlink_metadata(&path)?.file_type().is_symlink()
+                || !is_direct_target(&fs::read_link(&path)?, managed)?
+            {
                 return Err(invalid(format!("{}: 软链接目标已被修改", target.key())));
             }
         } else if is_link(&path) || hash(&path)? != deployment.hash {
