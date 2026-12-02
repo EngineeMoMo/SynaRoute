@@ -16,28 +16,10 @@ use std::path::PathBuf;
 /// 纯函数参数避免测试修改进程级环境变量，防止并发用例互相污染；`None` 表示未设置，
 /// `Some(空串)` 表示设置但非法，两者不能混淆。
 pub(super) fn from_env(raw: Option<OsString>) -> AppResult<PathBuf> {
-    match raw {
-        Some(raw) => {
-            let value = raw.to_string_lossy().into_owned();
-            if value.trim().is_empty() {
-                return Err(AppError::ToolConfig(
-                    "CODEX_HOME 已设置但为空：无法确定 Codex 实际配置目录，请修正环境变量后重试".into(),
-                ));
-            }
-            let path = PathBuf::from(raw);
-            if !path.is_absolute() {
-                return Err(AppError::ToolConfig(format!(
-                    "CODEX_HOME 必须是绝对路径，当前为相对路径 `{value}`；为避免写错 Codex 配置，已拒绝接入"
-                )));
-            }
-            Ok(path)
-        }
-        None => {
-            let home = dirs::home_dir()
-                .ok_or_else(|| AppError::ToolConfig("无法定位用户目录".into()))?;
-            Ok(home.join(".codex"))
-        }
-    }
+    crate::client_dirs::resolve("CODEX_HOME", raw, || {
+        dirs::home_dir().map(|home| home.join(".codex"))
+            .ok_or_else(|| AppError::ToolConfig("无法定位用户目录".into()))
+    })
 }
 
 /// 读取进程环境中的实际 Codex 根目录。

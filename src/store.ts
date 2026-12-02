@@ -9,7 +9,6 @@ import type {
   EventLogEntry,
   OnboardingState,
   ProviderKey,
-  ProxyState,
   ThemePref,
   UpdateCheckResult,
   Vendor,
@@ -21,6 +20,7 @@ import { persistPreferences } from "@/lib/prefsWriter";
 // 与后端 key_order::reorder_before / mockData.reorderKey 同语义的顺序变换（三处共用一份判据）
 import { reorderIds } from "@/lib/keyOrdering";
 import { createCategoryRefresh } from "@/lib/categoryRefresh";
+import { runProxyAction } from "@/lib/proxyStates";
 import { createRefreshQueue } from "@/lib/refreshQueue";
 import { mergeEventDelta, type EventCursor } from "@/lib/eventFeed";
 
@@ -103,7 +103,6 @@ interface AppState {
 
   // 数据
   keys: ProviderKey[];
-  proxy: ProxyState | null;
   brain: BrainConfig | null;
   events: EventLogEntry[];
   settings: AppSettings | null;
@@ -111,6 +110,7 @@ interface AppState {
   onboarding: OnboardingState | null;
   vendors: Vendor[];
   loading: boolean;
+  keyLoadError: string | null;
 
   /**
    * 余额查询结果缓存，按 keyId 索引（第④批）。
@@ -197,11 +197,11 @@ interface AppState {
    * 结果就是用户只看到后弹的那条。用返回值判断，才能做到「失败时只有错误提示、
    * 成功时才报成功」——否则会出现「明明失败了却提示已切换」。
    */
-  setPrimaryKey: (keyId: string) => Promise<boolean>;
+  setPrimaryKey: (keyId: string, category?: CategoryType) => Promise<boolean>;
   deleteKey: (keyId: string) => Promise<void>;
   checkHealth: (keyId: string) => Promise<void>;
-  startProxy: (opts?: { announce?: boolean }) => Promise<boolean>;
-  stopProxy: () => Promise<void>;
+  startProxy: (opts?: { category?: CategoryType; announce?: boolean }) => Promise<boolean>;
+  stopProxy: (category?: CategoryType) => Promise<void>;
   /** 切回官方：停止代理 + 还原配置，但保留 MCP 注册（大脑聚合继续可用）。 */
   switchToOfficial: () => Promise<void>;
   // 应用内「对外模型名」选择（借鉴 EchoBird）：客户端菜单拉不到中转模型时在应用内选，
@@ -213,18 +213,18 @@ interface AppState {
 export const useStore = create<AppState>((set, get) => ({
   activeCategory: "claude-cli",
   setActiveCategory: (c) => {
-    set({ activeCategory: c });
+    if (get().activeCategory !== c) set({ activeCategory: c, keys: [], brain: null, keyLoadError: null, loading: true });
     void get().loadCategory(c);
   },
 
   keys: [],
-  proxy: null,
   brain: null,
   events: [],
   settings: null,
   onboarding: null,
   vendors: [],
   loading: false,
+  keyLoadError: null,
 
   balances: {},
   balanceLoading: {},
@@ -540,19 +540,17 @@ export const useStore = create<AppState>((set, get) => ({
   // 结果不一致。故规则收归后端做单一事实来源。
   //
   // 乐观更新仍留在前端：让点击即时反映，失败时由 loadCategory 拉回后端权威值纠正。
-  async setPrimaryKey(keyId) {
-    const cat = get().activeCategory;
+  async setPrimaryKey(keyId, cat = get().activeCategory) {
     const ordered = [...get().keys]
       .filter((k) => k.categoryId === cat)
       .sort((a, b) => a.priority - b.priority);
     const idx = ordered.findIndex((k) => k.id === keyId);
-    // 已是主（或压根不存在）→ 不是失败，返回 true 让调用方照常给正反馈。
-    if (idx <= 0) return true;
-    const [target] = ordered.splice(idx, 1);
-    ordered.unshift(target);
-    const renumbered = ordered.map((k, i) => ({ ...k, priority: i }));
-    const byId = new Map(renumbered.map((k) => [k.id, k]));
-    set({ keys: get().keys.map((k) => byId.get(k.id) ?? k) });
+    if (cat === get().activeCategory && idx > 0) {
+      const [target] = ordered.splice(idx, 1);
+      ordered.unshift(target);
+      const byId = new Map(ordered.map((key, priority) => [key.id, { ...key, priority }]));
+      set({ keys: get().keys.map((key) => byId.get(key.id) ?? key) });
+    }
     let ok = true;
     try {
       await api.setPrimaryKey(cat, keyId);
@@ -620,74 +618,33 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  async startProxy(opts) {
-    // announce：是否弹「已写入工具配置」对话框。首启向导要自己承接这一步的反馈
-    // （第③步就在说明写了什么），再弹一个对话框会盖住向导。默认 true 保持既有行为。
-    //
-    // **必须复用本函数而不是在向导里重写一遍 start + apply**：语义得与界面按钮、托盘完全一致
-    //（起 = 顺带写工具配置）。三处各写一份必然漂移，而漂移的表现是「托盘说已启动、
-    // 客户端却没走代理」这类无头案。
-    const announce = opts?.announce ?? true;
-    const cat = get().activeCategory;
-    // 启动失败（端口被占等）必须可见，不能静默吞掉——ProxyStatusBar 以 void 调用本函数。
-    try {
-      const proxy = await api.startProxy(cat);
-      set({ proxy });
-    } catch (e) {
-      console.error("startProxy failed", e);
-      get().showToast("error", String((e as Error)?.message ?? e));
-      return false; // 代理没起来，不继续写工具配置
-    }
-    // 启动即写入目标工具配置，省去用户再手点一次「写入工具配置」。
-    // 写入失败不回滚代理（代理已起来可用），仅弹提示告知。
-    try {
-      await api.applyToolConfig(cat);
-      await get().loadCategory(cat);
-      if (announce) set({ configAppliedCategory: cat });
-    } catch (e) {
-      console.error("applyToolConfig after start failed", e);
-      get().showToast("error", String((e as Error)?.message ?? e));
-    }
-    // 代理已可用即算成功——写配置失败属于降级而非失败，与上面「不回滚」的语义一致。
-    return true;
+  startProxy({ category = get().activeCategory, announce = true } = {}) {
+    return runProxyAction(category, async () => {
+      try {
+        await api.applyToolConfig(category);
+        if (announce) set({ configAppliedCategory: category });
+        return true;
+      } catch (error) {
+        if (get().configAppliedCategory === category) get().clearConfigApplied();
+        get().showToast("error", String((error as Error)?.message ?? error));
+        return false;
+      }
+    });
   },
 
-  async stopProxy() {
-    const cat = get().activeCategory;
-    const proxy = await api.stopProxy(cat);
-    set({ proxy });
-    // 停止即退出接入态：还原目标工具配置（Codex 会连同 auth.json 一起复原，
-    // 用户官方 OAuth 登录立即恢复，无需手动拷备份或重新登录）。
-    // 还原失败不阻断停止（代理已停），仅弹提示告知。
-    try {
-      await api.restoreToolConfig(cat);
-      if (get().configAppliedCategory === cat) set({ configAppliedCategory: null });
-      await get().loadCategory(cat);
-    } catch (e) {
-      console.error("restoreToolConfig after stop failed", e);
-      get().showToast("error", String((e as Error)?.message ?? e));
-    }
+  stopProxy(category = get().activeCategory) {
+    return runProxyAction(category, async () => {
+      if (get().configAppliedCategory === category) get().clearConfigApplied();
+      try {
+        await api.switchToOfficial(category);
+      } catch (error) {
+        get().showToast("error", String((error as Error)?.message ?? error));
+      }
+    });
   },
 
-  async switchToOfficial() {
-    const cat = get().activeCategory;
-    try {
-      await api.switchToOfficial(cat);
-    } catch (e) {
-      console.error("switchToOfficial failed", e);
-      get().showToast("error", String((e as Error)?.message ?? e));
-      return;
-    }
-    // 后端已原子地处理了 stop + restore + 重注册 MCP
-    // 只需刷新本地状态
-    try {
-      const proxy = await api.getProxyState(cat);
-      set({ proxy });
-      if (get().configAppliedCategory === cat) set({ configAppliedCategory: null });
-      await get().loadCategory(cat);
-    } catch {
-      // 状态刷新失败不阻断，下一次轮询会自愈
-    }
+  switchToOfficial() {
+    return get().stopProxy();
   },
 
   async setActiveModel(category, model) {

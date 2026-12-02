@@ -1,4 +1,5 @@
 import { api } from "@/lib/bridge";
+import { readProxyState } from "./proxyStates";
 import type { AppSettings, CategoryType, ProxyState } from "@/types";
 
 export interface LanResult {
@@ -18,7 +19,7 @@ export function createLanWriter() {
       catch (error) { errors.push(String((error as Error)?.message ?? error)); }
       const categories: CategoryType[] = ["claude-cli", "claude-desktop", "codex"];
       const [settings, ...states] = await Promise.allSettled([
-        api.getSettings(), ...categories.map((category) => api.getProxyState(category)),
+        api.getSettings(), ...categories.map(readProxyState),
       ]);
       for (const read of [settings, ...states]) {
         if (read.status === "rejected") errors.push(String(read.reason));

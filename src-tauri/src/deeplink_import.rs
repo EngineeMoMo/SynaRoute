@@ -221,15 +221,15 @@ pub fn deeplink_import_peek() -> Option<ImportPreview> {
 
 /// 用户点「导入」：把待确认项落盘为一条 Key（含密钥）。category/protocol 由确认框传回。
 #[tauri::command]
-pub fn deeplink_import_apply(
+pub async fn deeplink_import_apply(
     app: tauri::AppHandle,
-    state: tauri::State<crate::AppState>,
+    state: tauri::State<'_, crate::AppState>,
     category: CategoryType,
     protocol: Protocol,
 ) -> AppResult<String> {
     let id = apply_pending(&state.store, category, protocol)?;
     // Key 变动 → 同步客户端模型清单（同 upsert_key 命令：走 resync 包一层）。
-    crate::resync(&app, &state, Ok(id))
+    crate::resync(&app, &state, Ok(id)).await
 }
 
 /// 用户点「取消」：丢弃待确认槽。

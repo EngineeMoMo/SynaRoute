@@ -2,6 +2,7 @@ import { usePolling } from "@/lib/usePolling";
 import { useBackendEvent, FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "@/store";
+import { useProxyStates } from "@/lib/proxyStates";
 import { KeyCard } from "@/components/KeyCard";
 import { ProxyStatusBar } from "@/components/ProxyStatusBar";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -17,7 +18,7 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
 import type { EventLogEntry, ProviderKey } from "@/types";
-import { Activity, AlertTriangle, CircleAlert, CircleCheck, GitBranch, Plus, RefreshCw, Server, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Plus, RefreshCw, Server, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { EnvConflictBanner } from "@/components/EnvConflictBanner";
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
@@ -44,8 +45,9 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   // 刷新 events 时也全量重渲染——连同它下面的全部 KeyCard。
   const activeCategory = useStore((s) => s.activeCategory);
   const keys = useStore((s) => s.keys);
-  const proxy = useStore((s) => s.proxy);
+  const proxy = useProxyStates((states) => states[activeCategory] ?? null);
   const loading = useStore((s) => s.loading);
+  const keyLoadError = useStore((s) => s.keyLoadError);
   const refreshCategory = useStore((s) => s.refreshCategory);
   const t = useT();
   const [gapDialogOpen, setGapDialogOpen] = useState(false);
@@ -213,19 +215,12 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   useBackendEvent(["logs"], refreshRecentFailure);
   usePolling(refreshRecentFailure, FALLBACK_POLL_MS);
 
-  const proxyRunning = proxy?.status === "running";
-  const proxyEndpoint = proxy?.port ? `127.0.0.1:${proxy.port}` : "—";
-
   return (
     <div className="sr-category-page flex h-full flex-col">
       <ProxyStatusBar proxy={proxy} />
 
       <section className="sr-category-hero" aria-labelledby="category-page-title">
         <div className="sr-category-hero__copy">
-          <div className="sr-category-hero__eyebrow">
-            <span className="sr-category-hero__eyebrow-mark" aria-hidden="true" />
-            <span>{t("overview.signalHubHint")}</span>
-          </div>
           <div className="sr-category-hero__title-row">
             <CategoryHeroIcon icon={CATEGORY_ICONS[activeCategory]} />
             <div className="min-w-0">
@@ -242,10 +237,6 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
         </div>
 
         <div className="sr-category-hero__actions">
-          <div className="sr-category-hero__state" role="status" aria-live="polite">
-            {proxyRunning ? <CircleCheck size={15} aria-hidden="true" /> : <CircleAlert size={15} aria-hidden="true" />}
-            <span>{proxyRunning ? t("proxy.running") : t("proxy.stopped")}</span>
-          </div>
           <Tooltip content={t("category.addKey")} side="left">
             <Button size="md" onClick={onAddKey} aria-label={t("category.addKey")}>
               <Plus size={16} />
@@ -263,24 +254,10 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
             </div>
           </div>
           <div className="sr-category-stat">
-            <span className="sr-category-stat__icon" aria-hidden="true"><GitBranch size={15} /></span>
-            <div className="min-w-0">
-              <span className="sr-category-stat__label">{t("proxy.failoverMode", { n: enabledKeys.length })}</span>
-              <strong className="sr-category-stat__value tabular-nums">{enabledKeys.length}</strong>
-            </div>
-          </div>
-          <div className="sr-category-stat">
             <span className="sr-category-stat__icon" aria-hidden="true"><ShieldCheck size={15} /></span>
             <div className="min-w-0">
               <span className="sr-category-stat__label">{t("health.up")}</span>
               <strong className="sr-category-stat__value tabular-nums">{healthyKeys.length}/{enabledKeys.length}</strong>
-            </div>
-          </div>
-          <div className="sr-category-stat sr-category-stat--endpoint">
-            <span className="sr-category-stat__icon" aria-hidden="true"><Activity size={15} /></span>
-            <div className="min-w-0">
-              <span className="sr-category-stat__label">{t("proxy.copyEndpoint")}</span>
-              <strong className="sr-category-stat__value font-mono text-[12px]">{proxyEndpoint}</strong>
             </div>
           </div>
         </div>
@@ -389,7 +366,10 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
 
         {loading && sorted.length === 0 && <CategoryListSkeleton label={t("common.loading")} />}
 
-        {!loading && sorted.length === 0 && (
+        {keyLoadError && <InlineAlert tone="danger" action={<Button variant="outline" size="sm" onClick={() => void refreshCategory()}>{t("common.retry")}</Button>}>
+          {t("category.keyLoadFailed")} {keyLoadError}
+        </InlineAlert>}
+        {!loading && !keyLoadError && sorted.length === 0 && (
           <RouteEmptyState
             title={t("category.empty")}
             description={t("category.emptyHint")}

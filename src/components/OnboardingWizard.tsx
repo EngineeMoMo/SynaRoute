@@ -15,6 +15,7 @@ import type { CategoryType, FirstRequestProbe } from "@/types";
 import type { NavKey } from "@/components/Sidebar";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
+import { useProxyStates } from "@/lib/proxyStates";
 import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/Button";
 import { KeyEditor } from "@/components/KeyEditor";
@@ -50,10 +51,10 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
   const dismissOnboarding = useStore((s) => s.dismissOnboarding);
   const startProxy = useStore((s) => s.startProxy);
   const keys = useStore((s) => s.keys);
-  const proxy = useStore((s) => s.proxy);
 
   const [step, setStep] = useState(1);
   const [cat, setCat] = useState<CategoryType | null>(null);
+  const proxy = useProxyStates((states) => cat && states[cat]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -102,10 +103,11 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
   };
 
   const doStart = async () => {
+    if (!cat) return;
     setStarting(true);
     setStartError(null);
     // announce: false —— 本步骤自己就在说明写了什么配置，再弹一个「已写入」对话框会盖住向导
-    const ok = await startProxy({ announce: false });
+    const ok = await startProxy({ category: cat, announce: false });
     setStarting(false);
     if (ok) setStep(4);
     else setStartError(t("onboarding.startFailed"));

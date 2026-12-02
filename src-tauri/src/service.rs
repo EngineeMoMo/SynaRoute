@@ -37,6 +37,8 @@ use std::sync::Arc;
 
 #[path = "service/client_restore.rs"]
 mod client_restore;
+pub(crate) mod proxy_access;
+pub(crate) use proxy_access::{apply_tool_config, switch_to_official};
 
 /// 发系统通知。非 test 走 `notification::notify`；test 下是 no-op。
 ///
@@ -91,11 +93,22 @@ pub(crate) fn expected_endpoint(
 /// 而托盘启停**必须**与界面按钮语义完全一致——起代理即写工具配置、停代理即还原。
 /// 若托盘只 `proxy.start()` 不写 config，客户端读到的仍是官方端点，
 /// 用户会看到「托盘显示已启动，但 Claude/Codex 根本没走代理」。
-pub(crate) async fn apply_tool_config(
+async fn connect_client(
     store: &Arc<Store>,
     proxy: &Arc<ProxyManager>,
     category: CategoryType,
 ) -> AppResult<String> {
+    connect_with_config(store, proxy, category, |endpoint, models, keys| {
+        let routing = crate::store::routing::settings(store)?;
+        crate::tools::apply(crate::store::routing::catalog::groups(&routing, category), category, endpoint, models, keys)
+    }).await
+}
+
+async fn connect_with_config(
+    store: &Arc<Store>, proxy: &Arc<ProxyManager>, category: CategoryType,
+    apply: impl FnOnce(&str, &[String], &[ProviderKey]) -> AppResult<String>,
+) -> AppResult<String> {
+    let was_running = proxy.is_running(category);
     let port = proxy.start(category).await?;
     let endpoint = format!("http://127.0.0.1:{port}");
     // 三端写入字段语义不同（禁止混写）：
@@ -104,25 +117,16 @@ pub(crate) async fn apply_tool_config(
     // - 桌面端：整份写进 gateway 档的 inferenceModels（3p 部署模式）
     let keys = store.enabled_keys_sorted(category);
     let models = models_for_apply(store, category);
-    // 写工具配置失败 → **必须把刚起来的代理停掉**，让整个「起代理」操作原子地失败。
-    //
-    // 否则：端口已在监听、`proxy.is_running` 为真 → 托盘该分类打勾、状态条显示「运行中」、
-    // proxy_running_categories 也记成已启动；而客户端配置一个字节都没写，Claude/Codex 仍走
-    // 官方端点 —— 正是本函数文档开头就点名要避免的「托盘说已启动、客户端没走代理」。
-    // 真实触发路径很日常：新建桌面端 Key 还没拉模型（models 为空）→ apply_desktop_at 直接 Err。
-    //
-    // 与本函数的语义契约保持一致：起代理 = 监听 + 写客户端配置，两者缺一即算没起来。
-    let msg = match crate::store::routing::settings(store).and_then(|routing| crate::tools::apply(crate::store::routing::catalog::groups(&routing, category), category, &endpoint, &models, &keys)) {
+    let msg = match apply(&endpoint, &models, &keys) {
         Ok(m) => m,
         Err(e) => {
-            // stop 是同步且不返回错误（只是撤掉监听与运行态标记）。
-            proxy.stop(category);
-            store.append_event(
-                category,
-                "error",
-                None,
-                &format!("接入失败，已回滚（代理已停止）：{e}"),
-            );
+            let status = if was_running {
+                "原代理继续运行"
+            } else {
+                proxy.stop(category);
+                "新启动的代理已停止"
+            };
+            store.append_event(category, "error", None, &format!("接入失败，{status}：{e}"));
             return Err(e);
         }
     };
@@ -205,8 +209,8 @@ pub(crate) async fn set_proxy_port(
     category: CategoryType,
     port: u16,
 ) -> AppResult<u16> {
+    let _access = proxy_access::lock(category).await;
     let _guard = proxy.settings_gate.lock().await;
-    // 先取运行态：`set_proxy_port` 落盘后再判会被后续的 stop/start 干扰。
     let was_running = proxy.is_running(category);
     store.set_proxy_port(category, port)?;
     if !was_running {
@@ -247,11 +251,11 @@ pub(crate) async fn set_lan_exposure(
     proxy: &Arc<ProxyManager>,
     enabled: bool,
 ) -> AppResult<usize> {
+    let _access = proxy_access::lock_all().await;
     let _guard = proxy.settings_gate.lock().await;
     if store.get_settings().lan_exposure == enabled { return Ok(0); }
     store.set_lan_exposure(enabled)?;
 
-    // 快照当前在跑的分类（重启期间 is_running 会变，必须先取）。
     let running: Vec<CategoryType> = CategoryType::ALL
         .iter()
         .copied()
@@ -694,17 +698,13 @@ impl RewriteReason {
 ///
 /// **三条「停代理即退出接入态」的路径**（界面「停止」、托盘停止、切官方）必须都走这里，
 /// 否则又会分叉成「有的路保留 MCP、有的不保留」。
-pub(crate) fn restore_client_config_keeping_mcp(
-    store: &Store,
-    mcp: &McpManager,
+pub(crate) async fn restore_client_config_keeping_mcp(
+    store: &Arc<Store>,
+    mcp: &Arc<McpManager>,
     category: CategoryType,
+    phase: &mut client_restore::RestorePhase,
 ) -> AppResult<String> {
-    client_restore::restore(
-        || crate::tools::restore(category),
-        || store.get_settings().mcp_registered_categories.contains(&category),
-        || mcp.running_port(),
-        |port| register_and_record(store, category, port),
-    )
+    client_restore::restore_client(store.clone(), mcp.clone(), category, phase).await
 }
 
 /// 把 synaroute MCP 注册进某分类对应工具的客户端配置，并把该分类记入
@@ -848,34 +848,27 @@ pub(crate) fn unregister_mcp_for_category(
 ///   CLI/桌面端重注册时内容相同会跳过写盘，Codex 则补回被抹掉的 mcp_servers 项。
 ///
 /// 失败返回 Err；日志记在各步骤内部；调用方负责刷新托盘。
-pub(crate) async fn switch_to_official(
+async fn disconnect_client(
     store: &Arc<Store>,
     proxy: &Arc<ProxyManager>,
     mcp: &Arc<McpManager>,
     category: CategoryType,
+    phase: &mut client_restore::RestorePhase,
 ) -> AppResult<()> {
     // 1. 停止代理（端口释放，短路窗口清空）。
     proxy.stop(category);
     store.append_event(category, "config", None, "切回官方：停止代理");
 
-    let (restore_store, restore_mcp) = (store.clone(), mcp.clone());
-    match tauri::async_runtime::spawn_blocking(move || restore_client_config_keeping_mcp(&restore_store, &restore_mcp, category))
-        .await.map_err(|error| crate::error::AppError::ToolConfig(error.to_string()))? {
+    match restore_client_config_keeping_mcp(store, mcp, category, phase).await {
         Ok(msg) => {
             store.append_event(category, "config", None, &msg);
-            store.append_event(
-                category,
-                "config",
-                None,
-                "切回官方：已保留 MCP 注册（大脑聚合继续可用）",
-            );
         }
         Err(e) => {
             store.append_event(
                 category,
                 "error",
                 None,
-                &format!("切回官方：还原客户端配置失败（{e}），请手动检查配置文件"),
+                &format!("切回官方未完成，可重试还原：{e}"),
             );
             return Err(e);
         }
@@ -1088,8 +1081,6 @@ pub(crate) async fn restore_proxies_on_launch(
     store: &Arc<Store>,
     proxy: &Arc<ProxyManager>,
 ) -> usize {
-    // 窄读取器而非 `get_settings()`：后者克隆整份 AppSettings（3 个 map + 2 个 Vec），
-    // 这里只要那一个小 Vec。与 `request_log_enabled` 等同一原则。
     let wanted = store.proxy_running_categories();
     if wanted.is_empty() {
         return 0;
@@ -2110,11 +2101,9 @@ pub(crate) mod tests {
         let (store, dir) = temp_store("stop_keeps_mcp");
         let mcp = McpManager::new(store.clone());
         let restored = std::cell::Cell::new(false);
-        let msg = client_restore::restore(
+        let msg = client_restore::RestorePhase::Ready.restore(
             || { restored.set(true); Ok("无备份，无需还原".into()) },
-            || store.get_settings().mcp_registered_categories.contains(&CategoryType::ClaudeCli),
-            || mcp.running_port(),
-            |_| panic!("未注册的分类不能写入客户端 MCP 配置"),
+            || client_restore::register_if_active(store.get_settings().mcp_registered_categories.contains(&CategoryType::ClaudeCli), mcp.running_port(), |_| panic!("未注册的分类不能写入客户端 MCP 配置")),
         ).unwrap();
         assert!(restored.get());
         assert_eq!(msg, "无备份，无需还原");

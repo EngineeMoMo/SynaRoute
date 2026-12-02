@@ -26,6 +26,7 @@ import { lastNDayKeys } from "./usagePeriods";
 import { mockRoutingOverview } from "./mockData.overview";
 import { createRoutingMock } from "./mockData.routing";
 import { createActiveRequestsMock } from "./mockData.activeRequests";
+import { createSkillsMock } from "./mockData.skills";
 import { mockResilienceOverview } from "./mockData.resilience";
 import { MOCK_VENDORS } from "./mockData.vendors";
 import { mockEvents } from "./mockData.events";
@@ -310,11 +311,11 @@ let settings: AppSettings = {
 // 在本行之后才定义，`const` 没有提升，模块初始化时调它会直接 TDZ 报错
 // （表现是整个 mock 层 import 失败 → 演示模式整页白屏）。
 let vendors: Vendor[] = structuredClone(MOCK_VENDORS);
-
 const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export const mockBridge = {
+  ...createSkillsMock(),
   ...createActiveRequestsMock(),
   ...createRoutingMock((category) => forShowcase(store[category] ?? [])),
   async routingOverview() {
@@ -388,9 +389,9 @@ export const mockBridge = {
   async setPrimaryKey(categoryId: CategoryType, keyId: string) {
     await delay();
     const list = store[categoryId] ?? [];
-    if (!list.some((k) => k.id === keyId)) return false;
     const ordered = [...list].sort((a, b) => a.priority - b.priority);
     const idx = ordered.findIndex((k) => k.id === keyId);
+    if (idx === -1) throw new Error(`Key ${keyId} does not belong to ${categoryId}`);
     const [target] = ordered.splice(idx, 1);
     ordered.unshift(target);
     let changed = false;
@@ -490,17 +491,17 @@ export const mockBridge = {
   async startProxy(categoryId: CategoryType) {
     await delay();
     proxyStates[categoryId].status = "running";
-    if (!proxyStates[categoryId].port) proxyStates[categoryId].port = 8790;
+    proxyStates[categoryId].port ??= { "claude-cli": 8788, codex: 8789, "claude-desktop": 8790 }[categoryId];
     return clone(proxyStates[categoryId]);
   },
   async stopProxy(categoryId: CategoryType) {
     await delay();
     proxyStates[categoryId].status = "stopped";
+    proxyStates[categoryId].port = null;
     return clone(proxyStates[categoryId]);
   },
   async applyToolConfig(categoryId: CategoryType) {
-    await delay();
-    const p = proxyStates[categoryId];
+    const p = await this.startProxy(categoryId);
     return `已（模拟）写入 ${categoryId} 接入配置，端点 http://127.0.0.1:${p.port ?? 8790}（真实环境会先备份原配置再原子写入）`;
   },
   async getToolConfigPreview(categoryId: CategoryType) {
@@ -877,7 +878,6 @@ export const mockBridge = {
     if (v?.builtin) throw new Error("内置厂商不可删除");
     vendors = vendors.filter((x) => x.id !== vendorId);
   },
-
   // ---- 主口令增强模式（浏览器预览态）----
   // 只模拟状态机与口令校验，不做真加密。目的是让设置页的三个对话框
   // （启用 / 解锁 / 关闭）在 npm run dev 下都能走完整流程被看到。

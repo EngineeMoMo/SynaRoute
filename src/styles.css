@@ -576,35 +576,31 @@
 
 @layer components {
   .sr-category-page {
+    container-type: inline-size;
+    container-name: category-content;
     background: rgb(var(--background));
   }
 
   .sr-proxy-bar {
-    min-height: 74px;
-    margin-top: 1rem;
-    border-radius: 18px;
+    min-height: 0;
+    margin-top: 0.65rem;
+    border-radius: 14px;
     background: rgb(var(--surface));
-    box-shadow: 0 10px 28px rgb(var(--shadow-rgb) / 0.06);
+    box-shadow: 0 5px 16px rgb(var(--shadow-rgb) / 0.045);
   }
 
   .sr-category-hero {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 1.25rem;
-    margin: 1rem 1.5rem 0;
-    padding: 1.35rem 1.35rem 0;
+    gap: 0.75rem 1rem;
+    margin: 0.65rem 1.5rem 0;
+    padding: 1rem 1.15rem 0;
     overflow: hidden;
     border: 1px solid rgb(var(--border));
-    border-radius: 22px;
+    border-radius: 16px;
     background: rgb(var(--surface));
-    box-shadow: 0 16px 42px rgb(var(--shadow-rgb) / 0.07);
-  }
-
-  .sr-category-hero::after {
-    content: "";
-    display: none;
-    pointer-events: none;
+    box-shadow: 0 7px 20px rgb(var(--shadow-rgb) / 0.05);
   }
 
   .sr-category-hero__copy,
@@ -615,53 +611,34 @@
 
   .sr-category-hero__copy {
     min-width: 0;
-    padding-bottom: 1.3rem;
-  }
-
-  .sr-category-hero__eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    color: rgb(var(--text-secondary));
-    font-size: 0.6875rem;
-    font-weight: 650;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .sr-category-hero__eyebrow-mark {
-    height: 0.42rem;
-    width: 0.42rem;
-    border-radius: 999px;
-    background: rgb(var(--primary));
-    box-shadow: 0 0 0 4px rgb(var(--primary) / 0.1);
+    padding-bottom: 0.85rem;
   }
 
   .sr-category-hero__title-row {
     display: flex;
     align-items: center;
     gap: 0.8rem;
-    margin-top: 0.75rem;
+    margin-top: 0.2rem;
   }
 
   .sr-category-hero__icon {
     display: inline-flex;
-    height: 3rem;
-    width: 3rem;
+    height: 2.5rem;
+    width: 2.5rem;
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     border: 1px solid rgb(var(--primary) / 0.18);
-    border-radius: 16px;
+    border-radius: 13px;
     background: rgb(var(--primary) / 0.1);
     color: rgb(var(--primary));
-    box-shadow: 0 8px 20px rgb(var(--primary) / 0.1);
+    box-shadow: 0 5px 12px rgb(var(--primary) / 0.08);
   }
 
   .sr-category-hero__title {
     overflow: hidden;
     color: rgb(var(--text-primary));
-    font-size: 1.65rem;
+    font-size: 1.4rem;
     font-weight: 680;
     letter-spacing: -0.045em;
     line-height: 1.1;
@@ -670,7 +647,7 @@
   }
 
   .sr-category-hero__subtitle {
-    margin-top: 0.4rem;
+    margin-top: 0.2rem;
     color: rgb(var(--text-secondary));
     font-size: 0.75rem;
   }
@@ -679,51 +656,34 @@
     display: flex;
     align-items: flex-start;
     gap: 0.7rem;
-    padding-top: 1.1rem;
-  }
-
-  .sr-category-hero__state {
-    display: inline-flex;
-    min-height: 2.25rem;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0 0.75rem;
-    border: 1px solid rgb(var(--success) / 0.22);
-    border-radius: 999px;
-    background: rgb(var(--success) / 0.08);
-    color: rgb(var(--success));
-    font-size: 0.75rem;
-    font-weight: 650;
-    white-space: nowrap;
+    padding-top: 0.1rem;
   }
 
   .sr-category-hero__stats {
     z-index: 1;
-    display: grid;
+    display: flex;
     grid-column: 1 / -1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin: 0 -1.35rem;
-    border-top: 1px solid rgb(var(--border) / 0.78);
-    background: rgb(var(--surface) / 0.48);
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0 0 0.8rem;
   }
 
   .sr-category-stat {
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.9rem 1rem 1rem;
-    border-right: 1px solid rgb(var(--border) / 0.72);
-  }
-
-  .sr-category-stat:last-child {
-    border-right: 0;
+    gap: 0.45rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid rgb(var(--border) / 0.78);
+    border-radius: 10px;
+    background: rgb(var(--surface) / 0.62);
   }
 
   .sr-category-stat__icon {
     display: inline-flex;
-    height: 1.8rem;
-    width: 1.8rem;
+    height: 1.55rem;
+    width: 1.55rem;
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
@@ -746,7 +706,7 @@
   }
 
   .sr-category-stat__value {
-    margin-top: 0.2rem;
+    margin-top: 0.1rem;
     color: rgb(var(--text-primary));
     font-size: 0.82rem;
     font-weight: 650;
@@ -810,27 +770,20 @@
   }
 
   @media (max-width: 900px) {
-    .sr-category-hero {
-      grid-template-columns: 1fr;
-    }
+    .sr-category-hero { margin-left: 1.25rem; margin-right: 1.25rem; }
+    .sr-category-stat { flex: 1 1 190px; }
+  }
 
-    .sr-category-hero__actions {
-      align-items: center;
-      padding-top: 0;
-      padding-bottom: 1.1rem;
-    }
+  @container category-content (max-width: 920px) {
+    .sr-proxy-bar { flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.55rem 0.7rem; }
+    .sr-proxy-bar__controls { flex: 1 1 100%; gap: 0.2rem 0.45rem; }
+    .sr-proxy-bar__actions { margin-left: auto; }
+  }
 
-    .sr-category-hero__stats {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .sr-category-stat:nth-child(2) {
-      border-right: 0;
-    }
-
-    .sr-category-stat:nth-child(-n + 2) {
-      border-bottom: 1px solid rgb(var(--border) / 0.72);
-    }
+  @container category-content (max-width: 560px) {
+    .sr-proxy-bar__controls { gap: 0.1rem 0.25rem; }
+    .sr-proxy-bar__actions { width: 100%; justify-content: flex-end; }
+    .sr-proxy-bar__actions > :first-child { margin-right: auto; }
   }
 
   @media (max-width: 640px) {
@@ -841,13 +794,8 @@
     }
 
     .sr-category-hero {
-      padding-left: 1rem;
-      padding-right: 1rem;
-    }
-
-    .sr-category-hero__stats {
-      margin-left: -1rem;
-      margin-right: -1rem;
+      padding-left: 0.85rem;
+      padding-right: 0.85rem;
     }
 
     .sr-category-hero__actions {
@@ -865,15 +813,7 @@
       gap: 0.25rem;
     }
 
-    .sr-category-stat {
-      padding-left: 0.75rem;
-      padding-right: 0.75rem;
-    }
-
-    .sr-category-stat--endpoint {
-      grid-column: 1 / -1;
-      border-right: 0;
-    }
+    .sr-category-stat { flex: 1 1 145px; padding: 0.4rem 0.55rem; }
 
     .sr-key-card__body {
       padding-right: 0.8rem;

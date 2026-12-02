@@ -4,6 +4,7 @@ import {
   Waypoints,
   Search,
   Brain,
+  Sparkles,
   ScrollText,
   Gauge,
   ShieldCheck,
@@ -21,7 +22,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { Kbd } from "@/components/ui/Kbd";
-import type { CategoryType, ProviderKey, ProxyState } from "@/types";
+import type { CategoryType, ProviderKey } from "@/types";
+import { readProxyState, useProxyStates } from "@/lib/proxyStates";
 import type { NavKey } from "@/components/Sidebar";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
@@ -36,6 +38,7 @@ const NAV_ICONS: Record<NavKey, LucideIcon> = {
   policies: ShieldCheck,
   ...CATEGORY_ICONS,
   brain: Brain,
+  skills: Sparkles,
   sessions: History,
   logs: ScrollText,
   usage: Gauge,
@@ -74,17 +77,6 @@ interface Props {
  * 设计的（值即文本），而命令面板的查询串与选中项之间没有值绑定关系。硬合并会同时弄脏
  * 映射下拉与兜底模型下拉这两个已经稳定的场景。
  *
- * ## 跨分类操作的锁：必须 await loadCategory
- *
- * store 里的 `setPrimaryKey` / `startProxy` / `stopProxy` 全部硬绑 `get().activeCategory`，
- * 而 `keys` 只装当前分类那一份。跨分类操作若只 `setActiveCategory` 就立刻调它们：
- * - `setPrimaryKey` 在旧的 keys 里 findIndex 找不到目标 → `idx <= 0` **静默返回**，
- *   用户看到面板关了、主 Key 没变、连个报错都没有；
- * - `startProxy` 那次在途的 loadCategory 会在启动之后把 proxy 用**启动前**的旧值覆盖回来，
- *   表现为「点了启动、状态条闪一下又变回未运行」，而代理其实已经起来了 ——
- *   这是最容易被误判成后端 bug 的一类现象。
- *
- * 所以本文件里每个跨分类动作都严格走 `await loadCategory(cat)` 再执行。
  */
 export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Props) {
   const t = useT();
@@ -97,7 +89,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [allKeys, setAllKeys] = useState<{ cat: CategoryType; keys: ProviderKey[] }[]>([]);
-  const [proxies, setProxies] = useState<Partial<Record<CategoryType, ProxyState>>>({});
+  const proxies = useProxyStates();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /**
@@ -116,11 +108,11 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
   // 天然等价于「每次打开刷新一次」，不需要额外的 open 依赖。
   useEffect(() => {
     let alive = true;
+    void Promise.allSettled(CATEGORIES.map(readProxyState));
     void (async () => {
       // 必须 allSettled 而不是 all：一个分类读失败就整块空白，
       // 与 store.loadCategory 的既有容错口径也不一致（那边是单分类失败不影响其余）。
       const keyResults = await Promise.allSettled(CATEGORIES.map((c) => api.listKeys(c)));
-      const proxyResults = await Promise.allSettled(CATEGORIES.map((c) => api.getProxyState(c)));
       if (!alive) return;
       setAllKeys(
         CATEGORIES.map((cat, i) => {
@@ -133,12 +125,6 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
           return { cat, keys: r?.status === "fulfilled" ? r.value : [] };
         }),
       );
-      const px: Partial<Record<CategoryType, ProxyState>> = {};
-      CATEGORIES.forEach((cat, i) => {
-        const r = proxyResults[i];
-        if (r.status === "fulfilled") px[cat] = r.value;
-      });
-      setProxies(px);
     })();
     return () => {
       alive = false;
@@ -208,8 +194,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
             ],
             run: async () => {
               onNavigate(cat as NavKey);
-              await loadCategory(cat); // 必须等：否则 setPrimaryKey 在旧 keys 里找不到目标而静默返回
-              const ok = await setPrimaryKey(k.id);
+              const ok = await setPrimaryKey(k.id, cat);
               if (ok) showToast("success", t("palette.primaryDone", { name: k.name }));
             },
           });
@@ -219,28 +204,27 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
 
     // ---- 启停代理：按分类 ----
     for (const cat of CATEGORIES) {
-      const running = proxies[cat]?.status === "running";
+      const status = proxies[cat]?.status;
+      if (!status || status === "stale") continue;
+      const running = status === "running";
+      const restorePending = proxies[cat]?.restorePending;
+      const title = t(restorePending ? "palette.retryRestore" : running ? "palette.stopProxy" : "palette.startProxy", { cat: t(`nav.${cat}`) });
       out.push({
         id: `proxy:${cat}`,
         icon: running ? Square : Play,
-        title: running
-          ? t("palette.stopProxy", { cat: t(`nav.${cat}`) })
-          : t("palette.startProxy", { cat: t(`nav.${cat}`) }),
+        title,
         subtitle: running ? t("proxy.running") : t("proxy.stopped"),
         group: t("palette.groupActions"),
         haystack: [
           {
             label: "",
-            value: running
-              ? t("palette.stopProxy", { cat: t(`nav.${cat}`) })
-              : t("palette.startProxy", { cat: t(`nav.${cat}`) }),
+            value: title,
           },
         ],
         run: async () => {
           onNavigate(cat as NavKey);
-          await loadCategory(cat); // 必须等：否则在途的 loadCategory 会把 proxy 覆盖回启动前的旧值
-          if (running) await stopProxy();
-          else await startProxy();
+          if (running || restorePending) await stopProxy(cat);
+          else await startProxy({ category: cat });
         },
       });
     }

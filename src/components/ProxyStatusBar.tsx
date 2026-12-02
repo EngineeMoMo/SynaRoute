@@ -2,7 +2,7 @@ import * as React from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { StatusBarPicker } from "@/components/ui/StatusBarPicker";
 import { Tooltip } from "@/components/ui/Tooltip";
-import type { ProxyState } from "@/types";
+import type { ProxySnapshot } from "@/lib/proxyStates";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
@@ -12,7 +12,7 @@ import { Play, Square, Copy, Waypoints, ArrowRight, AlertTriangle, LogOut } from
 import { ToolConfigPreviewButton } from "@/components/ToolConfigPreview";
 
 /** 顶部代理状态条：显示端点、运行状态，提供启停（FR-008/FR-019）+ 主 Key / Codex 模型快切（UX#6/#8） */
-export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
+export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   // 细粒度订阅：整店解构（`useStore()`）会订阅**所有**字段，而 LogsPage 每 2s 就
   // `set({ events })` 一次 —— 那会让本组件（以及所有整店解构的组件）每 2s 全量重渲染，
   // 哪怕用户根本不在日志页。actions 是稳定引用，单独取不会引入额外渲染。
@@ -147,7 +147,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
         <span aria-hidden className="sr-flow pointer-events-none absolute inset-x-0 bottom-0 h-px" />
       )}
       {/* 左区：状态 + 下拉，`min-w-0` 让它在必要时才 wrap，不撑破右区。 */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="sr-proxy-bar__controls flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
       <div className="flex items-center gap-2">
         {/* 🔴 脉冲光晕用 `currentColor`（见 styles.css 的 synaroute-status-pulse），
             所以这里必须**同时**给文字色 —— 只给 bg-* 的话 currentColor 会取到继承来的
@@ -163,7 +163,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
           }`}
         />
         <span className="text-sm font-medium text-text-primary">
-          {running ? t("proxy.running") : t("proxy.stopped")}
+          {t(`sidebar.proxy.${proxy?.restorePending ? "restorePending" : proxy?.status ?? "unknown"}`)}
         </span>
       </div>
 
@@ -301,14 +301,12 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
 
       {/* 右区：动作按钮，钉在右上角、永不 wrap（`shrink-0`）。之前靠 `ml-auto` 顶右，
           换行后会与左区裂开空隙 —— 现在它是外层的独立子项，与左区第一行顶部对齐。 */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="sr-proxy-bar__actions flex shrink-0 items-center gap-2">
         <ToolConfigPreviewButton />
-        {running ? (
+        {proxy?.restorePending ? (
+          <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.retryRestore")}</Button>
+        ) : running ? (
           <>
-            {/* 切官方：停止代理并还原配置，但保留 MCP 注册（大脑聚合继续可用）。
-                放在「停止」左侧，因为它比完全停止更温和（只断代理，不断工具）。
-                「切官方」与「停止」的差别只有这条提示说得清，而选错的后果实打实
-                （以为只是断代理、结果把大脑聚合也停了）。 */}
             <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
               <Button
                 size="sm"
@@ -320,7 +318,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
               </Button>
             </Tooltip>
             <Tooltip content={t("proxy.stopTip")} side="bottom">
-              <Button size="sm" variant="outline" onClick={() => void stopProxy()}>
+              <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>
                 <Square size={14} /> {t("proxy.stop")}
               </Button>
             </Tooltip>
@@ -330,7 +328,8 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxyState | null }) {
           // 停止按钮维持 outline 中性样式——破坏性/退出类操作不该比启动更抢眼。
           <Button
             size="sm"
-            onClick={() => void startProxy()}
+            disabled={!proxy || proxy.status === "stale"}
+            onClick={() => void startProxy({ category: activeCategory })}
             className="bg-primary"
           >
             <Play size={14} /> {t("proxy.start")}

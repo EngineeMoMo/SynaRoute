@@ -87,9 +87,9 @@ use crate::model::CategoryType;
 /// （`upsert_key` / `delete_key` / `toggle_key` / `set_primary_key` / `move_key`）于是都是
 /// **一行换一行**，而「记得在每个出口调一次」是必然会漏的纪律 —— 本仓为这类接线盲区栽过十几次。
 /// 有源码级判据钉住这五处都过了这里。
-pub(crate) fn sync_after<T>(state: &crate::AppState, result: AppResult<T>) -> AppResult<T> {
+pub(crate) async fn sync_after<T>(state: &crate::AppState, result: AppResult<T>) -> AppResult<T> {
     if result.is_ok() {
-        resync_running(state);
+        resync_running(state).await;
     }
     result
 }
@@ -97,8 +97,9 @@ pub(crate) fn sync_after<T>(state: &crate::AppState, result: AppResult<T>) -> Ap
 /// 对每个**正在跑**的分类重写一次客户端配置。
 ///
 /// `port_of` 返回 `None` 就跳过 —— 那正是「没接入，别碰用户的文件」这道判据本身。
-fn resync_running(state: &crate::AppState) {
+async fn resync_running(state: &crate::AppState) {
     for category in CategoryType::ALL {
+        let _access = crate::service::proxy_access::lock(category).await;
         let Some(port) = state.proxy.port_of(category) else {
             continue;
         };
@@ -125,6 +126,26 @@ fn resync_running(state: &crate::AppState) {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn sync_waits_for_client_restoration_before_reading_the_port() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(crate::store::Store::new_at(directory.path().join("config.json"), directory.path().join("secrets.enc")).unwrap());
+        let state = crate::AppState {
+            proxy: std::sync::Arc::new(crate::proxy::ProxyManager::new(store.clone())),
+            mcp: std::sync::Arc::new(crate::mcp::McpManager::new(store.clone())),
+            store,
+        };
+        let restore = crate::service::proxy_access::lock(super::CategoryType::Codex).await;
+        let mut sync = Box::pin(super::resync_running(&state));
+        tokio::select! {
+            biased;
+            _ = &mut sync => panic!("sync read a port before restoration completed"),
+            _ = tokio::task::yield_now() => (),
+        }
+        drop(restore);
+        sync.await;
+    }
+
     /// 剥注释再查（本仓已 5 次栽在「注释里的字面量满足了断言」上）。
     fn prod(src: &str) -> String {
         crate::proxy::custom_headers::production_code_only(src)

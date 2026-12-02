@@ -197,9 +197,9 @@ pub(crate) fn reorder_before(
 /// - **变了才 `rebuild_tray`**：主 Key 可能因此易主，托盘勾选要跟上；没变时不刷，
 ///   避免把一次 no-op 变成托盘菜单重建。
 #[tauri::command]
-pub fn reorder_key(
+pub async fn reorder_key(
     app: tauri::AppHandle,
-    state: tauri::State<crate::AppState>,
+    state: tauri::State<'_, crate::AppState>,
     category_id: CategoryType,
     key_id: String,
     before_key_id: Option<String>,
@@ -209,7 +209,7 @@ pub fn reorder_key(
         state
             .store
             .reorder_key(category_id, &key_id, before_key_id.as_deref()),
-    )?;
+    ).await?;
     if changed {
         let _ = crate::rebuild_tray(&app);
     }

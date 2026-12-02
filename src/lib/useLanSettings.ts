@@ -21,8 +21,6 @@ export function useLanSettings(setSettings: Dispatch<SetStateAction<AppSettings 
         setSettings((settings) => settings ? { ...settings, lanExposure: actual.lanExposure, proxyPorts: actual.proxyPorts } : actual);
         useStore.setState((state) => ({ settings: state.settings ? { ...state.settings, lanExposure: actual.lanExposure, proxyPorts: actual.proxyPorts } : actual }));
       }
-      const proxy = result.proxies.find((state) => state.categoryId === useStore.getState().activeCategory);
-      if (proxy) useStore.setState({ proxy });
       if (result.error) {
         const states = result.proxies.map((state) => `${state.categoryId}: ${t(state.status === "running" ? "settings.lanRunning" : "settings.lanStopped")}`).join(" · ");
         const message = `${t(result.settings ? "settings.lanPartial" : "settings.lanUnknown")} ${states} ${result.error}`;

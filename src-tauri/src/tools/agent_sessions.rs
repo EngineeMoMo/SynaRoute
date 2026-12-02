@@ -84,7 +84,7 @@ impl Roots {
                 }
             }
         }
-        Ok(Self { claude: configured("CLAUDE_CONFIG_DIR", home.join(".claude")),
+        Ok(Self { claude: crate::client_dirs::claude(&home).map_err(|error| error.to_string())?,
             grok: configured("GROK_HOME", home.join(".grok")), desktops })
     }
 }

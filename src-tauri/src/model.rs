@@ -1334,15 +1334,8 @@ fn default_timeout() -> u64 {
     60_000
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProxyState {
-    pub category_id: CategoryType,
-    pub port: Option<u16>,
-    pub status: String, // "running" | "stopped" | "error"
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
+mod proxy_state;
+pub use proxy_state::ProxyState;
 
 /// 一次上游调用的 token 用量。两协议字段名不同，这里归一。
 ///

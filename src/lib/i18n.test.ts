@@ -29,6 +29,8 @@ import routingSource from "./i18n.routing.ts?raw";
 import { routingEn, routingZh } from "@/lib/i18n.routing";
 import activeRequestsSource from "./i18n.activeRequests.ts?raw";
 import { activeRequestsEn, activeRequestsZh } from "./i18n.activeRequests";
+import skillsSource from "./i18n.skills.ts?raw";
+import { skillsEn, skillsZh } from "./i18n.skills";
 
 /**
  * i18n 的结构性判据。**这些浏览器里看不出来**（缺翻译只是显示成另一种语言或原始 key，
@@ -72,6 +74,7 @@ const SOURCES: { name: string; src: string }[] = [
   { name: "i18n.overview.ts", src: overviewSource },
   { name: "i18n.routing.ts", src: routingSource },
   { name: "i18n.activeRequests.ts", src: activeRequestsSource },
+  { name: "i18n.skills.ts", src: skillsSource },
 ];
 
 /** 各分片导出的运行时字典，用于校验「分片真的被展开进主词典了」。 */
@@ -89,6 +92,7 @@ const CHUNKS: { name: string; zh: Record<string, string>; en: Record<string, str
   { name: "overview", zh: overviewZh, en: overviewEn },
   { name: "routing", zh: routingZh, en: routingEn },
   { name: "activeRequests", zh: activeRequestsZh, en: activeRequestsEn },
+  { name: "skills", zh: skillsZh, en: skillsEn },
 ];
 
 /**

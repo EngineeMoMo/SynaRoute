@@ -24,6 +24,7 @@ const CATEGORY_KEYS: NavKey[] = ["claude-cli", "claude-desktop", "codex"];
 const RoutingPoliciesPage = React.lazy(() => import("@/pages/RoutingPoliciesPage").then((module) => ({ default: module.RoutingPoliciesPage })));
 const CategoryPage = React.lazy(() => import("@/pages/CategoryPage").then((module) => ({ default: module.CategoryPage })));
 const BrainPage = React.lazy(() => import("@/pages/BrainPage").then((module) => ({ default: module.BrainPage })));
+const SkillsPage = React.lazy(() => import("@/pages/SkillsPage").then((module) => ({ default: module.SkillsPage })));
 const LogsPage = React.lazy(() => import("@/pages/LogsPage").then((module) => ({ default: module.LogsPage })));
 const SessionsPage = React.lazy(() => import("@/pages/SessionsPage").then((module) => ({ default: module.SessionsPage })));
 const UsagePage = React.lazy(() => import("@/pages/UsagePage").then((module) => ({ default: module.UsagePage })));
@@ -206,6 +207,7 @@ export default function App() {
     if (nav === "policies") return <RoutingPoliciesPage />;
     if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} onOpenPolicies={() => handleNav("policies")} />;
     if (nav === "brain") return <BrainPage />;
+    if (nav === "skills") return <SkillsPage />;
     if (nav === "sessions") return <SessionsPage />;
     if (nav === "logs") return <LogsPage />;
     if (nav === "usage") return <UsagePage />;

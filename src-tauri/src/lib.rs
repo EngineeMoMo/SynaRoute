@@ -27,9 +27,11 @@ mod retrieval;
 /// 转发诊断响应头（X-SynaRoute-*）。
 mod route_meta;
 #[path = "usage_commands.rs"] mod usage_commands; // 用量面板的 IPC 命令；抽出理由见该文件模块注释
-#[path = "client_resync.rs"] mod client_resync; // Key 变更后同步客户端模型清单；来由见该文件模块注释
+mod client_dirs;
+#[path = "client_resync.rs"] mod client_resync;
 mod deeplink_import; // synaroute:// 深链接一键导入 Key；解析/预览/落盘编排见该文件模块注释
 mod secret;
+mod skills;
 mod store;
 mod tools;
 mod tray_icon;
@@ -61,8 +63,6 @@ pub struct AppState {
     mcp: Arc<McpManager>,
 }
 
-// ============ 配置管理命令 ============
-
 #[tauri::command]
 fn list_keys(state: tauri::State<AppState>, category_id: CategoryType) -> Vec<ProviderKey> {
     state.store.list_keys(category_id)
@@ -71,15 +71,15 @@ fn list_keys(state: tauri::State<AppState>, category_id: CategoryType) -> Vec<Pr
 /// `sync_after` 成功后重建托盘。Key 的增删/启停/主次变化都会改变托盘「主 Key」子菜单的
 /// 分类清单，而托盘菜单是一次性构建的、不重建就停在旧状态（2026-09-19 用户实报「新启用
 /// 的 Key 托盘里那个分类仍不显示」）。无条件重建：没变化时重画同一份菜单无害，而漏建静默。
-pub(crate) fn resync<T>(app: &tauri::AppHandle, state: &AppState, r: AppResult<T>) -> AppResult<T> {
-    let v = client_resync::sync_after(state, r)?;
+pub(crate) async fn resync<T>(app: &tauri::AppHandle, state: &AppState, r: AppResult<T>) -> AppResult<T> {
+    let v = client_resync::sync_after(state, r).await?;
     let _ = rebuild_tray(app);
     Ok(v)
 }
 
 #[tauri::command]
-fn upsert_key(app: tauri::AppHandle, state: tauri::State<AppState>, key: ProviderKey) -> AppResult<ProviderKey> {
-    resync(&app, &state, service::save_key(&state.store, key))
+async fn upsert_key(app: tauri::AppHandle, state: tauri::State<'_, AppState>, key: ProviderKey) -> AppResult<ProviderKey> {
+    resync(&app, &state, service::save_key(&state.store, key)).await
 }
 
 /// 桌面端对外模型名**即时**体检（UX#4），供 KeyEditor 边打字边提示。
@@ -96,8 +96,8 @@ fn check_desktop_model_names(key: ProviderKey) -> crate::model::DesktopModelName
 }
 
 #[tauri::command]
-fn delete_key(app: tauri::AppHandle, state: tauri::State<AppState>, key_id: String) -> AppResult<()> {
-    resync(&app, &state, state.store.delete_key(&key_id))
+async fn delete_key(app: tauri::AppHandle, state: tauri::State<'_, AppState>, key_id: String) -> AppResult<()> {
+    resync(&app, &state, state.store.delete_key(&key_id)).await
 }
 
 /// 按需揭示已存明文密钥（供编辑器"眼睛"查看/续用）。
@@ -121,13 +121,13 @@ fn save_secret(state: tauri::State<AppState>, key_id: String, secret: String) ->
 /// （不能把 `tauri::State` 跨 await 送进去），并让探测**异步跑、不阻塞返回** ——
 /// 它最长可达 8s，同步等待会让用户点一下开关就看到界面明显卡顿。
 #[tauri::command]
-fn toggle_key(
+async fn toggle_key(
     app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     key_id: String,
     enabled: bool,
 ) -> AppResult<()> {
-    if resync(&app, &state, service::toggle_key(&state.store, &key_id, enabled))? {
+    if resync(&app, &state, service::toggle_key(&state.store, &key_id, enabled)).await? {
         let store = app.state::<AppState>().store.clone();
         tauri::async_runtime::spawn(async move {
             health::check_one(&store, &key_id).await;
@@ -201,9 +201,9 @@ fn change_master_password(
 /// 编排在 [`service::set_primary_key`]（重排规则、日志、幂等语义都在那里）；
 /// 收尾走 [`resync`]，托盘「主 Key」子菜单的勾选随之更新（界面/托盘触发皆然）。
 #[tauri::command]
-fn set_primary_key(
+async fn set_primary_key(
     app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     category_id: CategoryType,
     key_id: String,
 ) -> AppResult<bool> {
@@ -211,7 +211,7 @@ fn set_primary_key(
         &app,
         &state,
         service::set_primary_key(&state.store, category_id, &key_id, service::PrimarySource::Ui),
-    )
+    ).await
 }
 
 /// 上移 / 下移某 Key 的优先级（相邻交换 + 整列连续重编号）。
@@ -222,9 +222,9 @@ fn set_primary_key(
 /// 无关、像排序坏了；③ **陈旧运行态** —— 整份 upsert 把旧 health 快照写回（熔断被静默解除）。
 /// 与 `set_primary_key` 并列：重排规则只在 `Store` 里一份，托盘与界面共用。
 #[tauri::command]
-fn move_key(
+async fn move_key(
     app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     category_id: CategoryType,
     key_id: String,
     direction: String,
@@ -239,7 +239,7 @@ fn move_key(
         }
     };
     // 重排会改客户端默认模型（见 client_resync 模块头），也可能让主 Key 易主 → resync 收尾。
-    resync(&app, &state, state.store.move_key(category_id, &key_id, up))
+    resync(&app, &state, state.store.move_key(category_id, &key_id, up)).await
 }
 
 #[tauri::command]
@@ -282,15 +282,16 @@ fn save_brain_config(state: tauri::State<AppState>, config: BrainConfig) -> AppR
 // ============ 代理生命周期命令 ============
 
 #[tauri::command]
-fn get_proxy_state(state: tauri::State<AppState>, category_id: CategoryType) -> ProxyState {
+async fn get_proxy_state(state: tauri::State<'_, AppState>, category_id: CategoryType) -> AppResult<ProxyState> {
+    let access = service::proxy_access::lock(category_id).await;
     let port = state.proxy.port_of(category_id);
-    let running = state.proxy.is_running(category_id);
-    ProxyState {
+    Ok(ProxyState {
+        restore_pending: access.pending(),
         category_id,
         port,
-        status: if running { "running".into() } else { "stopped".into() },
+        status: if port.is_some() { "running".into() } else { "stopped".into() },
         message: None,
-    }
+    })
 }
 
 #[tauri::command]
@@ -299,10 +300,13 @@ async fn start_proxy(
     state: tauri::State<'_, AppState>,
     category_id: CategoryType,
 ) -> AppResult<ProxyState> {
+    let access = service::proxy_access::lock(category_id).await;
+    access.allow_start()?;
     let port = state.proxy.start(category_id).await?;
     // 托盘图标要反映「是否有代理在跑」（FR-022），启停都得刷一次。
     let _ = rebuild_tray(&app);
     Ok(ProxyState {
+        restore_pending: false,
         category_id,
         port: Some(port),
         status: "running".into(),
@@ -311,14 +315,16 @@ async fn start_proxy(
 }
 
 #[tauri::command]
-fn stop_proxy(
+async fn stop_proxy(
     app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     category_id: CategoryType,
 ) -> AppResult<ProxyState> {
+    let access = service::proxy_access::lock(category_id).await;
     state.proxy.stop(category_id);
     let _ = rebuild_tray(&app);
     Ok(ProxyState {
+        restore_pending: access.pending(),
         category_id,
         port: None,
         status: "stopped".into(),
@@ -342,8 +348,10 @@ async fn set_proxy_port(
     // 状态**按实际运行态回报**，不硬编码 "running"：改端口对未运行的分类只落盘、不启动
     // （见 service::set_proxy_port），若这里恒报 running，前端状态条会显示「运行中」
     // 而代理其实没起来 —— 那正是本项目最忌讳的「界面说 A、实际 B」。
+    let access = service::proxy_access::lock(category_id).await;
     let running = state.proxy.is_running(category_id);
     Ok(ProxyState {
+        restore_pending: access.pending(),
         category_id,
         port: Some(bound),
         status: if running { "running".into() } else { "stopped".into() },
@@ -354,10 +362,13 @@ async fn set_proxy_port(
 /// 生成代理端点并写入目标工具配置（会先备份，dev-hard-rules）
 #[tauri::command]
 async fn apply_tool_config(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     category_id: CategoryType,
 ) -> AppResult<String> {
-    service::apply_tool_config(&state.store, &state.proxy, category_id).await
+    let result = service::apply_tool_config(&state.store, &state.proxy, category_id).await;
+    let _ = rebuild_tray(&app);
+    result
 }
 
 /// 只读预览：当前分类对应工具的配置路径 + 磁盘原文（token 脱敏）。
@@ -380,26 +391,20 @@ async fn restore_tool_config(
     state: tauri::State<'_, AppState>,
     category_id: CategoryType,
 ) -> AppResult<String> {
-    let (store, mcp) = (state.store.clone(), state.mcp.clone());
-    tauri::async_runtime::spawn_blocking(move || service::restore_client_config_keeping_mcp(&store, &mcp, category_id))
-        .await.map_err(|error| crate::error::AppError::ToolConfig(error.to_string()))?
+    let mut access = service::proxy_access::lock(category_id).await;
+    service::restore_client_config_keeping_mcp(&state.store, &state.mcp, category_id, &mut access).await
 }
 
 /// 「切回官方」：停止该分类代理 + 还原客户端配置，但**保留 MCP 注册**。
-///
-/// 与 stop_proxy + restore_tool_config 的区别：Codex 的代理设置和 MCP 在同一份
-/// config.toml 里，整文件还原会把 mcp_servers 一起抹掉。本命令还原后会把 MCP 重注册
-/// 一次（幂等：CLI/桌面端内容没变就跳过写盘，Codex 则把被抹掉的项补回来）。
-/// 见 [`service::switch_to_official`] 的完整说明。
 #[tauri::command]
 async fn switch_to_official(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     category_id: CategoryType,
 ) -> AppResult<()> {
-    service::switch_to_official(&state.store, &state.proxy, &state.mcp, category_id).await?;
+    let result = service::switch_to_official(&state.store, &state.proxy, &state.mcp, category_id).await;
     let _ = rebuild_tray(&app);
-    Ok(())
+    result
 }
 
 // ============ 日志 & 设置命令 ============
@@ -914,7 +919,7 @@ async fn apply_import_config(
     mode: portable::ImportMode,
     password: Option<String>, allow_legacy_secrets: Option<bool>,
 ) -> AppResult<portable::ImportReport> {
-    client_resync::sync_after(&state, portable::file::import_in_background(Arc::clone(&state.store), path, mode, password, allow_legacy_secrets.unwrap_or(false)).await)
+    client_resync::sync_after(&state, portable::file::import_in_background(Arc::clone(&state.store), path, mode, password, allow_legacy_secrets.unwrap_or(false)).await).await
 }
 
 /// 统计孤儿密钥条数（P2-3）：密钥库里有、但配置里已无对应 Key 的残留。
@@ -1311,8 +1316,7 @@ pub fn run() {
             switch_to_official,
             list_events,
             list_all_events, store::event_feed::list_event_delta,
-            get_lan_token,
-            regenerate_lan_token,
+            get_lan_token, regenerate_lan_token,
             usage_commands::get_token_usage, usage_commands::get_usage_since, usage_commands::get_daily_usage, usage_commands::get_usage_with_cost,
             usage_commands::get_pricing_status, usage_commands::get_daily_cost, usage_commands::purge_key_usage,
             tools::env_conflicts::detect_env_conflicts, tools::env_conflicts::remove_env_conflicts,
@@ -1375,6 +1379,8 @@ pub fn run() {
             enable_master_password,
             disable_master_password,
             change_master_password,
+            skills::commands::get_skill_catalog, skills::commands::import_skill, skills::commands::set_skill_target, skills::commands::uninstall_skill, skills::commands::get_skill_repos, skills::commands::save_skill_repo, skills::commands::remove_skill_repo, skills::commands::discover_available_skills, skills::commands::search_skills_sh, skills::commands::install_remote_skill,
+            skills::commands::install_skill_zip, skills::commands::pick_skill_zip, skills::commands::check_skill_updates, skills::commands::update_skills, skills::commands::batch_skills, skills::commands::save_skill_storage_settings, skills::commands::resync_skills_to_apps, skills::commands::get_skill_backups, skills::commands::restore_skill_backup, skills::commands::delete_skill_backup,
         ])
         .build(tauri::generate_context!())
         .expect("构建 SynaRoute 失败")
@@ -1781,35 +1787,14 @@ fn handle_tray_proxy_toggle(app: &tauri::AppHandle, id: &str) {
     let Some(category) = parse_tray_category(rest) else { return };
 
     let state = app.state::<AppState>();
-    let running = state.proxy.is_running(category);
     let store = state.store.clone();
     let proxy = state.proxy.clone();
     let mcp = state.mcp.clone();
     let app = app.clone();
 
-    if running {
-        proxy.stop(category);
-        store.append_event(category, "config", None, "托盘停止代理");
-        tauri::async_runtime::spawn_blocking(move || {
-        match service::restore_client_config_keeping_mcp(&store, &mcp, category) {
-            Ok(msg) => store.append_event(category, "config", None, &msg),
-            Err(e) => store.append_event(
-                category,
-                "error",
-                None,
-                &format!("托盘停止后还原客户端配置失败: {e}"),
-            ),
-        }
-        let _ = rebuild_tray(&app);
-        });
-        return;
-    }
-
-    // 启动：菜单事件回调是同步的，而起代理是 async，故丢到 Tauri 托管运行时上跑。
     tauri::async_runtime::spawn(async move {
-        match service::apply_tool_config(&store, &proxy, category).await {
-            Ok(_) => store.append_event(category, "config", None, "托盘启动代理并写入工具配置"),
-            Err(e) => store.append_event(category, "error", None, &format!("托盘启动代理失败: {e}")),
+        if let Err(error) = service::proxy_access::toggle(&store, &proxy, &mcp, category).await {
+            store.append_event(category, "error", None, &format!("托盘切换代理失败: {error}"));
         }
         // 无论成败都刷托盘：失败时状态没变，刷一次能让勾选与真实状态对齐（不留假勾）。
         let _ = rebuild_tray(&app);
@@ -1825,21 +1810,17 @@ fn handle_tray_set_primary(app: &tauri::AppHandle, id: &str) {
     let Some((cat_str, key_id)) = rest.split_once("::") else { return };
     let Some(category) = parse_tray_category(cat_str) else { return };
 
-    let state = app.state::<AppState>();
-    match client_resync::sync_after(&state, service::set_primary_key(&state.store, category, key_id, service::PrimarySource::Tray)) {
-        // 改成功：刷托盘让勾选跟上。
-        Ok(true) => {
-            let _ = rebuild_tray(app);
+    let app = app.clone();
+    let key_id = key_id.to_owned();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let changed = service::set_primary_key(&state.store, category, &key_id, service::PrimarySource::Tray);
+        match client_resync::sync_after(&state, changed).await {
+            Ok(true) => { let _ = rebuild_tray(&app); }
+            Ok(false) => {}
+            Err(error) => state.store.append_event(category, "error", None, &format!("托盘设为主 Key 失败: {error}")),
         }
-        // 已经是主：无动作、不记日志（用户点了当前项，属正常操作，不该刷日志）。
-        Ok(false) => {}
-        Err(e) => state.store.append_event(
-            category,
-            "error",
-            None,
-            &format!("托盘设为主 Key 失败: {e}"),
-        ),
-    }
+    });
 }
 
 #[cfg(test)]

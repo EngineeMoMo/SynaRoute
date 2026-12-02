@@ -6,6 +6,8 @@ export type { Lang };
 /** 三个目标工具分类 */
 export type CategoryType = "claude-cli" | "claude-desktop" | "codex";
 
+export type * from "./lib/skillsTypes";
+
 /** 上游协议 */
 export type Protocol = "anthropic" | "openai_chat" | "openai_responses";
 
@@ -306,6 +308,7 @@ export interface BrainMember {
 
 /** 代理运行状态（FR-019） */
 export interface ProxyState {
+  restorePending?: boolean;
   categoryId: CategoryType;
   port: number | null;
   status: "running" | "stopped" | "error";

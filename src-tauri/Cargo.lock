@@ -4405,7 +4405,7 @@ dependencies = [
 
 [[package]]
 name = "synaroute"
-version = "0.1.116"
+version = "0.1.117"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -4451,6 +4451,7 @@ dependencies = [
  "windows 0.58.0",
  "winreg 0.55.0",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -6729,6 +6730,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e04976da629d3b04204ba8105b396a193af8ad2583b2c79bfb3ab8af580a11e"
 dependencies = [
  "crc32fast",
+ "flate2",
  "indexmap 2.14.0",
  "memchr",
  "nix",

@@ -3,14 +3,16 @@ import { QuickToggles } from "@/components/QuickToggles";
 import { Kbd } from "@/components/ui/Kbd";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
+import { useProxyStates } from "@/lib/proxyStates";
 import type { NavKey } from "@/components/Sidebar";
 
 export function WorkspaceChrome({ active, onOpenPalette }: { active: NavKey; onOpenPalette: () => void }) {
   const t = useT();
-  const proxy = useStore((s) => s.proxy);
-  const status = proxy?.status ?? "stopped";
+  const category = useStore((s) => s.activeCategory);
+  const proxy = useProxyStates((states) => states[category]);
+  const status = proxy?.status ?? "unknown";
   const StatusIcon = status === "error" ? AlertCircle : status === "running" ? Activity : Waypoints;
-  const statusLabel = status === "error" ? t("overview.signalAttention") : status === "running" ? t("proxy.running") : t("proxy.stopped");
+  const statusLabel = t(`sidebar.proxy.${status}`);
 
   return (
     <header className="sr-workspace-chrome shrink-0">

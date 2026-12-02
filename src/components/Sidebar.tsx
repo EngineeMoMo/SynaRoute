@@ -1,6 +1,8 @@
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
 import { Kbd } from "@/components/ui/Kbd";
+import { SidebarProxyStatus } from "@/components/SidebarProxyStatus";
+import { ROUTING_CATEGORIES } from "@/lib/routingPolicies";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
 import {
@@ -14,8 +16,7 @@ import {
   History,
   Waypoints,
   Search,
-  Activity,
-  AlertCircle,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -25,6 +26,7 @@ export type NavKey =
   | "overview"
   | "policies"
   | "brain"
+  | "skills"
   | "sessions"
   | "logs"
   | "usage"
@@ -42,11 +44,10 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { key: "overview", tKey: "nav.overview", icon: Waypoints, group: "category" },
-  { key: "claude-cli", tKey: "nav.claude-cli", icon: CATEGORY_ICONS["claude-cli"], group: "category" },
-  { key: "claude-desktop", tKey: "nav.claude-desktop", icon: CATEGORY_ICONS["claude-desktop"], group: "category" },
-  { key: "codex", tKey: "nav.codex", icon: CATEGORY_ICONS.codex, group: "category" },
+  ...ROUTING_CATEGORIES.map((key): NavItem => ({ key, tKey: `nav.${key}`, icon: CATEGORY_ICONS[key], group: "category" })),
   { key: "policies", tKey: "nav.policies", icon: ShieldCheck, group: "feature" },
   { key: "brain", tKey: "nav.brain", icon: Brain, group: "feature" },
+  { key: "skills", tKey: "nav.skills", icon: Sparkles, group: "feature" },
   // Codex 专属：本地历史对话（每条自带 provider，与当前不一致时打开会走错上游）
   { key: "sessions", tKey: "nav.sessions", icon: History, group: "feature" },
   { key: "logs", tKey: "nav.logs", icon: ScrollText, group: "feature" },
@@ -66,11 +67,8 @@ interface SidebarProps {
 export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
   const t = useT();
   const updateCheck = useStore((s) => s.updateCheck);
-  const proxy = useStore((s) => s.proxy);
   const hasUpdate = updateCheck?.status === "available";
   const updateVer = updateCheck?.version;
-  const proxyStatus = proxy?.status ?? "stopped";
-  const ProxyIcon = proxyStatus === "error" ? AlertCircle : Activity;
 
   const renderGroup = (group: NavItem["group"], title?: string) => (
     <div className="mb-5">
@@ -165,17 +163,7 @@ export function Sidebar({ active, onSelect, onOpenPalette }: SidebarProps) {
         {renderGroup("system", t("sidebar.groupSystem"))}
       </nav>
 
-      <div className="sr-sidebar-status mx-2 mb-2 rounded-card border border-border bg-surface/75 p-3 shadow-card">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">{t("overview.signalHubHint")}</span>
-          <span className={cn("h-2 w-2 rounded-full", proxyStatus === "running" ? "bg-success" : proxyStatus === "error" ? "bg-danger" : "bg-text-muted")} aria-hidden="true" />
-        </div>
-        <div className="mt-2 flex items-center gap-2 text-sm font-medium text-text-primary">
-          <ProxyIcon size={15} className={proxyStatus === "error" ? "text-danger" : proxyStatus === "running" ? "text-success" : "text-text-secondary"} aria-hidden="true" />
-          <span>{proxyStatus === "error" ? t("overview.signalAttention") : proxyStatus === "running" ? t("proxy.running") : t("proxy.stopped")}</span>
-        </div>
-        <div className="mt-1 truncate font-mono text-[10px] text-text-muted">{proxy?.port ? `127.0.0.1:${proxy.port}` : t("overview.signalHubHint")}</div>
-      </div>
+      <SidebarProxyStatus />
     </aside>
   );
 }

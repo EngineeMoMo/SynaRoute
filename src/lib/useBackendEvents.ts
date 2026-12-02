@@ -3,6 +3,8 @@ import { isTauri } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { usePolling } from "@/lib/usePolling";
 import { createVisibleEventGate } from "./visibleEvents";
+import { readProxyState } from "./proxyStates";
+import { ROUTING_CATEGORIES } from "./routingPolicies";
 
 /** 与后端 `events.rs` 的 `EVENT_NAME` 必须完全一致 */
 const EVENT_NAME = "synaroute://state-changed";
@@ -98,11 +100,16 @@ export function useBackendEvent(topics: BackendTopic[], fn: () => void) {
  * 所以后端为它单开了窄口径的 `settings` 主题。
  */
 export function useBackendEvents() {
+  const refreshOtherProxies = () => {
+    const { activeCategory } = useStore.getState();
+    void Promise.allSettled(ROUTING_CATEGORIES.filter((category) => category !== activeCategory).map(readProxyState));
+  };
   // 用 getState() 取 action 而不是 selector 订阅：action 是稳定引用，
   // 但放进依赖数组会让这个 effect 的意图变得含糊。
   useBackendEvent(["config", "proxy", "health"], () => {
     void useStore.getState().refreshCategory();
   });
+  useBackendEvent(["proxy"], refreshOtherProxies);
   useBackendEvent(["settings"], () => {
     void useStore.getState().loadSettings();
   });
@@ -129,5 +136,6 @@ export function useBackendEvents() {
   // 兜底：推送丢了/漏了也不会一直错下去。
   usePolling(() => {
     void useStore.getState().refreshCategory();
+    refreshOtherProxies();
   }, FALLBACK_POLL_MS);
 }

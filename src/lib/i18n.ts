@@ -11,7 +11,7 @@ import { backupSecurityEn, backupSecurityZh } from "./i18n.backup";
 import { brainRunEn, brainRunZh } from "./i18n.brain"; import { sessionsEn, sessionsZh } from "./i18n.sessions"; import { resilienceEn, resilienceZh } from "./i18n.resilience";
 import { orderingEn, orderingZh } from "./i18n.ordering"; import { routingEn, routingZh } from "./i18n.routing";
 import { securityEn, securityZh } from "./i18n.security"; import { overviewEn, overviewZh } from "./i18n.overview"; import { activeRequestsEn, activeRequestsZh } from "./i18n.activeRequests"; import { categoryEn, categoryZh } from "./i18n.category";
-
+import { skillsEn, skillsZh } from "./i18n.skills";
 export type Lang = "zh" | "en";
 
 export const LANGS: { value: Lang; label: string }[] = [
@@ -170,7 +170,7 @@ const zh: Dict = {
   "onboarding.s3What": "会做两件事：① 在本机起一个只监听 127.0.0.1 的代理；② 把该客户端的配置指向这个代理（原配置会先自动备份，停止代理时自动还原）。",
   "onboarding.s3Action": "启动并接入",
   "onboarding.s3Running": "代理已启动，配置已写入",
-  "onboarding.startFailed": "启动失败。常见原因是端口被占用——可在设置里换一个端口再试。",
+  "onboarding.startFailed": "接入失败。请按错误提示检查监听端口或客户端配置文件，再点「启动并接入」重试。",
   "onboarding.s4Desc": "现在打开 {cat}，随便发一句话。收到请求后这里会自动打勾。",
   "onboarding.s4Waiting": "等待第一个请求…（客户端若已开着，需要重启它才会读到新配置）",
   "onboarding.s4Got": "已收到第一个请求，接入成功",
@@ -220,7 +220,7 @@ const zh: Dict = {
   "proxy.someKeysDownTip": "这些 Key 的健康探测失败了，转发会自动跳过它们、用其余 Key。不影响正常使用；想确认可在卡片上点刷新重新探测。",
   "proxy.routeModeTip": "数字是当前已启用的 Key 数。多于 1 个时按卡片顺序依次尝试，某条失败自动换下一条（客户端无感）；只有 1 个时没有备用可切。",
   "proxy.endpointTip": "代理监听的本机地址。点「启动」时会自动写进客户端配置，通常不用手动填。",
-  "proxy.stopTip": "停止代理并还原客户端配置（连 MCP 大脑聚合一起停）。只想切回官方、但保留大脑聚合，用左边的「切官方」。",
+  "proxy.stopTip": "停止此客户端的代理并还原配置，保留已有的 MCP 注册。",
   // 状态条快切（UX#6 / UX#8）。生效时机必须写进文案。🔴 三类各不相同：主 Key **即时**；
   // Codex 模型是**新会话**（它在 session init 读 config.toml）；推理强度是**兜底**（Codex 自己会下发档位）。
   "proxy.primaryKey": "主 Key",
@@ -457,7 +457,7 @@ const zh: Dict = {
   ...fieldsZh,
   ...securityZh,
   ...mappingZh,
-  ...brainRunZh, ...sessionsZh, ...orderingZh, ...resilienceZh, ...overviewZh, ...routingZh, ...activeRequestsZh, ...categoryZh,
+  ...brainRunZh, ...sessionsZh, ...orderingZh, ...resilienceZh, ...overviewZh, ...routingZh, ...activeRequestsZh, ...categoryZh, ...skillsZh,
   "logs.empty": "暂无事件",
   "logs.searchPlaceholder": "搜索日志（Key 名、模型、错误…）",
   "logs.noMatch": "没有匹配「{q}」的日志",
@@ -844,7 +844,7 @@ const en: Dict = {
   "onboarding.s3Action": "Start and connect",
   "onboarding.s3Running": "Proxy started, config written",
   "onboarding.startFailed":
-    "Failed to start. Usually the port is taken — pick a different one in Settings and retry.",
+    "Connection failed. Check the error for a port or client configuration problem, then select Start and connect to retry.",
   "onboarding.s4Desc": "Now open {cat} and send any message. This will tick automatically once a request arrives.",
   "onboarding.s4Waiting":
     "Waiting for the first request… (if the client is already running, restart it so it picks up the new config)",
@@ -898,7 +898,7 @@ const en: Dict = {
   "proxy.endpointTip":
     "The local address the proxy listens on. Pressing Start writes it into your client's config, so you normally don't type it anywhere.",
   "proxy.stopTip":
-    "Stops the proxy and restores your client config, MCP brain aggregation included. To go back to official but keep brain aggregation, use \"Switch to official\" on the left.",
+    "Stops this client's proxy and restores its configuration, preserving existing MCP registration.",
   "proxy.primaryKey": "Primary key",
   "proxy.primaryKeyHint":
     "Tried first on failover. Switching takes effect immediately — no client restart needed.",
@@ -1143,7 +1143,7 @@ const en: Dict = {
   ...fieldsEn,
   ...securityEn,
   ...mappingEn,
-  ...brainRunEn, ...sessionsEn, ...orderingEn, ...resilienceEn, ...overviewEn, ...routingEn, ...activeRequestsEn, ...categoryEn,
+  ...brainRunEn, ...sessionsEn, ...orderingEn, ...resilienceEn, ...overviewEn, ...routingEn, ...activeRequestsEn, ...categoryEn, ...skillsEn,
   "logs.empty": "No events yet",
   "logs.searchPlaceholder": "Search logs (key, model, error…)",
   "logs.noMatch": "No logs match “{q}”",

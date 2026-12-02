@@ -1,14 +1,15 @@
-import type { BrainConfig, CategoryType, ProviderKey, ProxyState } from "@/types";
+import type { BrainConfig, CategoryType, ProviderKey } from "@/types";
 import { api } from "./bridge";
+import { readProxyState } from "./proxyStates";
 import { createRefreshQueue } from "./refreshQueue";
 import { reuseUnchanged } from "./reuseUnchanged";
 
 interface CategoryState {
   activeCategory: CategoryType;
   keys: ProviderKey[];
-  proxy: ProxyState | null;
   brain: BrainConfig | null;
   loading: boolean;
+  keyLoadError: string | null;
 }
 
 export function createCategoryRefresh(
@@ -19,20 +20,20 @@ export function createCategoryRefresh(
     async (request: { category: CategoryType; full: boolean }) => {
       const results = await Promise.allSettled([
         api.listKeys(request.category),
-        api.getProxyState(request.category),
         request.full ? api.getBrainConfig(request.category) : Promise.resolve(undefined),
+        readProxyState(request.category),
       ]);
       for (const result of results) {
         if (result.status === "rejected") console.error("category refresh failed", result.reason);
       }
       return results;
     },
-    ([keys, proxy, brain], request) => {
+    ([keys, brain], request) => {
       const state = get();
       if (state.activeCategory !== request.category) return;
       set({
         keys: keys.status === "fulfilled" ? reuseUnchanged(state.keys, keys.value) : state.keys,
-        proxy: proxy.status === "fulfilled" ? proxy.value : state.proxy,
+        keyLoadError: keys.status === "rejected" ? String(keys.reason) : null,
         brain: brain.status === "fulfilled" && brain.value !== undefined ? brain.value : state.brain,
         ...(request.full ? { loading: false } : {}),
       });
