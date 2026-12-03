@@ -92,6 +92,27 @@ fn rejects_traversal_windows_aliases_and_special_names() {
 }
 
 #[test]
+fn rejects_private_and_local_repository_addresses() {
+    for address in [
+        "127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.1.1",
+        "::1",
+        "fc00::1",
+        "fe80::1",
+        "::ffff:192.168.1.1",
+        "2001:db8::1",
+        "2002::1",
+    ] {
+        assert!(remote::is_private_address(address.parse().unwrap()), "{address}");
+    }
+    assert!(!remote::is_private_address("8.8.8.8".parse().unwrap()));
+    assert!(!remote::is_private_address("2001:4860:4860::8888".parse().unwrap()));
+}
+
+#[test]
 fn metadata_reads_multiline_yaml_and_heading_fallback() {
     let temp = tempdir().unwrap();
     let path = skill(temp.path(), "demo", "body");
@@ -153,6 +174,48 @@ fn import_toggle_uninstall_and_restore_round_trip() {
         .delete_backup(&backups.backups[0].backup_id)
         .unwrap();
     assert!(manager.backups().unwrap().backups.is_empty());
+}
+
+#[test]
+fn backup_rejects_excessive_backup_count() {
+    let (temp, manager) = fixture();
+    let source = skill(temp.path(), "demo", "original");
+    let installed = manager
+        .install(&source, "demo", both(), None, None)
+        .unwrap();
+    let backup_root = manager.data.join("skill-backups");
+    for index in 0..100 {
+        fs::create_dir_all(backup_root.join(format!("existing-{index}"))).unwrap();
+    }
+    let error = manager
+        .backup(
+            &installed,
+            &PathBuf::from(&installed.managed_path),
+            "test",
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("备份数量已达到上限"));
+}
+
+#[test]
+fn backup_rejects_excessive_backup_storage() {
+    let (temp, manager) = fixture();
+    let source = skill(temp.path(), "demo", "original");
+    let installed = manager
+        .install(&source, "demo", both(), None, None)
+        .unwrap();
+    let existing = manager
+        .data
+        .join("skill-backups")
+        .join("existing")
+        .join("skill");
+    fs::create_dir_all(&existing).unwrap();
+    let sparse = fs::File::create(existing.join("large.bin")).unwrap();
+    sparse.set_len(2 * 1024 * 1024 * 1024).unwrap();
+    let error = manager
+        .backup(&installed, &PathBuf::from(&installed.managed_path), "test")
+        .unwrap_err();
+    assert!(error.to_string().contains("2 GiB 上限"));
 }
 
 #[test]

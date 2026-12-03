@@ -1,10 +1,30 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Button } from "@/components/ui/Button";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
+import { Button, type ButtonProps } from "@/components/ui/Button";
 import { DialogBody, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Switch } from "@/components/ui/Switch";
 import { useT } from "@/lib/useT";
 import type { SkillFailure, SkillTargets } from "@/types";
+
+export const SkillActivityContext = createContext<{ id: string; message: string } | null>(null);
+
+export function SkillActionButton({ activity, children, disabled, ...props }: ButtonProps & { activity: string }) {
+  const pending = useContext(SkillActivityContext);
+  const loading = pending?.id === activity;
+  return <Button {...props} disabled={disabled || !!pending} aria-busy={loading || undefined}>
+    {loading ? <><LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin motion-reduce:animate-none" />{pending.message}</> : children}
+  </Button>;
+}
+
+export function SkillActivity() {
+  const pending = useContext(SkillActivityContext);
+  if (!pending) return null;
+  return <div role="status" aria-live="polite" className="sticky top-0 z-10 flex items-center gap-2 rounded-control border border-primary/20 bg-surface px-3 py-2 text-sm text-primary shadow-sm">
+    <LoaderCircle size={16} aria-hidden className="shrink-0 animate-spin motion-reduce:animate-none" />
+    <span>{pending.message}</span>
+  </div>;
+}
 
 export function SkillSwitch({ label, ...props }: { label: string; checked: boolean; disabled: boolean; onCheckedChange: (value: boolean) => void }) {
   return <label className="flex items-center gap-2 text-xs"><Switch aria-label={label} {...props} /><span>{label}</span></label>;

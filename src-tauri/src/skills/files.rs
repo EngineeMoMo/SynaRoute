@@ -9,6 +9,7 @@ use tempfile::TempDir;
 
 pub const MARKER: &str = "SKILL.md";
 pub const MAX_FILES: usize = 10_000;
+pub const MAX_UNMANAGED_ENTRIES: usize = 10_000;
 pub const MAX_FILE: u64 = 64 * 1024 * 1024;
 pub const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 pub const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;

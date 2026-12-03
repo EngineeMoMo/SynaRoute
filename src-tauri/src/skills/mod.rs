@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod export;
 mod files;
 mod manager;
 mod model;
@@ -6,6 +7,13 @@ mod remote;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod export_tests;
+
+#[cfg(test)]
+#[path = "../../../output/skills-security-review/skills_audit.rs"]
+mod audit_review;
 
 use crate::error::{AppError, AppResult};
 use std::sync::Mutex;

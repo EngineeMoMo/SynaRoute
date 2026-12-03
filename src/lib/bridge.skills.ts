@@ -5,6 +5,7 @@ export function createSkillsApi(call: <Result>(command: string, args: Record<str
   return {
   getSkillCatalog: () =>
     call<SkillCatalog>("get_skill_catalog", undefined, () => mockBridge.getSkillCatalog()),
+  exportSkillZip: (id: string) => call<string | null>("export_skill_zip", { id }, () => { throw new Error("ZIP export requires the desktop app"); }),
   importSkill: (sourcePath: string, targets: SkillTargets) =>
     call<SkillCatalog>("import_skill", { sourcePath, targets }, () => mockBridge.importSkill(sourcePath, targets)),
   setSkillTarget: (id: string, target: SkillTarget, enabled: boolean) =>

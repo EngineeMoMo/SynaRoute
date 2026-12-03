@@ -102,6 +102,8 @@ describe("Skills IPC", () => {
     expect(invoke).toHaveBeenLastCalledWith("search_skills_sh", { query: "testing", limit: 20, offset: 40 });
     await api.installSkillZip("C:/import.zip", targets);
     expect(invoke).toHaveBeenLastCalledWith("install_skill_zip", { path: "C:/import.zip", targets });
+    await api.exportSkillZip("managed-id");
+    expect(invoke).toHaveBeenLastCalledWith("export_skill_zip", { id: "managed-id" });
     await api.batchSkills(["one", "two"], "disable", "codex");
     expect(invoke).toHaveBeenLastCalledWith("batch_skills", { ids: ["one", "two"], action: "disable", target: "codex" });
     const settings = { location: "agents" as const, syncMethod: "copy" as const };
@@ -121,5 +123,15 @@ describe("Skills IPC", () => {
     await expect(api.installSkillZip("bad.zip", { claudeCli: false, codex: false })).rejects.toThrow("ZIP traversal");
     vi.mocked(invoke).mockRejectedValue(new Error("Repository download timed out"));
     await expect(api.discoverAvailableSkills()).rejects.toThrow("timed out");
+  });
+
+  it("distinguishes a saved export, cancellation and an export failure", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.mocked(invoke).mockResolvedValueOnce("C:/demo.zip");
+    await expect(api.exportSkillZip("demo")).resolves.toBe("C:/demo.zip");
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await expect(api.exportSkillZip("demo")).resolves.toBeNull();
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("Save failed"));
+    await expect(api.exportSkillZip("demo")).rejects.toThrow("Save failed");
   });
 });

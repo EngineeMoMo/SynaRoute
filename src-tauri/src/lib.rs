@@ -1380,7 +1380,7 @@ pub fn run() {
             disable_master_password,
             change_master_password,
             skills::commands::get_skill_catalog, skills::commands::import_skill, skills::commands::set_skill_target, skills::commands::uninstall_skill, skills::commands::get_skill_repos, skills::commands::save_skill_repo, skills::commands::remove_skill_repo, skills::commands::discover_available_skills, skills::commands::search_skills_sh, skills::commands::install_remote_skill,
-            skills::commands::install_skill_zip, skills::commands::pick_skill_zip, skills::commands::check_skill_updates, skills::commands::update_skills, skills::commands::batch_skills, skills::commands::save_skill_storage_settings, skills::commands::resync_skills_to_apps, skills::commands::get_skill_backups, skills::commands::restore_skill_backup, skills::commands::delete_skill_backup,
+            skills::commands::install_skill_zip, skills::commands::pick_skill_zip, skills::export::export_skill_zip, skills::commands::check_skill_updates, skills::commands::update_skills, skills::commands::batch_skills, skills::commands::save_skill_storage_settings, skills::commands::resync_skills_to_apps, skills::commands::get_skill_backups, skills::commands::restore_skill_backup, skills::commands::delete_skill_backup,
         ])
         .build(tauri::generate_context!())
         .expect("构建 SynaRoute 失败")

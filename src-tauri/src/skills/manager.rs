@@ -13,6 +13,66 @@ pub fn now() -> u64 {
         .as_millis() as u64
 }
 
+const MAX_BACKUPS: usize = 100;
+const MAX_BACKUP_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_BACKUP_SCAN_ENTRIES: usize = 100_000;
+
+fn directory_size(
+    path: &Path,
+    total: &mut u64,
+    scanned: &mut usize,
+    depth: usize,
+) -> AppResult<()> {
+    if depth > 40 {
+        return Err(invalid("备份目录层级超过限制"));
+    }
+    if is_link(path) {
+        return Err(invalid("备份目录不允许符号链接或重解析点"));
+    }
+    for entry in fs::read_dir(path)? {
+        *scanned = scanned.saturating_add(1);
+        if *scanned > MAX_BACKUP_SCAN_ENTRIES {
+            return Err(invalid("备份目录条目超过扫描限制"));
+        }
+        let entry = entry?;
+        let metadata = fs::symlink_metadata(entry.path())?;
+        if is_link(&entry.path()) {
+            return Err(invalid("备份目录不允许符号链接或重解析点"));
+        }
+        if metadata.is_dir() {
+            directory_size(&entry.path(), total, scanned, depth + 1)?;
+        } else if metadata.is_file() {
+            *total = total
+                .checked_add(metadata.len())
+                .ok_or_else(|| invalid("备份总大小超出限制"))?;
+        }
+    }
+    Ok(())
+}
+
+fn backup_usage(root: &Path) -> AppResult<(usize, u64)> {
+    if !exists(root) {
+        return Ok((0, 0));
+    }
+    let mut count = 0;
+    let mut total = 0;
+    let mut scanned = 0;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            directory_size(&entry.path(), &mut total, &mut scanned, 0)?;
+            continue;
+        }
+        count += 1;
+        if count >= MAX_BACKUPS {
+            return Ok((count, total));
+        }
+        directory_size(&entry.path(), &mut total, &mut scanned, 0)?;
+    }
+    Ok((count, total))
+}
+
 pub struct Manager {
     pub data: PathBuf,
     pub home: PathBuf,
@@ -166,7 +226,16 @@ impl Manager {
             }
             let scan = (|| -> AppResult<()> {
                 check_ancestors(&target_root)?;
+                let mut entry_count = 0;
                 for entry in fs::read_dir(&target_root)? {
+                    entry_count += 1;
+                    if entry_count > MAX_UNMANAGED_ENTRIES {
+                        warnings.push(format!(
+                            "{}: 目标目录条目超过 {}，已停止扫描",
+                            target.key(), MAX_UNMANAGED_ENTRIES
+                        ));
+                        break;
+                    }
                     let entry = entry?;
                     let directory = entry.file_name().to_string_lossy().to_string();
                     if safe_name(&directory).is_err()
@@ -434,11 +503,34 @@ impl Manager {
     ) -> AppResult<BackupEntry> {
         let root = self.data.join("skill-backups");
         ensure_root(&root)?;
+        let (backup_count, backup_total) = backup_usage(&root)?;
+        if backup_count >= MAX_BACKUPS {
+            return Err(invalid(format!("备份数量已达到上限（{} 个）", MAX_BACKUPS)));
+        }
+        let mut source_size = 0u64;
+        for file in files_in(managed)? {
+            source_size = source_size
+                .checked_add(fs::metadata(file)?.len())
+                .ok_or_else(|| invalid("Skill 备份大小超出限制"))?;
+        }
+        if backup_total.saturating_add(source_size) > MAX_BACKUP_TOTAL {
+            return Err(invalid("备份总容量已达到 2 GiB 上限，请先删除旧备份"));
+        }
         let backup_id = format!("{}-{}", now(), uuid::Uuid::new_v4());
         let staging = tempfile::Builder::new()
             .prefix(".backup-")
             .tempdir_in(&root)?;
         copy_skill(managed, &staging.path().join("skill"))?;
+        let mut skill_total = 0;
+        directory_size(
+            &staging.path().join("skill"),
+            &mut skill_total,
+            &mut 0,
+            0,
+        )?;
+        if backup_total.saturating_add(skill_total) > MAX_BACKUP_TOTAL {
+            return Err(invalid("备份总容量已达到 2 GiB 上限，请先删除旧备份"));
+        }
         let entry = BackupEntry {
             backup_id,
             created_at: now(),

@@ -1,13 +1,96 @@
 use super::files::*;
 use super::model::*;
 use crate::error::{AppError, AppResult};
+use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use url::Url;
+
+pub(crate) fn is_private_address(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => {
+            let octets = address.octets();
+            address.is_loopback()
+                || address.is_unspecified()
+                || address.is_broadcast()
+                || address.is_link_local()
+                || octets[0] == 10
+                || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 168)
+                || (octets[0] == 169 && octets[1] == 254)
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 198 && (octets[1] == 18 || octets[1] == 19))
+                || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+                || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+                || (octets[0] == 192 && octets[1] == 88 && octets[2] == 99)
+                || octets[0] == 0
+                || octets[0] >= 224
+        }
+        IpAddr::V6(address) => {
+            let segments = address.segments();
+            address
+                .to_ipv4_mapped()
+                .is_some_and(|mapped| is_private_address(IpAddr::V4(mapped)))
+                || address == Ipv6Addr::LOCALHOST
+                || address.is_unspecified()
+                || segments[0] & 0xfe00 == 0xfc00
+                || segments[0] & 0xffc0 == 0xfe80
+                || segments[0] & 0xff00 == 0xff00
+                || segments[0] & 0xe000 != 0x2000
+                || (segments[0] == 0x2001 && segments[1] <= 0x01ff)
+                || (segments[0] == 0x2001 && segments[1] == 0x0002)
+                || segments[0] == 0x2002
+                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+        }
+    }
+}
+
+fn validate_download_target<'a>(url: &'a Url, initial_host: &str) -> AppResult<&'a str> {
+    if url.scheme() != "https"
+        || url
+            .host_str()
+            .is_none_or(|host| !host.eq_ignore_ascii_case(initial_host))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some_and(|port| port != 443)
+    {
+        return Err(invalid("拒绝跨主机或不安全重定向"));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| invalid("下载地址缺少主机名"))?;
+    if host.parse::<IpAddr>().is_ok() {
+        return Err(invalid("下载地址不允许使用 IP 字面量"));
+    }
+    Ok(host)
+}
+
+async fn resolve_download_url(url: &Url, initial_host: &str) -> AppResult<Vec<SocketAddr>> {
+    let host = validate_download_target(url, initial_host)?;
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addresses = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::net::lookup_host((host, port)),
+    )
+    .await
+    .map_err(|_| invalid("解析仓库地址超时"))?
+    .map_err(|error| invalid(format!("无法解析仓库地址：{error}")))?
+    .collect::<Vec<_>>();
+    if addresses.is_empty()
+        || addresses
+            .iter()
+            .any(|address| is_private_address(address.ip()))
+    {
+        return Err(invalid("仓库地址解析到本机或内网地址，已拒绝访问"));
+    }
+    Ok(addresses)
+}
 
 pub fn validate_repo(repo: &SkillRepo) -> AppResult<()> {
     let host = &repo.host;
@@ -105,53 +188,60 @@ pub fn doc_url(source: &SkillSource) -> AppResult<String> {
     Ok(endpoint(&repo.host, &parts)?.to_string())
 }
 
-async fn download(url: Url, limit: usize) -> AppResult<Vec<u8>> {
+async fn download(mut url: Url, limit: usize) -> AppResult<Vec<u8>> {
     let initial_host = url.host_str().unwrap_or_default().to_string();
+    let addresses = resolve_download_url(&url, &initial_host).await?;
     let client = reqwest::Client::builder()
         .user_agent("SynaRoute-Skills/1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() > 3 {
-                return attempt.error("重定向次数过多");
-            }
-            let next = attempt.url();
-            if next.scheme() != "https"
-                || next.host_str() != Some(initial_host.as_str())
-                || !next.username().is_empty()
-                || next.password().is_some()
-            {
-                return attempt.error("拒绝跨主机或不安全重定向");
-            }
-            attempt.follow()
-        }))
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(&initial_host, &addresses)
         .build()
         .map_err(|error| AppError::Other(error.to_string()))?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| AppError::Other(format!("Skill 下载失败：{error}")))?
-        .error_for_status()
-        .map_err(|error| AppError::Other(format!("Skill 服务器返回错误：{error}")))?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > limit as u64)
-    {
-        return Err(invalid("Skill 下载超过大小限制"));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| AppError::Other(error.to_string()))?
-    {
-        if bytes.len().saturating_add(chunk.len()) > limit {
+    for redirect_count in 0..=3 {
+        let response = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|error| AppError::Other(format!("Skill 下载失败：{error}")))?;
+        if response.status().is_redirection() {
+            if redirect_count == 3 {
+                return Err(invalid("重定向次数过多"));
+            }
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .ok_or_else(|| invalid("重定向缺少目标地址"))?
+                .to_str()
+                .map_err(|_| invalid("重定向地址无效"))?;
+            url = url.join(location).map_err(|_| invalid("重定向地址无效"))?;
+            resolve_download_url(&url, &initial_host).await?;
+            continue;
+        }
+        let mut response = response
+            .error_for_status()
+            .map_err(|error| AppError::Other(format!("Skill 服务器返回错误：{error}")))?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > limit as u64)
+        {
             return Err(invalid("Skill 下载超过大小限制"));
         }
-        bytes.extend_from_slice(&chunk);
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| AppError::Other(error.to_string()))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(invalid("Skill 下载超过大小限制"));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        return Ok(bytes);
     }
-    Ok(bytes)
+    Err(invalid("重定向次数过多"))
 }
 
 pub struct Repository {
@@ -239,6 +329,7 @@ pub fn discover(repository: &Repository) -> AppResult<Vec<DiscoverableSkill>> {
 }
 
 type Cache = BTreeMap<String, (Instant, Vec<DiscoverableSkill>)>;
+const MAX_REPO_CONCURRENCY: usize = 4;
 
 fn cache() -> &'static tokio::sync::Mutex<Cache> {
     static CACHE: OnceLock<tokio::sync::Mutex<Cache>> = OnceLock::new();
@@ -247,7 +338,13 @@ fn cache() -> &'static tokio::sync::Mutex<Cache> {
 
 pub async fn discover_repos(repos: Vec<SkillRepo>, refresh: bool) -> DiscoveryResult {
     let mut result = DiscoveryResult::default();
-    for repo in repos.into_iter().filter(|repo| repo.enabled) {
+    let repos = repos
+        .into_iter()
+        .filter(|repo| repo.enabled)
+        .map(|repo| (repo.key(), repo))
+        .collect::<BTreeMap<_, _>>()
+        .into_values();
+    let jobs = stream::iter(repos.map(|repo| async move {
         let key = repo.key();
         let cached = if refresh {
             None
@@ -260,9 +357,7 @@ pub async fn discover_repos(repos: Vec<SkillRepo>, refresh: bool) -> DiscoveryRe
                 .map(|(_, skills)| skills.clone())
         };
         if let Some(skills) = cached {
-            result.cached = true;
-            result.skills.extend(skills);
-            continue;
+            return (key, true, Ok(skills));
         }
         let found = match fetch_repo(repo).await {
             Ok(repository) => tauri::async_runtime::spawn_blocking(move || discover(&repository))
@@ -271,14 +366,24 @@ pub async fn discover_repos(repos: Vec<SkillRepo>, refresh: bool) -> DiscoveryRe
                 .and_then(|result| result),
             Err(error) => Err(error),
         };
+        (key, false, found)
+    }))
+    .buffer_unordered(MAX_REPO_CONCURRENCY);
+    tokio::pin!(jobs);
+    while let Some((key, cached, found)) = jobs.next().await {
+        if cached {
+            result.cached = true;
+        }
         match found {
             Ok(skills) => {
-                let mut cache = cache().lock().await;
-                cache.retain(|_, (time, _)| time.elapsed() < Duration::from_secs(300));
-                if cache.len() >= 50 {
-                    cache.clear();
+                if !cached {
+                    let mut cache = cache().lock().await;
+                    cache.retain(|_, (time, _)| time.elapsed() < Duration::from_secs(300));
+                    if cache.len() >= 50 {
+                        cache.clear();
+                    }
+                    cache.insert(key, (Instant::now(), skills.clone()));
                 }
-                cache.insert(key, (Instant::now(), skills.clone()));
                 result.skills.extend(skills);
             }
             Err(error) => result.failures.push(OperationFailure {
@@ -293,6 +398,30 @@ pub async fn discover_repos(repos: Vec<SkillRepo>, refresh: bool) -> DiscoveryRe
     result.skills.dedup_by(|left, right| left.key == right.key);
     result.total_count = result.skills.len();
     result
+}
+
+#[cfg(test)]
+mod remote_safety_tests {
+    use super::*;
+
+    #[test]
+    fn redirects_must_keep_https_host_and_default_port() {
+        let valid = Url::parse("https://git.example.com/archive.zip").unwrap();
+        assert!(validate_download_target(&valid, "git.example.com").is_ok());
+        for value in [
+            "http://git.example.com/archive.zip",
+            "https://other.example.com/archive.zip",
+            "https://git.example.com:8443/archive.zip",
+            "https://user:pass@git.example.com/archive.zip",
+            "https://127.0.0.1/archive.zip",
+        ] {
+            let url = Url::parse(value).unwrap();
+            assert!(
+                validate_download_target(&url, "git.example.com").is_err(),
+                "{value}"
+            );
+        }
+    }
 }
 
 pub fn resolve_skill(

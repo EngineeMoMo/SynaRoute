@@ -1,4 +1,3 @@
-/** 当前版本纳入统一管理的 Skill 目标工具。Claude Desktop 与 Claude CLI 共用客户端侧生态，暂不重复列一列。 */
 export type SkillTarget = "claude-cli" | "codex";
 
 export interface SkillTargets {
