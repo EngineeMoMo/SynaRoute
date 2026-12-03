@@ -48,12 +48,12 @@ export function RoutingPoliciesPage() {
   }, [dirty]);
   return <div className="h-full overflow-y-auto" data-testid="routing-policies">
     <PageHeader icon={SlidersHorizontal} title={t("nav.policies")} description={t("routing.description")} actions={<Button size="sm" variant="outline" disabled={loading || busy} onClick={() => void refresh()}><RefreshCw size={14} />{t("overview.refresh")}</Button>} />
-    <div className="mx-auto max-w-6xl space-y-4 px-6 py-5">
+    <div className="sr-page-body mx-auto max-w-6xl space-y-3">
       {failed && <InlineAlert tone="warning" role="alert">{t(data ? "routing.stale" : "routing.loadFailed")}</InlineAlert>}
       {error && <InlineAlert tone="warning" role="alert">{error}</InlineAlert>}
       {note && <p className="break-words text-sm" role="status">{note}</p>}
       <RoutingSyncResults results={sync} />
-      <div className="flex flex-wrap gap-2 border-b border-border pb-3" role="tablist" aria-label={t("nav.policies")}>{["scenes", "affinity", "intent", "privacy"].map((value) => <Button key={value} role="tab" aria-selected={tab === value} variant={tab === value ? "primary" : "ghost"} disabled={busy} onClick={() => setTab(value)}>{t(`routing.${value}`)}</Button>)}</div>
+      <div className="flex flex-wrap gap-2 border-b border-border pb-3" role="tablist" aria-label={t("nav.policies")}>{["scenes", "affinity", "intent", "privacy"].map((value) => <Button size="sm" key={value} role="tab" aria-selected={tab === value} variant={tab === value ? "primary" : "ghost"} disabled={busy} onClick={() => setTab(value)}>{t(`routing.${value}`)}</Button>)}</div>
       {!data && !failed && <p className="text-sm text-text-secondary">{t("common.loading")}</p>}
       {data && <>
         <div hidden={tab !== "scenes"}><SceneProfilesPanel data={data} accept={accept} onResult={result} busy={busy || dirty} run={run} /></div>

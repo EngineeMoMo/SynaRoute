@@ -18,7 +18,7 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
 import type { EventLogEntry, ProviderKey } from "@/types";
-import { AlertTriangle, Plus, RefreshCw, Server, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Plus, RefreshCw, X, type LucideIcon } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { EnvConflictBanner } from "@/components/EnvConflictBanner";
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
@@ -70,7 +70,6 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   // 托盘同口径。卡片徽标据此画，而不是各自用 `priority === 0`：那个判据在
   // 「priority-0 被禁用」与「多条同为 0」（历史配置/cc-switch 导入）时会与实际路由不符。
   const routingPrimaryId = useMemo(() => routingPrimaryKey(keys)?.id, [keys]);
-  const routingPrimary = useMemo(() => routingPrimaryKey(keys), [keys]);
   const enabledKeys = useMemo(() => keys.filter((key) => key.enabled), [keys]);
   const healthyKeys = useMemo(
     () => enabledKeys.filter((key) => key.health.status === "up"),
@@ -217,50 +216,32 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
 
   return (
     <div className="sr-category-page flex h-full flex-col">
-      <ProxyStatusBar proxy={proxy} />
-
       <section className="sr-category-hero" aria-labelledby="category-page-title">
-        <div className="sr-category-hero__copy">
+        <header className="sr-category-hero__header">
           <div className="sr-category-hero__title-row">
             <CategoryHeroIcon icon={CATEGORY_ICONS[activeCategory]} />
             <div className="min-w-0">
               <h1 id="category-page-title" className="sr-category-hero__title">
                 {t(`nav.${activeCategory}`)}
               </h1>
-              <Tooltip content={t("category.keyCountTip")} side="bottom">
-                <p className="sr-category-hero__subtitle">
-                  {t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}
-                </p>
-              </Tooltip>
+              <div className="sr-category-hero__subtitle">
+                <Tooltip content={t("category.keyCountTip")} side="bottom">
+                  <span>{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</span>
+                </Tooltip>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                  {t("health.up")} {healthyKeys.length}/{enabledKeys.length}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-
-        <div className="sr-category-hero__actions">
           <Tooltip content={t("category.addKey")} side="left">
-            <Button size="md" onClick={onAddKey} aria-label={t("category.addKey")}>
+            <Button size="sm" className="shrink-0" onClick={onAddKey} aria-label={t("category.addKey")}>
               <Plus size={16} />
               <span>{t("category.addKey")}</span>
             </Button>
           </Tooltip>
-        </div>
-
-        <div className="sr-category-hero__stats" aria-label={t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}>
-          <div className="sr-category-stat">
-            <span className="sr-category-stat__icon" aria-hidden="true"><Server size={15} /></span>
-            <div className="min-w-0">
-              <span className="sr-category-stat__label">{t("proxy.primaryKey")}</span>
-              <strong className="sr-category-stat__value truncate">{routingPrimary?.name ?? t("proxy.primaryKeyNone")}</strong>
-            </div>
-          </div>
-          <div className="sr-category-stat">
-            <span className="sr-category-stat__icon" aria-hidden="true"><ShieldCheck size={15} /></span>
-            <div className="min-w-0">
-              <span className="sr-category-stat__label">{t("health.up")}</span>
-              <strong className="sr-category-stat__value tabular-nums">{healthyKeys.length}/{enabledKeys.length}</strong>
-            </div>
-          </div>
-        </div>
+        </header>
+        <ProxyStatusBar proxy={proxy} />
       </section>
 
 

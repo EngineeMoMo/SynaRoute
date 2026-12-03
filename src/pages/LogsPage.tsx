@@ -158,7 +158,7 @@ export function LogsPage() {
         title={t("logs.title")}
         description={t("logs.subtitle")}
         actions={
-          <div className="relative shrink-0">
+          <div className="relative max-w-full">
             <Search
               size={13}
               className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
@@ -169,13 +169,13 @@ export function LogsPage() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("logs.searchPlaceholder")}
               aria-label={t("logs.searchPlaceholder")}
-              className="sr-control w-56 py-2 pl-7 pr-2 text-xs placeholder:text-text-muted"
+              className="sr-control w-56 max-w-full py-2 pl-7 pr-2 text-xs placeholder:text-text-muted"
             />
           </div>
         }
       />
 
-      <div className="shrink-0 border-b border-border/80 px-6 pb-3">
+      <div className="sr-page-body shrink-0 space-y-2 border-b border-border/80">
         <div className="flex flex-wrap gap-1.5">
           <FilterTab
             label={t("logs.filter.allCategories")}
@@ -194,7 +194,7 @@ export function LogsPage() {
           ))}
         </div>
 
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <FilterTab
             label={t("logs.filter.all")}
             count={allByGroup}
@@ -217,7 +217,7 @@ export function LogsPage() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="sr-page-body min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-text-muted">
             <ScrollText size={40} />

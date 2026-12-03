@@ -134,7 +134,7 @@ export function VendorPage() {
         actions={!editing && <Button onClick={startAdd} disabled={busy}><Plus size={16} /> {t("vendor.add")}</Button>}
       />
 
-      <div className="space-y-4 p-6">
+      <div className="sr-page-body space-y-3">
         {editing && (
           <Card>
             <CardContent className="space-y-3 pt-5">

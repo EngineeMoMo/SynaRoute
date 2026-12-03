@@ -1,6 +1,6 @@
 import { Activity, KeyRound, LockKeyhole, Radio, ShieldCheck, Waypoints } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { useT } from "@/lib/useT";
 import type { CategoryOverview } from "@/lib/routingOverview";
@@ -44,11 +44,13 @@ export function RoutePulse({
   vaultLocked,
   activeRoutes,
   refreshing = false,
+  actions,
 }: {
   categories: CategoryOverview[];
   vaultLocked: boolean;
   activeRoutes: ReadonlySet<CategoryType>;
   refreshing?: boolean;
+  actions?: ReactNode;
 }) {
   const t = useT();
   const total = categories.length;
@@ -158,6 +160,7 @@ export function RoutePulse({
         <Metric icon={KeyRound} value={enabledKeys} label={t("overview.signalKeys")} tone={enabledKeys > 0 ? "primary" : "default"} />
         <Metric icon={vaultLocked ? LockKeyhole : Activity} value={observed} label={t("overview.signalObserved")} tone={failed > 0 || vaultLocked ? "warning" : "default"} />
       </dl>
+      {actions && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 px-5 py-3">{actions}</div>}
     </section>
   );
 }

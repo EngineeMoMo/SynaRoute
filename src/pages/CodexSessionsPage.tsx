@@ -288,7 +288,6 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
     // 实测 **801px** —— 比 520px 高的窗口整个视口都装不下，于是表格区被压到 16px、
     // 一行都看不见。头部可能超高的页（设置 / 大脑 / 厂商 / 关于）全是本页这套。
     <div className="h-full overflow-y-auto">
-      <div className="space-y-4 px-6 py-4">
       <PageHeader
         icon={Wand2}
         title={t("sessions.title")}
@@ -307,6 +306,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
         }
       />
 
+      <div className="sr-page-body space-y-3">
       {clientTabs?.(busy || syncing || repairing)}
       {data && (
         <div className="rounded-control border border-border">

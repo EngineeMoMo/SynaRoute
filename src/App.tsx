@@ -226,7 +226,7 @@ export default function App() {
       <UpdateBanner onOpenSettings={() => handleNav("settings")} />
 
       <div className="flex min-h-0 flex-1 gap-3 p-3 pt-2">
-        <Sidebar active={nav} onSelect={handleNav} onOpenPalette={() => setPaletteOpen(true)} />
+        <Sidebar active={nav} onSelect={handleNav} />
 
         <div className="sr-workspace-panel flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceChrome active={nav} onOpenPalette={() => setPaletteOpen(true)} />

@@ -10,8 +10,9 @@ import { ToggleRow } from "@/components/ToggleRow";
 import { MasterPasswordToggle } from "@/components/MasterPasswordToggle";
 import { BackupImportPreview } from "@/components/BackupImportPreview";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { AppearanceSettings } from "@/components/AppearanceSettings";
+import { SettingsJumpMenu } from "@/components/SettingsJumpMenu";
 import { useT } from "@/lib/useT";
-import { LANGS } from "@/lib/i18n";
 import { openLogDir } from "@/lib/openLogDir";
 import type { UserPrefs } from "@/lib/prefs";
 import { persistPreferences } from "@/lib/prefsWriter";
@@ -20,7 +21,6 @@ import type {
   AppSettings,
   AccountDiscoveryResult,
   McpStatus,
-  ThemePref,
   CategoryType,
   ExportOutcome,
   ImportMode,
@@ -31,7 +31,7 @@ import type {
 import {
   // 别名 SettingsIcon：与本页组件名 SettingsPage 不冲突，但直接叫 Settings 容易看混
   Settings as SettingsIcon,
-  Sun, Moon, Monitor, ShieldCheck, Languages, ScrollText,
+  ShieldCheck, ScrollText,
   Activity, RefreshCw, FolderOpen, Info, Plug, BookOpen, Copy, Check, X, Brain, MousePointerClick, MessageSquareDot, Timer,
   Download, Upload, AlertTriangle, UserRound, type LucideIcon,
 } from "lucide-react";
@@ -39,10 +39,6 @@ import {
 /** 设置页（主题 / 语言 / 自启 / 加密方式 / 局域网暴露 / 版本更新 / 日志路径） */
 export function SettingsPage() {
   // 细粒度订阅（勿改回整店解构）：见 ProxyStatusBar 同处注释。
-  const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
-  const lang = useStore((s) => s.lang);
-  const setLang = useStore((s) => s.setLang);
   const showToast = useStore((s) => s.showToast);
   const activeCategory = useStore((s) => s.activeCategory);
   const refreshCategory = useStore((s) => s.refreshCategory);
@@ -460,24 +456,18 @@ export function SettingsPage() {
       .finally(() => setSavingPort(null));
   };
 
-  const themeOptions: { value: ThemePref; tKey: string; icon: LucideIcon }[] = [
-    { value: "light", tKey: "settings.theme.light", icon: Sun },
-    { value: "dark", tKey: "settings.theme.dark", icon: Moon },
-    { value: "system", tKey: "settings.theme.system", icon: Monitor },
-  ];
-
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader icon={SettingsIcon} title={t("settings.title")} />
+    <div className="flex h-full flex-col">
+      <PageHeader icon={SettingsIcon} title={t("settings.title")} actions={<SettingsJumpMenu />} />
 
-      <div className="space-y-4 p-6">
+      <div className="sr-page-body min-h-0 flex-1 space-y-3 overflow-y-auto">
         {/* 版本与更新 */}
-        <Card>
+        <Card id="settings-about" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.about")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 flex-1 gap-2.5">
                 <Info size={16} className="mt-0.5 shrink-0 text-text-secondary" />
                 <div className="min-w-0">
@@ -529,66 +519,10 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
-        {/* 主题 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("settings.appearance")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex gap-2">
-              {themeOptions.map((o) => {
-                const Icon = o.icon;
-                const active = theme === o.value;
-                return (
-                  <button
-                    key={o.value}
-                    onClick={() => setTheme(o.value)}
-                    className={`flex flex-1 flex-col items-center gap-1.5 rounded-control border p-3 transition-colors ${
-                      active ? "border-route bg-route/12 text-route" : "border-border text-text-secondary hover:border-border-strong hover:bg-surface-hover"
-                    }`}
-                  >
-                    <Icon size={18} />
-                    <span className="text-xs">{t(o.tKey)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* 语言 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("settings.language")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex gap-2.5">
-                <Languages size={16} className="mt-0.5 shrink-0 text-text-secondary" />
-                <div className="text-xs text-text-secondary">{t("settings.languageDesc")}</div>
-              </div>
-              <div className="flex gap-2">
-                {LANGS.map((l) => {
-                  const active = lang === l.value;
-                  return (
-                    <button
-                      key={l.value}
-                      onClick={() => setLang(l.value)}
-                      className={`rounded-control border px-3 py-1.5 text-xs transition-colors ${
-                        active ? "border-route bg-route/12 text-route" : "border-border text-text-secondary hover:border-border-strong hover:bg-surface-hover"
-                      }`}
-                    >
-                      {l.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <AppearanceSettings />
 
         {/* 安全 / 加密 */}
-        <Card>
+        <Card id="settings-security" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.security")}</CardTitle>
           </CardHeader>
@@ -721,7 +655,7 @@ export function SettingsPage() {
         </Card>
 
         {/* MCP 服务器 */}
-        <Card>
+        <Card id="settings-mcp" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.mcpTitle")}</CardTitle>
           </CardHeader>
@@ -797,7 +731,7 @@ export function SettingsPage() {
         </Card>
 
         {/* 代理端口（每分类固定端口，可配；改后自动重启代理并重写客户端配置） */}
-        <Card>
+        <Card id="settings-ports" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.proxyPortTitle")}</CardTitle>
           </CardHeader>
@@ -838,7 +772,7 @@ export function SettingsPage() {
         </Card>
 
         {/* 调试 / 可观测 */}
-        <Card>
+        <Card id="settings-debug" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.debug")}</CardTitle>
           </CardHeader>
@@ -984,7 +918,7 @@ export function SettingsPage() {
         </Card>
 
         {/* 启动 */}
-        <Card>
+        <Card id="settings-startup" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.startup")}</CardTitle>
           </CardHeader>
@@ -1003,7 +937,7 @@ export function SettingsPage() {
         </Card>
 
         {/* 日志文件 */}
-        <Card>
+        <Card id="settings-logs" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.logTitle")}</CardTitle>
           </CardHeader>
@@ -1096,10 +1030,10 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <SharedConfigSection onChanged={() => void reloadAfterImport()} />
+        <div id="settings-shared" tabIndex={-1}><SharedConfigSection onChanged={() => void reloadAfterImport()} /></div>
         {/* 配置导入导出（FR-021）。密钥段走用户口令加密而非 DPAPI 密文——后者绑当前
             Windows 账户、换机解不出，照搬等于导出一份用不了的文件。 */}
-        <Card>
+        <Card id="settings-backup" tabIndex={-1}>
           <CardHeader>
             <CardTitle>{t("settings.backup")}</CardTitle>
           </CardHeader>

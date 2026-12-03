@@ -241,20 +241,9 @@ export function BrainPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <BrainHeader category={category} setCategory={setCategory} enabled={config.enabled} />
+      <BrainHeader category={category} setCategory={setCategory} enabled={config.enabled} onToggle={(enabled) => update({ enabled })} />
 
-      <div className="space-y-4 p-6">
-        {/* 总开关 */}
-        <Card>
-          <CardContent className="flex items-center justify-between pt-4">
-            <div>
-              <div className="text-sm font-medium text-text-primary">{t("brain.enableTitle")}</div>
-              <div className="text-xs text-text-muted">{t("brain.enableDesc")}</div>
-            </div>
-            <Switch checked={config.enabled} onCheckedChange={(v) => update({ enabled: v })} />
-          </CardContent>
-        </Card>
-
+      <div className="sr-page-body space-y-3">
         <DecisionPanel key={category} category={category} brain={config} keys={keys} /><NativeEffortPanel key={`native-${category}`} category={category} workDir={config.workDir} autoFollowActive={config.autoFollowActive} />
         <BrainQuickStart
           category={category}
@@ -612,18 +601,24 @@ function BrainHeader({
   category,
   setCategory,
   enabled,
+  onToggle,
 }: {
   category: CategoryType;
   setCategory: (c: CategoryType) => void;
   enabled: boolean;
+  onToggle?: (enabled: boolean) => void;
 }) {
   const t = useT();
   return (
-    <div className="border-b border-border/80 px-6 py-4">
-      <div className="flex items-center gap-2">
-        <Brain size={20} className="text-primary" />
-        <h1 className="text-lg font-semibold text-text-primary">{t("brain.title")}</h1>
-        <Badge variant={enabled ? "success" : "neutral"}>{enabled ? t("brain.enabled") : t("brain.disabled")}</Badge>
+    <div className="sr-page-body border-b border-border/80">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Brain size={20} className="text-primary" />
+          <h1 className="text-lg font-semibold text-text-primary">{t("brain.title")}</h1>
+        </div>
+        {onToggle ? <label className="flex items-center gap-2 text-xs text-text-secondary" title={t("brain.enableDesc")}>
+          {t("brain.enableTitle")}<Switch aria-label={t("brain.enableTitle")} checked={enabled} onCheckedChange={onToggle} />
+        </label> : <Badge variant="neutral">{t("brain.disabled")}</Badge>}
       </div>
       <p className="mt-1 text-xs text-text-muted">{t("brain.subtitle")}</p>
       {/* 首版能力边界：必须写在页面顶部而不是折在某个说明里 —— 用户拿图片或让它调工具时
@@ -635,7 +630,7 @@ function BrainHeader({
         </span>
       </div>
       {/* 端分类切换：三端聚合配置互相隔离 */}
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-1.5">
         {CATEGORIES.map((c) => (
           <button
             key={c.value}

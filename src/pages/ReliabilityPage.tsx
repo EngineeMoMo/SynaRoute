@@ -49,7 +49,7 @@ export function ReliabilityPage() {
           <RefreshButton onRefresh={load} idleLabel={t("usage.refresh")} busyLabel={t("usage.refreshing")} />
         }
       />
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
+      <div className="sr-page-body min-h-0 flex-1 space-y-3 overflow-y-auto">
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
         {data && <RouteProfiles data={data} />}
         {!data ? (

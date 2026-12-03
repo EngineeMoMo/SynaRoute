@@ -12,6 +12,7 @@ import { brainRunEn, brainRunZh } from "./i18n.brain"; import { sessionsEn, sess
 import { orderingEn, orderingZh } from "./i18n.ordering"; import { routingEn, routingZh } from "./i18n.routing";
 import { securityEn, securityZh } from "./i18n.security"; import { overviewEn, overviewZh } from "./i18n.overview"; import { activeRequestsEn, activeRequestsZh } from "./i18n.activeRequests"; import { categoryEn, categoryZh } from "./i18n.category";
 import { skillsEn, skillsZh } from "./i18n.skills";
+import { settingsEn, settingsZh } from "./i18n.settings";
 export type Lang = "zh" | "en";
 
 export const LANGS: { value: Lang; label: string }[] = [
@@ -22,6 +23,7 @@ export const LANGS: { value: Lang; label: string }[] = [
 type Dict = Record<string, string>;
 
 const zh: Dict = {
+  ...settingsZh,
   ...backupSecurityZh,
   // 通用
   "common.cancel": "取消",
@@ -496,22 +498,6 @@ const zh: Dict = {
   "logs.trace.evicted": "该条的链路详情已超出内存保留窗口（仅保留最近 500 条），日志文件里仍有完整记录。",
 
   // 设置
-  "settings.title": "设置",
-  "settings.about": "关于",
-  "settings.checkUpdate": "检查更新",
-  "settings.installUpdate": "下载并安装",
-  "settings.upToDate": "已是最新版本",
-  "settings.updateAvailable": "发现新版本：{version}",
-  "settings.updateError": "检查失败：{err}",
-  "settings.updateCheckFailed": "检查更新失败",
-  "settings.updateInstallError": "安装失败：{err}",
-  "settings.updateBadge": "更新",
-  "settings.appearance": "外观",
-  "settings.theme.light": "浅色",
-  "settings.theme.dark": "深色",
-  "settings.theme.system": "跟随系统",
-  "settings.language": "语言",
-  "settings.languageDesc": "切换界面显示语言",
   "master.unlockTitle": "解锁密钥库",
   "master.unlockDesc": "密钥库已用主口令加密。输入主口令后才能读取密钥并转发请求。",
   "master.unlockAction": "解锁",
@@ -700,6 +686,7 @@ const zh: Dict = {
 };
 
 const en: Dict = {
+  ...settingsEn,
   ...backupSecurityEn,
   "common.cancel": "Cancel",
   "common.save": "Save",
@@ -1181,22 +1168,6 @@ const en: Dict = {
   "logs.trace.loading": "Loading trace…",
   "logs.trace.evicted": "This entry's trace is no longer in the in-memory window (last 500 events only); the log file still has the full record.",
 
-  "settings.title": "Settings",
-  "settings.about": "About",
-  "settings.checkUpdate": "Check for updates",
-  "settings.installUpdate": "Download & install",
-  "settings.upToDate": "You're up to date",
-  "settings.updateAvailable": "New version available: {version}",
-  "settings.updateError": "Check failed: {err}",
-  "settings.updateCheckFailed": "Update check failed",
-  "settings.updateInstallError": "Install failed: {err}",
-  "settings.updateBadge": "Update",
-  "settings.appearance": "Appearance",
-  "settings.theme.light": "Light",
-  "settings.theme.dark": "Dark",
-  "settings.theme.system": "System",
-  "settings.language": "Language",
-  "settings.languageDesc": "Switch the interface language",
   "master.unlockTitle": "Unlock secret vault",
   "master.unlockDesc": "The vault is encrypted with a master password. Enter it to read secrets and forward requests.",
   "master.unlockAction": "Unlock",

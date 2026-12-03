@@ -128,27 +128,16 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   };
 
   return (
-    // 🔴 **两区布局，不是一个大 flex-wrap**（2026-09-19 用户实报「挤压错位」）。
-    //
-    // 旧版把状态指示 + 4 个下拉 + 动作按钮全塞进一个 `flex-wrap` 容器，按钮靠 `ml-auto`
-    // 顶到最右。窄窗口（应用最小宽度 900，而 Codex 分类的控件最多）放不下时整条换行，
-    // 而 `ml-auto` 在换行后**仍把按钮推到那一行的最右**，于是「推理强度」和按钮之间
-    // 裂开一道大空隙 —— 那就是截图里的错位。
-    //
-    // 改成：外层 `items-start` 不换行；左区 `flex-1` 自己 wrap 装所有状态/下拉，
-    // 右区 `shrink-0` 装按钮、钉在右上角。左区超宽时在自己内部换行、按钮岿然不动，
-    // 与第一行顶部对齐，没有空隙。
-    <div className="sr-proxy-bar relative mx-6 mt-3 flex items-start gap-3 rounded-card border border-border bg-surface/85 px-4 py-3 shadow-card backdrop-blur-md">
+    <div className="sr-proxy-bar">
       {/* 「链路活着」的流动线：一道极淡的品牌色光沿底边扫过，只在代理**确实运行**且
           Key 没有全挂时出现。它回答的是一个用户真会问的问题（「它还在转吗」）——
           代理停止或全部 Key 不可用时不渲染，界面回到完全静止，静止本身就是信息。
           动的是 background-position（合成属性），不触发布局。 */}
       {running && !allDown && (
-        <span aria-hidden className="sr-flow pointer-events-none absolute inset-x-0 bottom-0 h-px" />
+        <span aria-hidden className="sr-flow pointer-events-none absolute inset-x-4 bottom-0 h-px" />
       )}
-      {/* 左区：状态 + 下拉，`min-w-0` 让它在必要时才 wrap，不撑破右区。 */}
-      <div className="sr-proxy-bar__controls flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="flex items-center gap-2">
+      <div className="sr-proxy-bar__connection">
+      <div className="flex items-center gap-2" role="status">
         {/* 🔴 脉冲光晕用 `currentColor`（见 styles.css 的 synaroute-status-pulse），
             所以这里必须**同时**给文字色 —— 只给 bg-* 的话 currentColor 会取到继承来的
             深灰，光晕颜色与圆点不一致。稳定态（已停止）不加 status-pulse：一直在动的
@@ -221,11 +210,12 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
         )}
       </div>
 
+      </div>
+      <div className="sr-proxy-bar__settings">
       {/* 主 Key 快切（UX#6）：此前只有托盘有，主窗口要进列表找卡片才能改。
           **必须走 store.setPrimaryKey → 后端 Store::set_primary_key**：重排规则收归后端是
           修过的历史问题——前端自己算优先级会与托盘漂移，表现为「从托盘设的主」和
           「从界面设的主」结果不一致。 */}
-      <div className="h-4 w-px bg-border" />
       <StatusBarPicker
         label={t("proxy.primaryKey")}
         title={t("proxy.primaryKeyHint")}
@@ -248,7 +238,6 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
           同一个状态留两处可改，迟早出现「在这边改了、那边还显示旧值」。 */}
       {isCodex && (
         <>
-          <div className="h-4 w-px bg-border" />
           <StatusBarPicker
             label={
               // ⚠ 前缀（纯符号，不新增文案键）：两值分歧时下拉里那个**不生效**，
@@ -273,9 +262,9 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
               （8 / 12 / 40 都在 tailwind.config.js 里），写 /15 会一条 CSS 都不生成。 */}
           {codexOverrides && (
             <Tooltip content={t("category.activeModelHint")} side="bottom">
-              <div className="flex shrink-0 items-center gap-1 rounded-control border border-warning/40 bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
-                <span>{t("category.codexCurrentModel")}</span>
-                <span className="font-mono font-medium">{codexModel}</span>
+              <div className="flex min-w-0 max-w-full items-center gap-1 rounded-control border border-warning/40 bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
+                <span className="shrink-0">{t("category.codexCurrentModel")}</span>
+                <span className="break-all font-mono font-medium">{codexModel}</span>
               </div>
             </Tooltip>
           )}
@@ -299,9 +288,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
 
       </div>
 
-      {/* 右区：动作按钮，钉在右上角、永不 wrap（`shrink-0`）。之前靠 `ml-auto` 顶右，
-          换行后会与左区裂开空隙 —— 现在它是外层的独立子项，与左区第一行顶部对齐。 */}
-      <div className="sr-proxy-bar__actions flex shrink-0 items-center gap-2">
+      <div className="sr-proxy-bar__actions">
         <ToolConfigPreviewButton />
         {proxy?.restorePending ? (
           <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.retryRestore")}</Button>

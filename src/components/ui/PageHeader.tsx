@@ -27,27 +27,27 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="sr-page-header flex shrink-0 items-start justify-between gap-4 px-8 pb-5 pt-7">
-      <div className="min-w-0">
+    <header className="sr-page-header flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1 basis-48">
         <div className="flex items-center gap-2.5">
           {Icon && (
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card border border-primary/15 bg-primary/8 text-primary shadow-sm"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-primary/15 bg-primary/8 text-primary shadow-sm"
               style={{ viewTransitionName: "page-icon" }}
             >
               <Icon size={17} aria-hidden="true" />
             </span>
           )}
           <h1
-            className="truncate text-[23px] font-semibold tracking-[-0.035em] text-text-primary"
+            className="break-words text-xl font-semibold tracking-[-0.035em] text-text-primary"
             style={{ viewTransitionName: "page-title" }}
           >
             {title}
           </h1>
         </div>
-        {description && <div className="mt-2 max-w-2xl text-[13px] leading-relaxed text-text-secondary">{description}</div>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
+      {description && <div className="w-full text-xs leading-5 text-text-secondary">{description}</div>}
     </header>
   );
 }

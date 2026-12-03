@@ -110,6 +110,9 @@ describe("routing overview", () => {
     const html = render();
     expect(html.match(/<article /g)).toHaveLength(3);
     expect(html).toContain('data-testid="route-pulse"');
+    expect(html.match(new RegExp(`aria-label="${overviewZh["overview.signalTitle"]}"`, "g"))).toHaveLength(1);
+    expect(html).toContain(overviewZh["overview.readOnly"]);
+    for (const key of ["routing.manage", "overview.logs", "overview.reliability"]) expect(html).toContain(translate("zh", key));
     expect(html).toContain(overviewZh["overview.signalTitle"]);
     expect(html).toContain(overviewZh["overview.signalListening"]);
     expect(html).toContain(overviewZh["overview.signalConfigured"]);

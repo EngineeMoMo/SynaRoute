@@ -74,12 +74,15 @@ export function SessionsPage() {
     finally { await refresh(); setBusy(false); }
   };
   if (advanced) return <CodexSessionsPage clientTabs={tabs} />;
-  return <div className="h-full overflow-y-auto"><div className="space-y-4 px-6 py-4">
+  return <div className="h-full overflow-y-auto">
     <PageHeader icon={History} title={t("agents.title")} description={t("agents.subtitle")}
       actions={<RefreshButton onRefresh={refresh} disabled={busy || loading} idleLabel={t("sessions.refresh")} busyLabel={t("sessions.refreshing")} />} />
+    <div className="sr-page-body space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
     {tabs(busy || pending !== null)}
     {(client === "all" || client === "codex") && <Button variant="outline" size="sm" disabled={busy || pending !== null} onClick={() => { setClient("codex"); setAdvanced(true); }}>{t("agents.manageCodex")}</Button>}
-    <InlineAlert>{t("agents.scope")}</InlineAlert>
+    </div>
+    <p className="text-xs leading-5 text-text-secondary">{t("agents.scope")}</p>
     {(warnings.length > 0 || failed.length > 0) && <InlineAlert tone="warning" role="alert"><p>{t("agents.incomplete")}</p>
       <ul className="mt-1 list-inside list-disc break-all">{[...warnings, ...failed.map((item) => `${item}: ${state.errors[item]}`)].map((warning, index) => <li key={index}>{warning}</li>)}</ul>
       <Button size="sm" variant="outline" disabled={busy || loading} onClick={() => void agentSessionStore.load([...new Set([...failed, ...wanted.filter((item) => state.lists[item]?.warnings.length)])], filters, true)}>{t("agents.retryFailed")}</Button>

@@ -34,19 +34,20 @@ export function WorkspaceChrome({ active, onOpenPalette }: { active: NavKey; onO
         <button
           type="button"
           onClick={onOpenPalette}
-          className="sr-command-button hidden min-h-9 items-center gap-2 rounded-control border border-border bg-surface/70 px-2.5 text-xs text-text-secondary transition-colors hover:border-border-strong hover:bg-surface hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 sm:flex"
+          className="sr-command-button flex min-h-8 items-center gap-2 rounded-control border border-border bg-surface/70 px-2.5 text-xs text-text-secondary transition-colors hover:border-border-strong hover:bg-surface hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
           aria-label={t("palette.launcher")}
+          title={`${t("palette.launcher")} (Ctrl K)`}
         >
           <Command size={14} aria-hidden="true" />
           <span>{t("palette.launcher")}</span>
           <Kbd>Ctrl K</Kbd>
         </button>
 
-        <div className={`sr-proxy-chip sr-proxy-chip--${status}`} role="status" aria-live="polite">
+        {active !== category && <div className={`sr-proxy-chip sr-proxy-chip--${status}`} role="status" aria-live="polite">
           <StatusIcon size={14} aria-hidden="true" />
           <span>{statusLabel}</span>
           {proxy?.port && <span className="font-mono text-[11px] opacity-70">:{proxy.port}</span>}
-        </div>
+        </div>}
 
         <QuickToggles />
       </div>

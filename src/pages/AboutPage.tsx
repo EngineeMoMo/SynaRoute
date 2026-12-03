@@ -111,7 +111,7 @@ export function AboutPage() {
     <div className="h-full overflow-y-auto">
       <PageHeader icon={Heart} title={t("about.title")} description={t("about.subtitle")} />
 
-      <div className="space-y-4 p-6">
+      <div className="sr-page-body space-y-3">
         <Card>
           <CardContent>
             <div className="flex items-start gap-4">

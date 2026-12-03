@@ -108,14 +108,13 @@ export function SkillsPage() {
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickDirectory(); if (path) setCatalog(await api.importSkill(path, targets)); })}><FolderOpen size={14} />{t("skills.import")}</Button>
       <Button size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickSkillZip(); if (path) await batchResult(await api.installSkillZip(path, targets)); })}><Download size={14} />{t("skills.zip")}</Button>
     </div>} />
-    <div className="space-y-4 p-6">
-      <InlineAlert tone="info">{t("skills.designNote")}</InlineAlert>
+    <div className="sr-page-body space-y-3">
       {feedback}
       {catalog?.warnings.map((warning) => <InlineAlert key={warning} tone="warning">{warning}</InlineAlert>)}
       {busy && <p role="status" className="flex items-center gap-2 text-sm text-text-muted"><RefreshCw size={14} className="animate-spin" />{t("skills.loading")}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2" role="tablist" aria-label={t("skills.title")}>
-          {(["installed", "discover"] as const).map((value) => <Button role="tab" aria-selected={tab === value} key={value} variant={tab === value ? "primary" : "outline"} disabled={busy} onClick={() => { setTab(value); setFailures([]); setReport(null); setError(null); if (value === "discover" && discoverySource === "repos" && !discovery) void run(() => findSkills(0, false)); }}>{t(`skills.${value}`)}</Button>)}
+          {(["installed", "discover"] as const).map((value) => <Button size="sm" role="tab" aria-selected={tab === value} key={value} variant={tab === value ? "primary" : "outline"} disabled={busy} onClick={() => { setTab(value); setFailures([]); setReport(null); setError(null); if (value === "discover" && discoverySource === "repos" && !discovery) void run(() => findSkills(0, false)); }}>{t(`skills.${value}`)}</Button>)}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => { setModal("repos"); setError(null); setFailures([]); }}>{t("skills.repos")}</Button>
@@ -123,30 +122,35 @@ export function SkillsPage() {
           <Button size="sm" variant="outline" disabled={busy || !catalog} onClick={() => { setSettings(catalog!.settings); setModal("settings"); setError(null); setFailures([]); }}><Settings2 size={14} />{t("skills.settings")}</Button>
         </div>
       </div>
-      <SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 basis-80"><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} /></div>
+        {tab === "installed" && !!catalog?.unmanaged.length && <Button variant="outline" size="sm" disabled={busy} onClick={() => { setModal("unmanaged"); setError(null); setFailures([]); }}>{t("skills.unmanagedTitle", { n: catalog.unmanaged.length })}</Button>}
+      </div>
+      <p className="text-xs leading-5 text-text-secondary">{t("skills.designNote")}</p>
       {catalog?.settings.location === "agents" && <InlineAlert tone="warning">{t("skills.sharedWarning")}</InlineAlert>}
       {tab === "installed" ? <>
-        {!!catalog?.unmanaged.length && <Button variant="outline" disabled={busy} onClick={() => { setModal("unmanaged"); setError(null); setFailures([]); }}>{t("skills.unmanagedTitle", { n: catalog.unmanaged.length })}</Button>}
         <Card><CardHeader><div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>{t("skills.installedTitle")} · {catalog?.skills.length ?? 0}</CardTitle>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={busy || !catalog?.skills.some((skill) => skill.source)} onClick={() => void run(async () => { const result = await api.checkSkillUpdates(); setUpdates(result.updates); setFailures(result.failures); if (!result.failures.length && !result.updates.some((update) => update.available)) setReport(t("skills.upToDate")); })}>{t("skills.checkUpdates")}</Button>
             <Button size="sm" variant="outline" disabled={busy || !catalog?.skills.some((skill) => skill.source)} onClick={() => void run(() => updateSkills(null))}>{t("skills.updateAll")}</Button>
           </div>
-        </div></CardHeader><CardContent className="space-y-4">
+        </div></CardHeader><CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-48 flex-1"><Search size={14} className="absolute left-3 top-3 text-text-muted" /><input type="search" aria-label={t("skills.search")} placeholder={t("skills.search")} value={query} onChange={(event) => setQuery(event.target.value)} className="sr-control w-full py-2 pl-9 pr-3 text-sm" /></div>
             <select aria-label={t("skills.source")} value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value as typeof sourceFilter)} className="sr-control p-2 text-sm"><option value="all">{t("skills.allSources")}</option><option value="local">{t("skills.local")}</option><option value="remote">{t("skills.remote")}</option></select>
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={updatesOnly} onChange={(event) => setUpdatesOnly(event.target.checked)} />{t("skills.updatesOnly")}</label>
           </div>
-          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
             <label className="mr-2 flex items-center gap-2 text-xs"><input type="checkbox" disabled={busy || !filtered.length} checked={filtered.length > 0 && filtered.every((skill) => selected.includes(skill.id))} onChange={(event) => setSelected((previous) => event.target.checked ? [...new Set([...previous, ...filtered.map((skill) => skill.id)])] : previous.filter((id) => !filtered.some((skill) => skill.id === id)))} />{t("skills.selectVisible")}</label>
             <span className="text-xs text-text-muted">{t("skills.selected", { n: selected.length })}</span>
+            {selected.length > 0 && <>
             <select aria-label={t("skills.batchTarget")} value={batchTarget} disabled={busy} onChange={(event) => setBatchTarget(event.target.value as SkillTarget)} className="sr-control p-1.5 text-xs">{TARGETS.map((target) => <option key={target} value={target}>{t(`skills.target.${target}`)}</option>)}</select>
             <Button size="sm" variant="ghost" disabled={busy || !selected.length} onClick={() => void run(async () => batchResult(await api.batchSkills(selected, "enable", batchTarget)))}>{t("skills.enable")}</Button>
             <Button size="sm" variant="ghost" disabled={busy || !selected.length} onClick={() => void run(async () => batchResult(await api.batchSkills(selected, "disable", batchTarget)))}>{t("skills.disable")}</Button>
             <Button size="sm" variant="ghost" disabled={busy || !selected.length} onClick={() => void run(() => updateSkills(selected))}>{t("skills.update")}</Button>
             <Button size="sm" variant="danger-outline" disabled={busy || !selected.length} onClick={() => confirmUninstall(selected)}>{t("skills.uninstall")}</Button>
+            </>}
           </div>
           {!filtered.length && <div className="space-y-2 py-8 text-center text-text-muted"><PackageOpen size={32} className="mx-auto" /><p>{catalog?.skills.length ? t("skills.noMatch") : t("skills.empty")}</p><p className="text-xs">{t("skills.emptyHint")}</p></div>}
           {filtered.map((skill) => <div key={skill.id} className="rounded-control border border-border p-3">

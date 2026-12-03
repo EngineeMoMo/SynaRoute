@@ -208,7 +208,7 @@ export function UsagePage() {
   const trendMax = Math.max(1, ...trend.map((d) => d.tokens));
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="h-full overflow-y-auto">
       <PageHeader
         icon={TrendingUp}
         title={t("usage.title")}
@@ -228,11 +228,11 @@ export function UsagePage() {
         }
       />
 
-      <div className="px-6">
+      <div className="sr-page-body space-y-3">
         {rows && rows.length > 0 && (
           <>
             {/* 花费概览：今日 / 本周 / 本月（日历口径，主数字是花费、token 作副行），加累计估算金额 */}
-            <div className="mt-3 grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
               {(["today", "week", "month"] as const).map((k) => (
                 <StatCard
                   key={k}
@@ -342,7 +342,7 @@ export function UsagePage() {
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="sr-page-body">
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
         {notice && <InlineAlert tone="warning" className="mb-2">{notice}</InlineAlert>}
         {!rows ? (
@@ -350,8 +350,8 @@ export function UsagePage() {
         ) : rows.length === 0 ? (
           <div className="py-16 text-center text-sm text-text-muted">{t("usage.empty")}</div>
         ) : (
-          <div className="sr-panel overflow-hidden">
-            <table className="w-full text-left text-sm">
+          <div className="sr-panel overflow-x-auto" role="region" aria-label={t("usage.title")} tabIndex={0}>
+            <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-border/80 bg-surface-hover/60 text-xs text-text-muted">
                 <tr>
                   <th className="px-4 py-2 font-medium">{t("usage.colCategory")}</th>
