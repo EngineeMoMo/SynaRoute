@@ -510,6 +510,8 @@ export const zh: Dict = {
   "docs.brain.desc": "配置多个模型并行解答、汇总与最终决策，含参数含义与排查思路。",
   "docs.mcp.title": "MCP 接入手册",
   "docs.mcp.desc": "把大脑聚合作为 MCP 工具接入 Codex CLI 与 Claude Code。",
+  "docs.skills.title": "Skills 管理与 Claude 桌面端",
+  "docs.skills.desc": "了解 CLI / Codex 的本地同步、软链接设置，以及桌面端导出 ZIP 后上传的流程。",
 
   // ---------- 更新日志 ----------
   "changelog.title": "更新日志",

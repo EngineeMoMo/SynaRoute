@@ -25,6 +25,15 @@ export interface Screenshot {
 export const SHOT_WIDTH = 1440;
 export const SHOT_HEIGHT = 900;
 
+export const RESPONSIVE_SHOT_WIDTH = 720;
+
+export function responsiveScreenshotSrcSet(src: string): string {
+  const extensionIndex = src.lastIndexOf(".");
+  if (extensionIndex < 0) return `${src} ${SHOT_WIDTH}w`;
+  const mobileSrc = `${src.slice(0, extensionIndex)}-${RESPONSIVE_SHOT_WIDTH}${src.slice(extensionIndex)}`;
+  return `${mobileSrc} ${RESPONSIVE_SHOT_WIDTH}w, ${src} ${SHOT_WIDTH}w`;
+}
+
 export const screenshots: Screenshot[] = [
   {
     id: "category",

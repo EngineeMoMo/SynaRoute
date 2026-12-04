@@ -42,6 +42,7 @@ const PATHS = [
   "docs/cli",
   "docs/brain",
   "docs/mcp",
+  "docs/skills",
   "changelog",
   "privacy",
   "terms",

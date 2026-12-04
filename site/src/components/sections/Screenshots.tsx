@@ -3,7 +3,7 @@ import { Maximize2 } from "lucide-react";
 import { Section, SectionTitle, Reveal } from "@/components/ui/Section";
 import { ImageLightbox, type LightboxImage } from "@/components/ui/ImageLightbox";
 import { Screenshot } from "@/components/ui/Screenshot";
-import { screenshots } from "@/data/screenshots";
+import { responsiveScreenshotSrcSet, screenshots } from "@/data/screenshots";
 import { useT } from "@/hooks/useLang";
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,12 @@ export function Screenshots() {
               >
                 <Screenshot
                   src={images[i].src}
+                  srcSet={responsiveScreenshotSrcSet(images[i].src)}
+                  sizes={
+                    i === 0
+                      ? "(min-width: 1024px) 55vw, (min-width: 640px) 100vw, 80vw"
+                      : "(min-width: 1024px) 27vw, (min-width: 640px) 50vw, 80vw"
+                  }
                   alt={images[i].alt}
                   width={s.width}
                   height={s.height}

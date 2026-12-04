@@ -1,6 +1,6 @@
 import type { Lang } from "@/i18n";
 import type { LucideIcon } from "lucide-react";
-import { Terminal, Brain, Plug } from "lucide-react";
+import { Terminal, Brain, Plug, Sparkles } from "lucide-react";
 
 // 文档正文以 Markdown 原文入库，`?raw` 拿到字符串后在页面里渲染。
 // 用 Markdown 而不是写成 TSX，是为了让文档能从仓库 docs/ 下的原文直接改写过来，
@@ -11,6 +11,8 @@ import brainZh from "@/content/zh/brain.md?raw";
 import brainEn from "@/content/en/brain.md?raw";
 import mcpZh from "@/content/zh/mcp.md?raw";
 import mcpEn from "@/content/en/mcp.md?raw";
+import skillsZh from "@/content/zh/skills.md?raw";
+import skillsEn from "@/content/en/skills.md?raw";
 
 export interface DocEntry {
   /** URL 里的 slug：/zh/docs/<slug> */
@@ -51,6 +53,13 @@ export const docs: DocEntry[] = [
     icon: Plug,
     body: { zh: mcpZh, en: mcpEn },
     sourcePath: "docs/06-MCP使用手册.md",
+  },
+  {
+    slug: "skills",
+    i18nPrefix: "docs.skills",
+    icon: Sparkles,
+    body: { zh: skillsZh, en: skillsEn },
+    sourcePath: "docs/17-Skill管理说明.md",
   },
 ];
 

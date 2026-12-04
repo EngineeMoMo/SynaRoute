@@ -41,7 +41,8 @@
    | 设置 | `settings-light.webp` | `settings-dark.webp` |
    | 厂商管理 | `vendors-light.webp` | `vendors-dark.webp` |
 
-4. 全部放进 `site/public/screenshots/`。
+4. 全部放进 `site/public/screenshots/`。如果使用 `capture-shots.mjs`，脚本会同时为每张图生成
+   `-720.webp` 移动端候选图；手工替换截图时也要同步生成这组文件。
 
 ## 采集前的检查
 

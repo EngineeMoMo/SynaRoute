@@ -23,6 +23,9 @@ const DEBUG_PORT = 9222;
 // 与 site/src/data/screenshots.ts 的 SHOT_WIDTH / SHOT_HEIGHT 保持一致，改了要两边一起改
 const WIDTH = 1440;
 const HEIGHT = 900;
+const RESPONSIVE_WIDTH = 720;
+const RESPONSIVE_HEIGHT = Math.round((HEIGHT * RESPONSIVE_WIDTH) / WIDTH);
+const RESPONSIVE_QUALITY = 82;
 // 2 倍像素密度：高分屏上不糊。声明尺寸仍按 CSS 像素写在 <img width/height> 上。
 const SCALE = 2;
 
@@ -80,6 +83,22 @@ class CDP {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text ?? "页面求值异常");
     return r.result.value;
   }
+}
+
+async function resizeScreenshot(cdp, data) {
+  const source = JSON.stringify(`data:image/webp;base64,${data}`);
+  return cdp.evaluate(`(async () => {
+    const image = new Image();
+    image.src = ${source};
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = ${RESPONSIVE_WIDTH};
+    canvas.height = ${RESPONSIVE_HEIGHT};
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("无法创建截图缩放画布");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/webp", ${RESPONSIVE_QUALITY}).split(",")[1];
+  })()`);
 }
 
 async function main() {
@@ -247,8 +266,11 @@ async function main() {
         const { data } = await cdp.send("Page.captureScreenshot", { format: "webp", quality: 90 });
         const file = join(OUT_DIR, `${p.id}-${theme}.webp`);
         writeFileSync(file, Buffer.from(data, "base64"));
+        const responsiveData = await resizeScreenshot(cdp, data);
+        const responsiveFile = join(OUT_DIR, `${p.id}-${theme}-${RESPONSIVE_WIDTH}.webp`);
+        writeFileSync(responsiveFile, Buffer.from(responsiveData, "base64"));
         count++;
-        console.log(`  ✓ ${p.id}-${theme}.webp`);
+        console.log(`  ✓ ${p.id}-${theme}.webp + ${p.id}-${theme}-${RESPONSIVE_WIDTH}.webp`);
       }
     }
 

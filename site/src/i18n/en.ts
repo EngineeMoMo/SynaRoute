@@ -500,6 +500,8 @@ export const en: Dict = {
     "Set up several models answering in parallel, summarisation and the final decider, with what each setting means.",
   "docs.mcp.title": "MCP setup guide",
   "docs.mcp.desc": "Expose brain aggregation as an MCP tool for Codex CLI and Claude Code.",
+  "docs.skills.title": "Skills management and Claude Desktop",
+  "docs.skills.desc": "Learn local CLI / Codex sync, symlink settings, and the Desktop ZIP upload workflow.",
 
   // ---------- Changelog ----------
   "changelog.title": "Changelog",

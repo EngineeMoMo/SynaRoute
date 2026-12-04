@@ -3,7 +3,7 @@ import { Container } from "@/components/ui/Section";
 import { ButtonExternal } from "@/components/ui/Button";
 import { HeroDownloadButton, HeroPlatformLink, PlatformBadges } from "@/components/DownloadUI";
 import { Screenshot } from "@/components/ui/Screenshot";
-import { heroScreenshot } from "@/data/screenshots";
+import { heroScreenshot, responsiveScreenshotSrcSet } from "@/data/screenshots";
 import { siteConfig } from "@/config/site";
 import { useLatestRelease } from "@/hooks/useRelease";
 import { useT } from "@/hooks/useLang";
@@ -82,6 +82,8 @@ export function Hero() {
               <div className="overflow-hidden rounded-[1.25rem] border border-border bg-background">
                 <Screenshot
                   src={theme === "dark" ? heroScreenshot.dark : heroScreenshot.light}
+                  srcSet={responsiveScreenshotSrcSet(theme === "dark" ? heroScreenshot.dark : heroScreenshot.light)}
+                  sizes="(min-width: 1024px) min(58vw, 720px), 100vw"
                   alt={t("hero.screenshotAlt")}
                   width={heroScreenshot.width}
                   height={heroScreenshot.height}

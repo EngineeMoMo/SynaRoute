@@ -103,6 +103,7 @@ HTTP 接入限制：外部网页和 `Origin: null` 请求会被拒绝；原生�
 面向使用者：
 
 - [CLI 用户手册](docs/12-CLI用户手册.md) —— Claude Code 命令行接入，从装到跑通
+- [Skill 管理说明](docs/17-Skill管理说明.md) —— 本地 CLI / Codex 同步，以及 Claude 桌面端 ZIP 导入边界
 - [大脑聚合使用说明](docs/10-大脑聚合使用说明.md) —— 多模型并行 + 决策者汇总怎么配
 - [MCP 使用手册](docs/06-MCP使用手册.md) —— 把大脑聚合作为 MCP 工具接入 Codex CLI / Claude Code
 

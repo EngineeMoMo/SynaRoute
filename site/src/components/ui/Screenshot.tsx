@@ -26,6 +26,8 @@ const HIGH_PRIORITY = { fetchpriority: "high" } as ImgHTMLAttributes<HTMLImageEl
  */
 export function Screenshot({
   src,
+  srcSet,
+  sizes,
   alt,
   width,
   height,
@@ -33,6 +35,8 @@ export function Screenshot({
   eager = false,
 }: {
   src: string;
+  srcSet?: string;
+  sizes?: string;
   alt: string;
   width: number;
   height: number;
@@ -64,6 +68,8 @@ export function Screenshot({
   return (
     <img
       src={src}
+      srcSet={srcSet}
+      sizes={sizes}
       alt={alt}
       width={width}
       height={height}

@@ -12,7 +12,7 @@ const dist = join(root, "..", "dist");
 const SITE_URL = "https://synaroute.mofamilys.com";
 const LANGS = ["zh", "en"];
 /** 与 src/App.tsx 的路由表保持一致；加页面时两处一起改 */
-const PATHS = ["", "download", "docs", "docs/cli", "docs/brain", "docs/mcp", "changelog", "privacy", "terms"];
+const PATHS = ["", "download", "docs", "docs/cli", "docs/brain", "docs/mcp", "docs/skills", "changelog", "privacy", "terms"];
 
 // ---- 1. SPA 兜底 ----
 // GitHub Pages 对未知路径直接返回 404.html，不像 Netlify 那样有 rewrite 规则。
@@ -64,6 +64,8 @@ const shotsDir = join(dist, "screenshots");
 const EXPECTED_SHOTS = ["category", "overview", "policies", "sessions", "brain", "logs", "settings", "vendors"].flatMap((id) => [
   `${id}-light.webp`,
   `${id}-dark.webp`,
+  `${id}-light-720.webp`,
+  `${id}-dark-720.webp`,
 ]);
 
 if (!existsSync(shotsDir)) {
