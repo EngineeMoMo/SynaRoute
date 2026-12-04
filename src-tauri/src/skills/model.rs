@@ -40,6 +40,13 @@ impl SkillTargets {
     }
 }
 
+pub(super) struct SyncOptions<'a> {
+    pub(super) desired: &'a SkillTargets,
+    pub(super) method: SyncMethod,
+    pub(super) only_target: Option<Target>,
+    pub(super) force_replace: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SyncMethod {
@@ -95,6 +102,8 @@ pub struct Deployment {
     pub root: Option<std::path::PathBuf>,
     pub method: SyncMethod,
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

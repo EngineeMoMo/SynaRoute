@@ -1,15 +1,21 @@
+use super::files::skill_tempdir as tempdir;
 use super::{files::*, manager::Manager, model::*, remote};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
-use super::files::skill_tempdir as tempdir;
 use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 
 fn fixture() -> (TempDir, Manager) {
     let temp = tempdir().unwrap();
-    let manager = Manager::with_roots(temp.path().join("data"), temp.path().join("home"), None, None).unwrap();
+    let manager = Manager::with_roots(
+        temp.path().join("data"),
+        temp.path().join("home"),
+        None,
+        None,
+    )
+    .unwrap();
     let mut manifest = Manifest::default();
     manifest.settings.sync_method = SyncMethod::Copy;
     manager.save(&manifest).unwrap();
@@ -106,10 +112,15 @@ fn rejects_private_and_local_repository_addresses() {
         "2001:db8::1",
         "2002::1",
     ] {
-        assert!(remote::is_private_address(address.parse().unwrap()), "{address}");
+        assert!(
+            remote::is_private_address(address.parse().unwrap()),
+            "{address}"
+        );
     }
     assert!(!remote::is_private_address("8.8.8.8".parse().unwrap()));
-    assert!(!remote::is_private_address("2001:4860:4860::8888".parse().unwrap()));
+    assert!(!remote::is_private_address(
+        "2001:4860:4860::8888".parse().unwrap()
+    ));
 }
 
 #[test]
@@ -177,53 +188,17 @@ fn import_toggle_uninstall_and_restore_round_trip() {
 }
 
 #[test]
-fn backup_rejects_excessive_backup_count() {
-    let (temp, manager) = fixture();
-    let source = skill(temp.path(), "demo", "original");
-    let installed = manager
-        .install(&source, "demo", both(), None, None)
-        .unwrap();
-    let backup_root = manager.data.join("skill-backups");
-    for index in 0..100 {
-        fs::create_dir_all(backup_root.join(format!("existing-{index}"))).unwrap();
-    }
-    let error = manager
-        .backup(
-            &installed,
-            &PathBuf::from(&installed.managed_path),
-            "test",
-        )
-        .unwrap_err();
-    assert!(error.to_string().contains("备份数量已达到上限"));
-}
-
-#[test]
-fn backup_rejects_excessive_backup_storage() {
-    let (temp, manager) = fixture();
-    let source = skill(temp.path(), "demo", "original");
-    let installed = manager
-        .install(&source, "demo", both(), None, None)
-        .unwrap();
-    let existing = manager
-        .data
-        .join("skill-backups")
-        .join("existing")
-        .join("skill");
-    fs::create_dir_all(&existing).unwrap();
-    let sparse = fs::File::create(existing.join("large.bin")).unwrap();
-    sparse.set_len(2 * 1024 * 1024 * 1024).unwrap();
-    let error = manager
-        .backup(&installed, &PathBuf::from(&installed.managed_path), "test")
-        .unwrap_err();
-    assert!(error.to_string().contains("2 GiB 上限"));
-}
-
-#[test]
 fn custom_client_roots_are_used_for_discovery_install_and_uninstall() {
     let (temp, default) = fixture();
     let claude = temp.path().join("custom-claude");
     let codex = temp.path().join("custom-codex");
-    let custom = Manager::with_roots(default.data.clone(), default.home.clone(), Some(claude.clone().into()), Some(codex.clone().into())).unwrap();
+    let custom = Manager::with_roots(
+        default.data.clone(),
+        default.home.clone(),
+        Some(claude.clone().into()),
+        Some(codex.clone().into()),
+    )
+    .unwrap();
     skill(&claude.join("skills"), "external", "external");
     assert_eq!(custom.catalog().unwrap().unmanaged[0].directory, "external");
     let source = skill(temp.path(), "demo", "initial");
@@ -242,8 +217,16 @@ fn custom_client_roots_are_used_for_discovery_install_and_uninstall() {
 fn changing_client_roots_does_not_claim_an_identical_external_copy() {
     let (temp, default) = fixture();
     let source = skill(temp.path(), "demo", "initial");
-    let entry = default.install(&source, "demo", both(), None, None).unwrap();
-    let custom = Manager::with_roots(default.data.clone(), default.home.clone(), None, Some(temp.path().join("other").into())).unwrap();
+    let entry = default
+        .install(&source, "demo", both(), None, None)
+        .unwrap();
+    let custom = Manager::with_roots(
+        default.data.clone(),
+        default.home.clone(),
+        None,
+        Some(temp.path().join("other").into()),
+    )
+    .unwrap();
     let external = skill(&custom.target_root(Target::Codex), "demo", "initial");
     custom.uninstall(&entry.id).unwrap();
     assert!(external.join(MARKER).exists());
@@ -438,7 +421,9 @@ fn managed_link_targets_must_be_direct_and_absolute() {
     }
     #[cfg(windows)]
     {
-        let ordinary = std::env::temp_dir().join(temp.path().file_name().unwrap()).join("managed");
+        let ordinary = std::env::temp_dir()
+            .join(temp.path().file_name().unwrap())
+            .join("managed");
         assert!(is_direct_target(&ordinary, &managed.canonicalize().unwrap()).unwrap());
     }
 }
@@ -524,47 +509,6 @@ fn storage_alias_and_source_links_are_rejected_when_os_supports_links() {
         })
         .is_err());
     assert!(manager.data.join("skills/demo").exists());
-}
-
-#[test]
-fn backup_metadata_and_identifier_cannot_escape_backup_root() {
-    let (temp, manager) = fixture();
-    let source = skill(temp.path(), "demo", "body");
-    let installed = manager
-        .install(&source, "demo", SkillTargets::default(), None, None)
-        .unwrap();
-    manager.uninstall(&installed.id).unwrap();
-    assert!(manager.restore("../escape", both()).is_err());
-    let mut entry = manager.backups().unwrap().backups[0].clone();
-    entry.skill.directory = "../escape".into();
-    fs::write(
-        manager
-            .data
-            .join("skill-backups")
-            .join(&entry.backup_id)
-            .join("meta.json"),
-        serde_json::to_vec(&entry).unwrap(),
-    )
-    .unwrap();
-    assert!(manager.restore(&entry.backup_id, both()).is_err());
-    assert_eq!(manager.backups().unwrap().failures.len(), 1);
-}
-
-#[test]
-fn version_one_manifest_retains_copy_ownership() {
-    let (temp, manager) = fixture();
-    let source = skill(temp.path(), "demo", "body");
-    manager
-        .install(&source, "demo", both(), None, None)
-        .unwrap();
-    let mut manifest = manager.load().unwrap();
-    manifest.version = 1;
-    manifest.skills[0].deployments.clear();
-    manager.save(&manifest).unwrap();
-    let loaded = manager.load().unwrap();
-    assert_eq!(loaded.version, 2);
-    assert_eq!(loaded.skills[0].deployments.len(), 2);
-    manager.uninstall(&loaded.skills[0].id).unwrap();
 }
 
 #[test]

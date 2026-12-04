@@ -47,7 +47,7 @@ fn export_roundtrips_skill_folder_without_changing_managed_state() {
     let destination = temporary.path().join(&archive.filename);
     fs::write(&destination, "old export").unwrap();
     assert_eq!(
-        archive.save(&destination).unwrap(),
+        archive.save(&manager, &destination).unwrap(),
         destination.to_string_lossy()
     );
     let expanded = temporary.path().join("expanded");
@@ -81,7 +81,11 @@ fn export_rejects_unknown_ids_and_missing_skill_files() {
 #[test]
 fn export_rejects_sensitive_files() {
     let (_temporary, manager, skill, _source) = fixture();
-    fs::write(PathBuf::from(&skill.managed_path).join(".env"), "TOKEN=secret").unwrap();
+    fs::write(
+        PathBuf::from(&skill.managed_path).join(".env"),
+        "TOKEN=secret",
+    )
+    .unwrap();
     let error = match export::build(&manager, &skill.id) {
         Ok(_) => panic!("sensitive files must not be exported"),
         Err(error) => error,
@@ -100,10 +104,36 @@ fn export_protects_source_and_target_directories_and_requires_zip_extension() {
     ];
     forbidden.extend(TARGETS.map(|target| manager.target_root(target).join("demo.zip")));
     for path in forbidden {
-        assert!(archive.save(&path).is_err(), "{}", path.display());
+        assert!(archive.save(&manager, &path).is_err(), "{}", path.display());
         assert!(!path.exists());
     }
-    assert!(archive.save(&PathBuf::from("relative.zip")).is_err());
+    assert!(archive
+        .save(&manager, &PathBuf::from("relative.zip"))
+        .is_err());
+    #[cfg(windows)]
+    {
+        let root = manager.root(&manager.load().unwrap().settings);
+        let alias = PathBuf::from(root.to_string_lossy().replace("\\data\\", "\\DATA\\"));
+        assert!(archive
+            .save(&manager, &alias.join("demo").join("case.zip"))
+            .is_err());
+    }
+}
+
+#[test]
+fn export_rechecks_protected_roots_after_storage_changes() {
+    let (_temporary, manager, skill, _source) = fixture();
+    let archive = export::build(&manager, &skill.id).unwrap();
+    manager
+        .settings(StorageSettings {
+            location: StorageLocation::Agents,
+            sync_method: SyncMethod::Copy,
+        })
+        .unwrap();
+    let root = manager.root(&manager.load().unwrap().settings);
+    let destination = root.join("demo").join("export.zip");
+    assert!(archive.save(&manager, &destination).is_err());
+    assert!(!destination.exists());
 }
 
 #[test]
@@ -117,7 +147,7 @@ fn export_rejects_linked_contents_when_links_are_available() {
     assert!(export::build(&manager, &skill.id).is_err());
     let alias = temporary.path().join("alias");
     link_dir(&source, &alias).unwrap();
-    assert!(archive.save(&alias.join("demo.zip")).is_err());
+    assert!(archive.save(&manager, &alias.join("demo.zip")).is_err());
 }
 
 #[cfg(unix)]
@@ -133,7 +163,7 @@ fn export_preserves_executable_permissions() {
     let destination = temporary.path().join("demo.zip");
     export::build(&manager, &skill.id)
         .unwrap()
-        .save(&destination)
+        .save(&manager, &destination)
         .unwrap();
     let mut archive = zip::ZipArchive::new(fs::File::open(destination).unwrap()).unwrap();
     assert_eq!(

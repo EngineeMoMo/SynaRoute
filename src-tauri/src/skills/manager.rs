@@ -3,6 +3,7 @@ use super::model::*;
 use crate::error::AppResult;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +17,7 @@ pub fn now() -> u64 {
 const MAX_BACKUPS: usize = 100;
 const MAX_BACKUP_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_BACKUP_SCAN_ENTRIES: usize = 100_000;
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 
 fn directory_size(
     path: &Path,
@@ -85,24 +87,55 @@ impl Manager {
         let sandbox_home = std::env::var_os("SYNAROUTE_SKILLS_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
-        let home = sandbox_home.clone().or_else(dirs::home_dir)
+        let home = sandbox_home
+            .clone()
+            .or_else(dirs::home_dir)
             .ok_or_else(|| invalid("无法定位用户主目录"))?;
         let data = crate::store::data_dir::app_data_dir()?;
-        let overrides = |variable| sandbox_home.is_none().then(|| std::env::var_os(variable)).flatten();
-        Self::with_roots(data, home, overrides("CLAUDE_CONFIG_DIR"), overrides("CODEX_HOME"))
+        let overrides = |variable| {
+            sandbox_home
+                .is_none()
+                .then(|| std::env::var_os(variable))
+                .flatten()
+        };
+        Self::with_roots(
+            data,
+            home,
+            overrides("CLAUDE_CONFIG_DIR"),
+            overrides("CODEX_HOME"),
+        )
     }
 
-    pub(super) fn with_roots(data: PathBuf, home: PathBuf, claude: Option<std::ffi::OsString>, codex: Option<std::ffi::OsString>) -> AppResult<Self> {
-        let claude = crate::client_dirs::resolve("CLAUDE_CONFIG_DIR", claude, || Ok(home.join(".claude")))?;
+    pub(super) fn with_roots(
+        data: PathBuf,
+        home: PathBuf,
+        claude: Option<std::ffi::OsString>,
+        codex: Option<std::ffi::OsString>,
+    ) -> AppResult<Self> {
+        let claude =
+            crate::client_dirs::resolve("CLAUDE_CONFIG_DIR", claude, || Ok(home.join(".claude")))?;
         let codex = crate::client_dirs::resolve("CODEX_HOME", codex, || Ok(home.join(".codex")))?;
-        if claude == codex || (claude.exists() && codex.exists() && claude.canonicalize()? == codex.canonicalize()?) {
+        if claude == codex
+            || (claude.exists()
+                && codex.exists()
+                && claude.canonicalize()? == codex.canonicalize()?)
+        {
             return Err(invalid("两个客户端不能共用同一个 Skill 目标目录"));
         }
-        Ok(Self { data, home, claude, codex })
+        Ok(Self {
+            data,
+            home,
+            claude,
+            codex,
+        })
     }
 
     pub fn target_root(&self, target: Target) -> PathBuf {
-        match target { Target::ClaudeCli => &self.claude, Target::Codex => &self.codex }.join("skills")
+        match target {
+            Target::ClaudeCli => &self.claude,
+            Target::Codex => &self.codex,
+        }
+        .join("skills")
     }
 
     pub fn root(&self, settings: &StorageSettings) -> PathBuf {
@@ -118,10 +151,17 @@ impl Manager {
         if !exists(&path) {
             return Ok(Manifest::default());
         }
-        if fs::metadata(&path)?.len() > 16 * 1024 * 1024 {
+        if fs::metadata(&path)?.len() > MAX_MANIFEST_BYTES {
             return Err(invalid("Skills 清单过大"));
         }
-        let mut manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
+        let mut bytes = Vec::new();
+        fs::File::open(&path)?
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err(invalid("Skills 清单过大"));
+        }
+        let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
         if manifest.version > 2 {
             return Err(invalid("Skills 清单版本过新"));
         }
@@ -141,6 +181,7 @@ impl Manager {
                                 root: None,
                                 method: SyncMethod::Copy,
                                 hash: skill.content_hash.clone(),
+                                secure_hash: None,
                             },
                         );
                     }
@@ -148,11 +189,23 @@ impl Manager {
                 skill.installed_at = skill.updated_at;
             }
             for target in TARGETS {
-                let default = self.home.join(match target { Target::ClaudeCli => ".claude", Target::Codex => ".codex" }).join("skills");
+                let default = self
+                    .home
+                    .join(match target {
+                        Target::ClaudeCli => ".claude",
+                        Target::Codex => ".codex",
+                    })
+                    .join("skills");
                 let root = self.target_root(target);
-                if skill.deployments.get(target.key()).is_some_and(|deployment| deployment.root.as_ref().unwrap_or(&default) != &root) {
+                if skill
+                    .deployments
+                    .get(target.key())
+                    .is_some_and(|deployment| deployment.root.as_ref().unwrap_or(&default) != &root)
+                {
                     skill.deployments.remove(target.key());
-                    skill.external_targets.set(target, exists(&root.join(&skill.directory)));
+                    skill
+                        .external_targets
+                        .set(target, exists(&root.join(&skill.directory)));
                 }
             }
             skill.managed_path = self
@@ -168,10 +221,11 @@ impl Manager {
     pub fn save(&self, manifest: &Manifest) -> AppResult<()> {
         ensure_root(&self.data)?;
         check_ancestors(&self.data.join("skills.json"))?;
-        crate::secret::atomic_write(
-            &self.data.join("skills.json"),
-            &serde_json::to_vec_pretty(manifest)?,
-        )
+        let bytes = serde_json::to_vec_pretty(manifest)?;
+        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err(invalid("Skills 清单超过 16 MiB 限制"));
+        }
+        crate::secret::atomic_write(&self.data.join("skills.json"), &bytes)
     }
 
     pub fn catalog(&self) -> AppResult<SkillCatalog> {
@@ -232,7 +286,8 @@ impl Manager {
                     if entry_count > MAX_UNMANAGED_ENTRIES {
                         warnings.push(format!(
                             "{}: 目标目录条目超过 {}，已停止扫描",
-                            target.key(), MAX_UNMANAGED_ENTRIES
+                            target.key(),
+                            MAX_UNMANAGED_ENTRIES
                         ));
                         break;
                     }
@@ -275,48 +330,26 @@ impl Manager {
         })
     }
 
-    pub fn check_owned(
-        &self,
-        skill: &ManagedSkill,
-        target: Target,
-        managed: &Path,
-    ) -> AppResult<()> {
-        let root = self.target_root(target);
-        check_ancestors(&root)?;
-        let path = root.join(&skill.directory);
-        if !exists(&path) {
-            return Ok(());
-        }
-        let deployment = skill
-            .deployments
-            .get(target.key())
-            .ok_or_else(|| invalid(format!("{}: 目标目录不属于 SynaRoute", target.key())))?;
-        if deployment.method == SyncMethod::Symlink {
-            if !fs::symlink_metadata(&path)?.file_type().is_symlink()
-                || !is_direct_target(&fs::read_link(&path)?, managed)?
-            {
-                return Err(invalid(format!("{}: 软链接目标已被修改", target.key())));
-            }
-        } else if is_link(&path) || hash(&path)? != deployment.hash {
-            return Err(invalid(format!(
-                "{}: 目标目录已被修改，已保留本地内容",
-                target.key()
-            )));
-        }
-        Ok(())
-    }
-
     fn synchronize(
         &self,
         skill: &mut ManagedSkill,
         old_managed: &Path,
         managed: &Path,
-        desired: &SkillTargets,
-        method: SyncMethod,
+        options: SyncOptions<'_>,
         transaction: &mut Transaction,
     ) -> AppResult<()> {
+        let SyncOptions {
+            desired,
+            method,
+            only_target,
+            force_replace,
+        } = options;
         let current_hash = hash(managed)?;
+        let current_secure_hash = secure_hash(managed)?;
         for target in TARGETS {
+            if only_target.is_some_and(|selected| selected != target) {
+                continue;
+            }
             let root = self.target_root(target);
             if !desired.get(target) && !skill.deployments.contains_key(target.key()) {
                 if skill.targets.get(target)
@@ -337,18 +370,31 @@ impl Manager {
             ensure_root(&root)?;
             distinct(managed.parent().unwrap(), &root)?;
             let destination = root.join(&skill.directory);
-            if skill.deployments.contains_key(target.key()) {
+            if let Some(deployment) = skill.deployments.get(target.key()).cloned() {
                 self.check_owned(skill, target, old_managed)?;
                 if desired.get(target) {
-                    let used = transaction.replace(&destination, Some(managed), method)?;
-                    skill.deployments.insert(
-                        target.key().into(),
-                        Deployment {
-                            root: Some(root.clone()),
-                            method: used,
-                            hash: current_hash.clone(),
-                        },
-                    );
+                    let method_changed = method != SyncMethod::Auto && deployment.method != method;
+                    let needs_replace = force_replace
+                        || !exists(&destination)
+                        || deployment.hash != current_hash
+                        || deployment
+                            .secure_hash
+                            .as_ref()
+                            .is_some_and(|digest| digest != &current_secure_hash)
+                        || deployment.root.as_ref() != Some(&root)
+                        || method_changed;
+                    if needs_replace {
+                        let used = transaction.replace(&destination, Some(managed), method)?;
+                        skill.deployments.insert(
+                            target.key().into(),
+                            Deployment {
+                                root: Some(root.clone()),
+                                method: used,
+                                hash: current_hash.clone(),
+                                secure_hash: Some(current_secure_hash.clone()),
+                            },
+                        );
+                    }
                 } else {
                     transaction.replace(&destination, None, SyncMethod::Copy)?;
                     skill.deployments.remove(target.key());
@@ -370,6 +416,7 @@ impl Manager {
                         root: Some(root),
                         method: used,
                         hash: current_hash.clone(),
+                        secure_hash: Some(current_secure_hash.clone()),
                     },
                 );
             }
@@ -457,8 +504,12 @@ impl Manager {
                 &mut skill,
                 &destination,
                 &destination,
-                &targets,
-                manifest.settings.sync_method,
+                SyncOptions {
+                    desired: &targets,
+                    method: manifest.settings.sync_method,
+                    only_target: None,
+                    force_replace: false,
+                },
                 &mut transaction,
             )?;
             manifest.skills.push(skill.clone());
@@ -488,8 +539,12 @@ impl Manager {
             skill,
             &managed,
             &managed,
-            &desired,
-            manifest.settings.sync_method,
+            SyncOptions {
+                desired: &desired,
+                method: manifest.settings.sync_method,
+                only_target: Some(target),
+                force_replace: false,
+            },
             &mut transaction,
         );
         self.finish(&manifest, transaction, result)
@@ -522,12 +577,7 @@ impl Manager {
             .tempdir_in(&root)?;
         copy_skill(managed, &staging.path().join("skill"))?;
         let mut skill_total = 0;
-        directory_size(
-            &staging.path().join("skill"),
-            &mut skill_total,
-            &mut 0,
-            0,
-        )?;
+        directory_size(&staging.path().join("skill"), &mut skill_total, &mut 0, 0)?;
         if backup_total.saturating_add(skill_total) > MAX_BACKUP_TOTAL {
             return Err(invalid("备份总容量已达到 2 GiB 上限，请先删除旧备份"));
         }
@@ -536,7 +586,7 @@ impl Manager {
             created_at: now(),
             reason: reason.into(),
             skill: skill.clone(),
-            hash: hash(&staging.path().join("skill"))?,
+            hash: secure_hash(&staging.path().join("skill"))?,
         };
         fs::write(
             staging.path().join("meta.json"),
@@ -603,9 +653,13 @@ impl Manager {
         {
             return Err(invalid("Skill 来源或本地内容已变化，更新未覆盖本地修改"));
         }
+        let previous_secure_hash = secure_hash(&managed)?;
         for target in TARGETS {
             if skill.deployments.contains_key(target.key()) {
                 self.check_owned(skill, target, &managed)?;
+                if let Some(deployment) = skill.deployments.get_mut(target.key()) {
+                    deployment.secure_hash = Some(previous_secure_hash.clone());
+                }
             }
         }
         let next_hash = hash(source_path)?;
@@ -622,8 +676,12 @@ impl Manager {
                 skill,
                 &managed,
                 &managed,
-                &desired,
-                manifest.settings.sync_method,
+                SyncOptions {
+                    desired: &desired,
+                    method: manifest.settings.sync_method,
+                    only_target: None,
+                    force_replace: false,
+                },
                 &mut transaction,
             )?;
             skill.content_hash = next_hash;
@@ -641,6 +699,7 @@ impl Manager {
         ensure_root(&old_root)?;
         ensure_root(&new_root)?;
         let moving = settings.location != manifest.settings.location;
+        let force_replace = moving || settings.sync_method != manifest.settings.sync_method;
         if moving {
             distinct(&old_root, &new_root)?;
         }
@@ -671,8 +730,12 @@ impl Manager {
                     skill,
                     &old,
                     &new,
-                    &desired,
-                    settings.sync_method,
+                    SyncOptions {
+                        desired: &desired,
+                        method: settings.sync_method,
+                        only_target: None,
+                        force_replace,
+                    },
                     &mut transaction,
                 )?;
                 if moving {
@@ -715,7 +778,8 @@ impl Manager {
             super::remote::validate_repo(&source.repo)?;
             relative_path(&source.path)?;
         }
-        if hash(&root.join("skill"))? != entry.hash {
+        let skill_path = root.join("skill");
+        if secure_hash(&skill_path)? != entry.hash && hash(&skill_path)? != entry.hash {
             return Err(invalid("备份内容校验失败"));
         }
         Ok(entry)

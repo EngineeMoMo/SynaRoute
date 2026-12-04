@@ -3,6 +3,7 @@ pub mod export;
 mod files;
 mod manager;
 mod model;
+mod ownership;
 mod remote;
 
 #[cfg(test)]
@@ -12,8 +13,7 @@ mod tests;
 mod export_tests;
 
 #[cfg(test)]
-#[path = "../../../output/skills-security-review/skills_audit.rs"]
-mod audit_review;
+mod security_regression_tests;
 
 use crate::error::{AppError, AppResult};
 use std::sync::Mutex;

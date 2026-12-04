@@ -292,6 +292,53 @@ pub fn hash(path: &Path) -> AppResult<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
+pub fn secure_hash(path: &Path) -> AppResult<String> {
+    let files = files_in(path)?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 65536];
+    let mut total = 0u64;
+    digest.update(b"SynaRoute/skills/tree-hash/v1\0");
+    digest.update((files.len() as u64).to_be_bytes());
+    for file in files {
+        let relative = file
+            .strip_prefix(path)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let relative = relative.as_bytes();
+        digest.update((relative.len() as u64).to_be_bytes());
+        digest.update(relative);
+
+        let mut source = File::open(file)?;
+        let expected_size = source.metadata()?.len();
+        total = total
+            .checked_add(expected_size)
+            .ok_or_else(|| invalid("Skill 大小超出限制"))?;
+        if expected_size > MAX_FILE || total > MAX_TOTAL {
+            return Err(invalid("Skill 大小超过限制"));
+        }
+        digest.update(expected_size.to_be_bytes());
+        let mut size = 0u64;
+        loop {
+            let count = source.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            size = size
+                .checked_add(count as u64)
+                .ok_or_else(|| invalid("Skill 文件过大"))?;
+            if size > expected_size || size > MAX_FILE {
+                return Err(invalid("Skill 文件在读取时发生变化"));
+            }
+            digest.update(&buffer[..count]);
+        }
+        if size != expected_size {
+            return Err(invalid("Skill 文件在读取时发生变化"));
+        }
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 pub fn copy_skill(source: &Path, destination: &Path) -> AppResult<()> {
     let files = files_in(source)?;
     fs::create_dir(destination)?;

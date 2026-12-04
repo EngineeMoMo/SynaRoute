@@ -2,13 +2,12 @@ use super::{files::*, manager::Manager, model::TARGETS};
 use crate::error::AppResult;
 use std::fs::File;
 use std::io::{Cursor, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use zip::write::SimpleFileOptions;
 
 pub struct SkillArchive {
     pub filename: String,
     bytes: Vec<u8>,
-    protected_roots: Vec<PathBuf>,
 }
 
 fn sensitive_export_path(relative: &str) -> bool {
@@ -104,17 +103,14 @@ pub fn build(manager: &Manager, id: &str) -> AppResult<SkillArchive> {
     if bytes.len() > MAX_DOWNLOAD {
         return Err(invalid("Skill ZIP 超过 64 MiB 限制"));
     }
-    let mut protected_roots = vec![manager.data.clone(), root];
-    protected_roots.extend(TARGETS.map(|target| manager.target_root(target)));
     Ok(SkillArchive {
         filename: format!("{}.zip", skill.directory),
         bytes,
-        protected_roots,
     })
 }
 
 impl SkillArchive {
-    pub fn save(&self, path: &Path) -> AppResult<String> {
+    pub fn save(&self, manager: &Manager, path: &Path) -> AppResult<String> {
         if !path.is_absolute()
             || path.components().any(|part| part == Component::ParentDir)
             || !path
@@ -128,7 +124,10 @@ impl SkillArchive {
             .parent()
             .ok_or_else(|| invalid("无效的保存目录"))?
             .canonicalize()?;
-        for root in &self.protected_roots {
+        let manifest = manager.load()?;
+        let mut protected_roots = vec![manager.data.clone(), manager.root(&manifest.settings)];
+        protected_roots.extend(TARGETS.map(|target| manager.target_root(target)));
+        for root in protected_roots {
             if root.exists() && parent.starts_with(root.canonicalize()?) {
                 return Err(invalid("ZIP 不能保存到应用数据或 Skill 同步目录中"));
             }
@@ -162,5 +161,5 @@ pub async fn export_skill_zip(app: tauri::AppHandle, id: String) -> AppResult<Op
     let path = path
         .into_path()
         .map_err(|error| invalid(error.to_string()))?;
-    super::local(move |_| archive.save(&path).map(Some)).await
+    super::local(move |manager| archive.save(&manager, &path).map(Some)).await
 }
