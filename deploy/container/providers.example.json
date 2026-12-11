@@ -1,0 +1,7 @@
+[
+  {
+    "vendor": "xingchenagi",
+    "models": ["Xing4.1-Preview"],
+    "secretFile": "provider_key"
+  }
+]

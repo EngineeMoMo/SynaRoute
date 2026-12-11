@@ -47,7 +47,7 @@ mod perf_probe;
 mod service;
 mod update_watch; // 定时检查更新（30 分钟一轮）；为什么在后端见该文件模块注释
 mod workdirs;
-
+#[cfg(target_os = "linux")] pub mod headless;
 use error::AppResult;
 use mcp::McpManager;
 use model::*;

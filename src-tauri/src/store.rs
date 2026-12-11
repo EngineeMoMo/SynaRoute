@@ -348,10 +348,10 @@ impl Store {
         }
     }
 
-    pub fn init() -> AppResult<Self> {
-        let data_dir = data_dir::app_data_dir()?;
-        std::fs::create_dir_all(&data_dir)?;
+    pub fn init() -> AppResult<Self> { Self::open_in(data_dir::app_data_dir()?) }
 
+    pub(crate) fn open_in(data_dir: PathBuf) -> AppResult<Self> {
+        std::fs::create_dir_all(&data_dir)?;
         let config_path = data_dir.join("config.json");
         let secrets_path = data_dir.join("secrets.enc");
 

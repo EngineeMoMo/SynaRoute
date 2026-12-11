@@ -462,6 +462,11 @@ pub fn builtin_seed() -> Vec<Vendor> {
             OpenaiChat,
             vec![],
         ),
+        mk("nvidia", "NVIDIA API Catalog", "https://integrate.api.nvidia.com/v1", OpenaiChat, vec![]),
+        mk("modelscope", "魔搭 ModelScope", "https://api-inference.modelscope.cn/v1", OpenaiChat, vec![]),
+        mk("xingchenagi", "星辰 XingChenAGI", "https://api-maas.teleai.com.cn/v1", OpenaiChat, vec![pm_unknown("Xing4.1-Preview", "Xing4.1-Preview")]),
+        mk("moonshot-global", "Moonshot Kimi (Global)", "https://api.moonshot.ai/v1", OpenaiChat, vec![]),
+        mk("siliconflow-global", "SiliconFlow (Global)", "https://api.siliconflow.com/v1", OpenaiChat, vec![]),
         // ==================== 本机推理 ====================
         mk(
             "ollama",

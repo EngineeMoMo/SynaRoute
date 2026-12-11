@@ -270,6 +270,9 @@ export const BRANDS: Brand[] = [
   },
 
   // ---------------- 聚合 / 中转 / 托管 ----------------
+  { key: "nvidia", label: "NVIDIA API Catalog", labelEn: "NVIDIA API Catalog", group: "official", color: "#76B900", keywords: ["nvidia"] },
+  { key: "modelscope", label: "魔搭 ModelScope", labelEn: "ModelScope", group: "gateway", color: "#624AFF", keywords: ["modelscope", "魔搭"] },
+  { key: "xingchenagi", label: "星辰 XingChenAGI", labelEn: "XingChenAGI", group: "china", color: "#3159BD", keywords: ["xingchenagi", "teleai", "星辰"] },
   {
     key: "openrouter",
     label: "OpenRouter",

@@ -178,6 +178,11 @@ fn presented_token(req: &Request<Incoming>) -> Option<String> {
     (!v.is_empty()).then(|| v.to_string())
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn matches_token(req: &Request<Incoming>, expected: &str) -> bool {
+    !expected.is_empty() && presented_token(req).is_some_and(|token| constant_time_eq(&token, expected))
+}
+
 /// 开启局域网时预先备好令牌。由 `ProxyManager::start` 在 `lan_exposure` 为真时调用。
 ///
 /// 不这么做的话，令牌要等**第一个局域网请求被拒**时才生成 —— 而在那之前用户完全

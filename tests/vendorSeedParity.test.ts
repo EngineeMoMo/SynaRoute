@@ -110,6 +110,12 @@ describe("内置厂商清单：Rust 与演示数据不得分叉", () => {
     expect(mismatched, mismatched.join("\n")).toEqual([]);
   });
 
+  it("新增预设使用各自平台和地区的端点，不重定向现有国内 Key", () => {
+    for (const [id, host] of Object.entries({ nvidia: "integrate.api.nvidia.com", modelscope: "api-inference.modelscope.cn", xingchenagi: "api-maas.teleai.com.cn", moonshot: "api.moonshot.cn", "moonshot-global": "api.moonshot.ai", siliconflow: "api.siliconflow.cn", "siliconflow-global": "api.siliconflow.com" })) {
+      expect(rust.find((vendor) => vendor.id === id)).toEqual({ id, url: `https://${host}/v1`, proto: "openai_chat" });
+    }
+  });
+
   it("`custom` 排在最后（它是「以上都不是」的兜底项）", () => {
     expect(rust.at(-1)?.id).toBe("custom");
     expect(MOCK_VENDORS.at(-1)?.id).toBe("custom");

@@ -1,0 +1,24 @@
+services:
+  synaroute:
+    image: ${SYNAROUTE_IMAGE:?set SYNAROUTE_IMAGE to the published image and tag or digest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    volumes:
+      - type: bind
+        source: ./providers.json
+        target: /etc/synaroute/providers.json
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [client_token, provider_key]
+secrets:
+  client_token:
+    file: ./private/client_token
+  provider_key:
+    file: ./private/provider_key

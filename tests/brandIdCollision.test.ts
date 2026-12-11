@@ -59,6 +59,8 @@ function builtinVendorIds(): string[] {
 const ID_TO_BRAND: Record<string, string> = {
   "meta-llama": "meta",
   "azure-openai": "azure",
+  "moonshot-global": "moonshot",
+  "siliconflow-global": "siliconflow",
   ernie: "baidu",
 };
 
