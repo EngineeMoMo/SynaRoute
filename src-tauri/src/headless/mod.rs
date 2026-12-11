@@ -37,7 +37,7 @@ async fn handle(
         return Ok(reply(StatusCode::UNAUTHORIZED));
     }
     let allowed = match *request.method() {
-        Method::GET => path == "/v1/models",
+        Method::GET => matches!(path, "/v1/models" | "/clients/opencode/config"),
         Method::POST => matches!(
             path,
             "/v1/chat/completions" | "/v1/messages" | "/v1/messages/count_tokens" | "/v1/responses"
@@ -46,6 +46,22 @@ async fn handle(
     };
     if !allowed || request.uri().query().is_some() {
         return Ok(reply(StatusCode::NOT_FOUND));
+    }
+    if path == "/clients/opencode/config" {
+        let authority = request.headers().get(hyper::header::HOST).and_then(|host| host.to_str().ok())
+            .and_then(|host| host.parse::<hyper::http::uri::Authority>().ok());
+        let port = authority.and_then(|host| if host.as_str() == host.host() { Some(80) } else { host.port_u16() });
+        let Some(port) = port.filter(|port| *port != 0) else { return Ok(reply(StatusCode::BAD_REQUEST)) };
+        let result = crate::opencode::profile(&store, port, crate::opencode::ClientAuth::Container);
+        let (status, value) = match result {
+            Ok(profile) => (StatusCode::OK, profile),
+            Err(error) => (StatusCode::UNPROCESSABLE_ENTITY, serde_json::json!({"error": error.to_string()})),
+        };
+        let mut response = reply(status);
+        response.headers_mut().insert(hyper::header::CONTENT_TYPE, "application/json".parse().unwrap());
+        response.headers_mut().insert(hyper::header::CACHE_CONTROL, "no-store".parse().unwrap());
+        *response.body_mut() = proxy::full_body(Bytes::from(value.to_string()));
+        return Ok(response);
     }
     let inbound = std::mem::take(request.headers_mut());
     for name in [

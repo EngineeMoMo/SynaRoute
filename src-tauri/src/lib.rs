@@ -19,6 +19,7 @@ mod mcp;
 pub mod native_acceptance;
 mod model;
 mod notification;
+mod opencode;
 mod portable;
 mod pricing;
 mod proc;
@@ -1210,6 +1211,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
         ))
+        .manage(opencode::Gateway::new(store.clone()))
         .manage(AppState { store, proxy, mcp })
         .setup(|app| {
             build_tray(app.handle())?;
@@ -1312,6 +1314,7 @@ pub fn run() {
             set_proxy_port,
             apply_tool_config,
             get_tool_config_preview,
+            opencode::opencode_listener, opencode::opencode_profile,
             restore_tool_config,
             switch_to_official,
             list_events,
@@ -1420,6 +1423,7 @@ pub fn run() {
                 // **不还原客户端配置**：那是 FR-029 的取舍，退出即还原会让下次启动多绕一圈重写，
                 // 且中间有窗口期客户端指向死端口。下次启动会按上面的快照自动恢复。
                 let stopped = state.proxy.stop_all();
+                app.state::<opencode::Gateway>().stop();
                 state.mcp.stop();
                 if stopped > 0 {
                     tracing::info!("退出前已优雅停止 {stopped} 个分类的代理");

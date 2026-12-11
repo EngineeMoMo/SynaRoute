@@ -5,6 +5,7 @@ import { useStore } from "@/store";
 import { useProxyStates } from "@/lib/proxyStates";
 import { KeyCard } from "@/components/KeyCard";
 import { ProxyStatusBar } from "@/components/ProxyStatusBar";
+import { OpenCodeAccess } from "@/components/OpenCodeAccess";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
@@ -242,6 +243,7 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
           </Tooltip>
         </header>
         <ProxyStatusBar proxy={proxy} />
+        {activeCategory === "codex" && <OpenCodeAccess />}
       </section>
 
 

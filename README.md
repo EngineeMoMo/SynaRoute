@@ -70,6 +70,8 @@ SynaRoute 在 `127.0.0.1` 上起一个本地代理端口，客户端把请求发
 
 只需要代理、不需要桌面窗口时，可使用[容器部署指南](deploy/container/README.md)。容器与桌面端共用 Rust 路由引擎和厂商预设；不运行托盘、MCP 或客户端配置接管，也不会读取桌面密钥库。
 
+**OpenCode 2.x** 可直接复用现有模型池，无需新增厂商 Key。容器通过鉴权后的 `GET /clients/opencode/config` 导出配置；桌面端在 **Codex → 接入 OpenCode 2.x** 启动独立监听，不会改写 Codex 配置。模型选择与验证命令见[客户端接入说明](deploy/container/README.md#接入-opencode-2x)。
+
 ## 从源码构建
 
 需要 [Node.js](https://nodejs.org/) 20 或 22+（建议使用 LTS）、[Rust](https://rustup.rs/) 稳定版，以及 Windows 上的 MSVC 工具链。

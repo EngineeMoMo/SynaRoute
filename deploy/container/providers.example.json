@@ -1,7 +1,7 @@
 [
   {
-    "vendor": "xingchenagi",
-    "models": ["Xing4.1-Preview"],
+    "vendor": "openai",
+    "models": ["REPLACE_WITH_YOUR_MODEL_ID"],
     "secretFile": "provider_key"
   }
 ]

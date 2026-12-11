@@ -267,6 +267,10 @@ export const api = {
     call<void>("save_brain_config", { config }, () => mockBridge.saveBrainConfig(config)),
 
   // ---- 代理生命周期（FR-019） ----
+  openCodeListener: (action: "status" | "start" | "stop") =>
+    call<number | null>("opencode_listener", { action }, () => action === "status" ? null : desktopOnly()),
+  openCodeProfile: () => call<Record<string, unknown>>("opencode_profile", undefined, desktopOnly),
+
   getProxyState: (categoryId: CategoryType) =>
     call<ProxyState>("get_proxy_state", { categoryId }, () => mockBridge.getProxyState(categoryId)),
 

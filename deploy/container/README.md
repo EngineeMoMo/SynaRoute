@@ -11,19 +11,30 @@
 
 新增上游时，在 Compose 的顶层 `secrets` 和服务的 `secrets` 中都声明对应文件，再在 JSON 中用 `secretFile` 引用。密钥文件名只接受字母、数字、下划线和连字符。内置厂商不接受端点覆盖。自定义厂商使用 `"vendor":"custom"`，另填 `baseUrl`（HTTPS，或本容器回环 HTTP）和 `protocol`（`anthropic`、`openai_chat`、`openai_responses`）。容器内 `localhost` 不指向宿主机。云厂商如需部署专属端点或特殊鉴权，须先确认协议兼容。
 
-## 已核对的新增厂商
+## 接入 OpenCode 2.x
 
-参考 `farion1231/cc-switch` 固定提交 `e34b91cfcf0a477df48b11492f1160c96b275fb7` 的 `src/config/opencodeProviderPresets.ts`，仅对照平台名称、官方服务端点和协议；未引入赞助链接、OAuth 凭据或第三方代码。
+OpenCode 是调用 SynaRoute 的客户端，不是新的 Key 厂商。将 `providers.example.json` 中的模型占位符换成账户实际可用的模型。路由服务根据 `/v1/models` 使用的同一份模型清单生成 OpenCode 原生配置，不指定默认模型，也不导出任何密钥。参考 cc-switch `deb12b5` 的 OpenCode V1/V2 区分；这里使用 OpenCode 2.x 的 `providers` 格式，用官方 2.5.1 CLI 验收，不适用于 1.x。
 
-| 厂商 ID | 平台 | OpenAI Chat 兼容 Base URL |
-| --- | --- | --- |
-| `nvidia` | NVIDIA API Catalog | `https://integrate.api.nvidia.com/v1` |
-| `modelscope` | 魔搭 ModelScope | `https://api-inference.modelscope.cn/v1` |
-| `xingchenagi` | 星辰 XingChenAGI | `https://api-maas.teleai.com.cn/v1` |
-| `moonshot-global` | Moonshot Kimi 国际站 | `https://api.moonshot.ai/v1` |
-| `siliconflow-global` | SiliconFlow 国际站 | `https://api.siliconflow.com/v1` |
+在 Compose 部署目录执行（POSIX shell，端口按宿主机实际映射调整）。最后一行只显示 JSON，不写客户端文件：
 
-国内站与国际站作为独立预设，升级不会把原有 Key 改投另一个域名。除星辰外不预填模型，避免假设你的账户有权使用特定模型。
+```sh
+export SYNAROUTE_CLIENT_TOKEN="$(docker compose exec -T synaroute cat /run/secrets/client_token)"
+printf 'Authorization: Bearer %s\n' "$SYNAROUTE_CLIENT_TOKEN" |
+  curl --fail --silent --show-error -H @- http://127.0.0.1:8787/clients/opencode/config
+```
+
+在运行 OpenCode 的项目中，新建 `opencode.json` 时可使用整份输出；已有 `opencode.json(c)` 时只合并 `providers.synaroute`，保留其他 provider、默认模型、注释和凭据。如果同名项已用于其他代理，改用未占用的 provider ID。不要把 `private/provider_key` 交给 OpenCode。在同一终端执行：
+
+```sh
+opencode models --standalone
+opencode run --standalone -m 'synaroute/<上一步列出的模型ID>' '你好'
+```
+
+交互模式可运行 `opencode --standalone`，在 `/models` 中选择相应模型。使用独立进程是为了让 OpenCode 读到当前终端的令牌。模型或端口变更后重新导出。停用时撤下这一个 provider 并 `unset SYNAROUTE_CLIENT_TOKEN`，无需修改 Codex 或厂商 Key。
+
+桌面源码构建的版本也可在 **Codex → 接入 OpenCode 2.x** 启停独立的回环监听、复制配置，不必启动或接管 Codex。桌面配置里的 `synaroute-local` 只是回环占位符，不是厂商 Key；不能用它访问 Docker。
+
+**升级兼容：** 旧版容器配置的五个已撤回厂商 ID 仍按原端点解析，不会切换地区或改写密钥；新配置不再推荐它们。桌面已有的被引用或自定义过的条目保留为可编辑厂商，未使用且未修改的预设移除。
 
 ## 更新、回滚与测试
 
@@ -31,6 +42,6 @@
 
 有离线镜像归档时，先核对发布回执的 SHA-256，再运行 `docker load -i <镜像.tar>`。将 `.env` 的 `SYNAROUTE_IMAGE` 设为 `Loaded image:` 后打印的本地标签，执行 `docker compose up -d --pull never --wait`，不需要连接镜像仓库。
 
-只开放 `GET /v1/models` 和四个 JSON POST 端点：`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/messages/count_tokens`。使用 Bearer 或 `x-api-key` 客户端令牌；包括回环请求也须鉴权。客户端请使用回环 Host，不接受任意域名。
+除就绪探针外，只开放 `GET /v1/models`、`GET /clients/opencode/config` 和四个 JSON POST 端点：`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/messages/count_tokens`。使用 Bearer 或 `x-api-key` 客户端令牌；包括回环请求也须鉴权。客户端请使用回环 Host，不接受任意域名。
 
-从仓库根目录运行 `docker build -t synaroute:local .`，再运行 `node scripts/smoke-container.mjs synaroute:local`。冒烟使用临时配置、模拟上游和随机宿主机端口，不调用真实收费账号。
+从仓库根目录运行 `docker build -t synaroute:local .`，再运行 `node scripts/smoke-container.mjs synaroute:local`。冒烟使用临时配置、模拟上游、随机宿主机端口和按摘要固定的官方 OpenCode 容器，不读取本机客户端配置，不调用真实收费账号。

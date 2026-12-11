@@ -19,6 +19,7 @@ const containers = [];
 const client = randomBytes(32).toString("hex");
 const upstream = "fixture-upstream-token";
 const model = "fixture-model";
+const openCodeImage = "ghcr.io/anomalyco/opencode:2.5.1@sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e";
 const fakeServer = `
   const http = require('node:http');
   http.createServer(async (req, res) => {
@@ -28,10 +29,11 @@ const fakeServer = `
     if (req.url === '/v1/models') { res.end(JSON.stringify({object:'list',data:[{id:'${model}',object:'model'}]})); return; }
     const body = JSON.parse(Buffer.concat(chunks));
     if (req.url !== '/v1/chat/completions' || body.model !== '${model}') { res.writeHead(404).end(); return; }
+    if (JSON.stringify(body.messages).includes('OpenCode acceptance')) console.log('OpenCode request reached fixture');
     if (body.stream) {
       res.setHeader('content-type','text/event-stream');
       for (const [delta,reason] of [[{role:'assistant',content:'fixture-stream'},null],[{},'stop']]) {
-        res.write('data: '+JSON.stringify({id:'mock-stream',object:'chat.completion.chunk',model:'${model}',choices:[{index:0,delta,finish_reason:reason}]})+'\\n\\n');
+        res.write('data: '+JSON.stringify({id:'mock-stream',object:'chat.completion.chunk',created:1,model:'${model}',choices:[{index:0,delta,finish_reason:reason}]})+'\\n\\n');
       }
       res.end('data: [DONE]\\n\\n'); return;
     }
@@ -61,7 +63,7 @@ try {
   assert.equal(missing.status, 1, "missing configuration must fail closed");
   assert.match(missing.stderr, /cannot open .*client_token/);
   const unsafeConfig = join(directory, "rejected.json");
-  writeFileSync(unsafeConfig, JSON.stringify([{ vendor: "moonshot-global", baseUrl: "https://untrusted.invalid", models: [model], secretFile: "provider_key" }]));
+  writeFileSync(unsafeConfig, JSON.stringify([{ vendor: "openai", baseUrl: "https://untrusted.invalid", models: [model], secretFile: "provider_key" }]));
   chmodSync(unsafeConfig, 0o444);
   const rejected = spawnSync("docker", ["run", "--rm", "--network=none", ...runtime, "--mount", `type=bind,source=${unsafeConfig},target=/etc/synaroute/providers.json,readonly`, "--mount", `type=bind,source=${secrets},target=/run/secrets,readonly`, image], { encoding: "utf8", timeout: 30000 });
   assert.equal(rejected.status, 1, "a named vendor cannot redirect its credential to another endpoint");
@@ -79,6 +81,22 @@ try {
   assert.equal((await request("/v1/models")).status, 401);
   assert.equal((await request("/v1/models", { headers: { authorization: "Bearer wrong" } })).status, 401);
   const headers = { authorization: `Bearer ${client}`, "content-type": "application/json" };
+  const exportPath = "/clients/opencode/config";
+  assert.equal((await request(exportPath)).status, 401);
+  assert.equal((await request(exportPath, { headers: { ...headers, origin: "https://untrusted.invalid" } })).status, 403);
+  assert.equal((await request(`${exportPath}?other=1`, { headers })).status, 404);
+  assert.equal((await request(exportPath, { method: "POST", headers })).status, 404);
+  const exported = await request(exportPath, { headers });
+  assert.equal(exported.status, 200);
+  assert.equal(exported.headers.get("cache-control"), "no-store");
+  const profile = await exported.json();
+  assert.deepEqual(Object.keys(profile), ["providers"]);
+  assert.deepEqual(Object.keys(profile.providers), ["synaroute"]);
+  const provider = profile.providers.synaroute;
+  assert.equal(provider.settings.baseURL, `${base}/v1`);
+  assert.deepEqual(provider.env, ["SYNAROUTE_CLIENT_TOKEN"]);
+  assert.deepEqual(Object.keys(provider.models), [model]);
+  assert.ok(!JSON.stringify(profile).includes(client) && !JSON.stringify(profile).includes(upstream));
   assert.equal((await request("/mcp", { headers })).status, 404);
   assert.equal((await request("/v1/models", { headers: { ...headers, origin: "https://untrusted.invalid" } })).status, 403);
   const listed = await request("/v1/models", { headers: { "x-api-key": client } });
@@ -96,9 +114,19 @@ try {
   const body = await streamed.text();
   assert.match(body, /fixture-stream/);
   assert.match(body, /data: \[DONE\]/);
+  docker("network", "disconnect", "bridge", router);
+  const file = join(directory, "opencode.json");
+  const internal = docker("exec", router, "sh", "-ec", `printf 'Authorization: Bearer %s\\n' "$(cat /run/secrets/client_token)" | curl -fsS -H @- http://127.0.0.1:8787${exportPath}`);
+  assert.equal(JSON.parse(internal).providers.synaroute.settings.baseURL, "http://127.0.0.1:8787/v1");
+  writeFileSync(file, internal, { flag: "wx", mode: 0o444 });
+  const runClient = (...args) => docker("run", "--rm", "--user", "65532:65532", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--network", `container:${router}`, "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m,mode=1777", "-e", "HOME=/tmp/home", "-e", `SYNAROUTE_CLIENT_TOKEN=${client}`, "--workdir", "/work", "--mount", `type=bind,source=${file},target=/work/opencode.json,readonly`, openCodeImage, ...args);
+  assert.ok(runClient("models", "--standalone").split(/\r?\n/).includes(`synaroute/${model}`), "OpenCode must discover the exported model");
+  const answer = runClient("run", "--standalone", "--format", "json", "-m", `synaroute/${model}`, "OpenCode acceptance");
+  assert.match(answer, /fixture-stream/);
+  assert.match(docker("logs", fixture), /OpenCode request reached fixture/);
   const logs = docker("logs", router);
   assert.ok(!logs.includes(client) && !logs.includes(upstream), "credential in service output");
-  console.log("PASS: fail-closed startup, health, auth, origin, route allowlist, model discovery, JSON and SSE forwarding, credential separation");
+  console.log("PASS: fail-closed startup, auth, origin, route allowlist, model discovery, JSON/SSE, credential separation, OpenCode 2.5.1 models and run");
 } finally {
   for (const container of containers.reverse()) {
     assert.match(container, /^[a-f\d]{64}$/);

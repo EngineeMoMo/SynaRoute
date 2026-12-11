@@ -434,7 +434,7 @@ impl Store {
             (false, 0)
         };
 
-        let mut needs_persist = seeded || migrated_presets || added_vendors > 0;
+        let mut needs_persist = crate::vendors::retired::migrate(config) || seeded || migrated_presets || added_vendors > 0;
 
         // 版本迁移：v1 → v2（余额查询 URL 修正）
         if config.config_version < 2 {

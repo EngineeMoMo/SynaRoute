@@ -87,16 +87,18 @@ impl Provider {
         if self.base_url.is_some() || self.protocol.is_some() {
             return Err(invalid("endpoint overrides require vendor=custom"));
         }
-        let vendor = catalog
+        let (endpoint, protocol) = catalog
             .iter()
             .find(|entry| entry.id == self.vendor)
+            .map(|entry| (entry.default_base_url.as_str(), entry.default_protocol))
+            .or_else(|| crate::vendors::retired::old_endpoint(&self.vendor))
             .ok_or_else(|| invalid("unknown vendor ID"))?;
-        if vendor.default_base_url.contains('{') {
+        if endpoint.contains('{') {
             return Err(invalid(
                 "this vendor requires a resource-specific endpoint; use custom",
             ));
         }
-        Ok((vendor.default_base_url.clone(), vendor.default_protocol))
+        Ok((endpoint.to_owned(), protocol))
     }
 }
 
