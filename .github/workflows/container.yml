@@ -40,8 +40,16 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:sha-$REVISION"
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)" == "$REVISION" ]]; then
-            docker tag "$IMAGE:sha-$REVISION" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
+          fixed="$IMAGE:sha-$REVISION"
+          docker push --platform linux/amd64 "$fixed"
+          docker pull --platform linux/amd64 "$fixed"
+          test "$(docker image inspect "$fixed" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$REVISION"
+          fixed_manifest=$(docker buildx imagetools inspect --raw "$fixed")
+          jq -e '.config.digest and (.manifests == null)' <<< "$fixed_manifest" > /dev/null
+          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          if [[ "$master" == "$REVISION" ]]; then
+            docker tag "$fixed" "$IMAGE:latest"
+            docker push --platform linux/amd64 "$IMAGE:latest"
+            latest_manifest=$(docker buildx imagetools inspect --raw "$IMAGE:latest")
+            test "$fixed_manifest" = "$latest_manifest"
           fi

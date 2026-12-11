@@ -29,6 +29,8 @@
 
 保留旧镜像标签或摘要，然后修改 `.env` 的 `SYNAROUTE_IMAGE`，重新执行 `docker compose pull && docker compose up -d --wait`；恢复旧值并重复此命令即可回滚。配置、密钥由宿主机只读挂载；用量、健康状态和请求日志不跨容器重建保存。更换挂载文件后用 `docker compose up -d --force-recreate --wait` 重新加载。
 
+有离线镜像归档时，先核对发布回执的 SHA-256，再运行 `docker load -i <镜像.tar>`。将 `.env` 的 `SYNAROUTE_IMAGE` 设为 `Loaded image:` 后打印的本地标签，执行 `docker compose up -d --pull never --wait`，不需要连接镜像仓库。
+
 只开放 `GET /v1/models` 和四个 JSON POST 端点：`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/messages/count_tokens`。使用 Bearer 或 `x-api-key` 客户端令牌；包括回环请求也须鉴权。客户端请使用回环 Host，不接受任意域名。
 
 从仓库根目录运行 `docker build -t synaroute:local .`，再运行 `node scripts/smoke-container.mjs synaroute:local`。冒烟使用临时配置、模拟上游和随机宿主机端口，不调用真实收费账号。
