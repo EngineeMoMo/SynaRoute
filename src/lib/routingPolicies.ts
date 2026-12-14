@@ -86,7 +86,7 @@ export interface SensitiveScan {
   limited: boolean;
 }
 
-export const ROUTING_CATEGORIES: CategoryType[] = ["claude-cli", "claude-desktop", "codex"];
+export { ROUTING_CATEGORIES } from "./clientCategories";
 export const ROUTING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export function defaultRoutingPolicy(): CategoryPolicy {
   return { affinity: "off", privacy: { mode: "off", credentials: true, emails: false, phones: false, termsSecret: null, termCount: 0 }, groups: [] };

@@ -897,6 +897,14 @@
     padding-inline: 12px;
   }
 
+  @container route-pulse (min-width: 36.01rem) {
+    .route-pulse-diagram[data-many] .route-pulse-connectors { display: none; }
+    .route-pulse-diagram[data-many] .route-pulse-clients {
+      margin-top: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    }
+  }
+
   .route-pulse-metrics {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

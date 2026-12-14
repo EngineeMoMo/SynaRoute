@@ -34,7 +34,7 @@ opencode run --standalone -m 'synaroute/<上一步列出的模型ID>' '你好'
 
 交互模式可运行 `opencode --standalone`，在 `/models` 中选择相应模型。使用独立进程是为了让 OpenCode 读到当前终端的令牌。模型或端口变更后重新导出。停用时撤下这一个 provider 并 `unset SYNAROUTE_CLIENT_TOKEN`，无需修改 Codex 或厂商 Key。
 
-桌面源码构建的版本也可在 **Codex → 接入 OpenCode 2.x** 启停独立的回环监听、复制配置，不必启动或接管 Codex。桌面配置里的 `synaroute-local` 只是回环占位符，不是厂商 Key；不能用它访问 Docker。
+桌面端在侧栏 **OpenCode** 类别管理自己的 Key 和回环监听，并在本页选择 2.x / 1.x 格式、复制或确认写入配置。它不使用 Codex 池。容器仍从容器自身的模型池导出 2.x 配置，要求 `SYNAROUTE_CLIENT_TOKEN`；桌面端的 `synaroute-local` 不能用来访问 Docker。其他桌面客户端见 [Agent 接入说明](../../docs/agent-access.md)。
 
 **升级兼容：** 旧版容器配置的五个已撤回厂商 ID 仍按原端点解析，不会切换地区或改写密钥；新配置不再推荐它们。桌面已有的被引用或自定义过的条目保留为可编辑厂商，未使用且未修改的预设移除。
 

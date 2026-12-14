@@ -45,7 +45,7 @@ pub(super) fn pick(store: &Store, category: CategoryType, client_model: String) 
         // 没在应用内选过 → 一律透传客户端原值（现状，也是绝大多数用户的路径）。
         return client_model;
     };
-    if category != CategoryType::Codex {
+    if category.meta().tier_rewrite {
         // 见模块头那张表：CLI / 桌面端的名字是客户端自己调度出来的，不是用户的选择。
         return active;
     }

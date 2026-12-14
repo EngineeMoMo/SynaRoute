@@ -87,6 +87,7 @@ pub fn apply(groups: &[crate::store::routing::config::RouteGroup],
         CategoryType::ClaudeCli => apply_claude_cli(endpoint, first),
         CategoryType::Codex => codex::apply(groups, endpoint, models, keys),
         CategoryType::ClaudeDesktop => apply_claude_desktop(groups, endpoint, models, keys),
+        _ => Err(crate::agent_access::explicit_config_required()),
     }
 }
 
@@ -629,9 +630,7 @@ fn claude_mcp_config_paths(category: CategoryType) -> AppResult<Vec<PathBuf>> {
     match category {
         CategoryType::ClaudeCli => Ok(vec![claude_json_path()?]),
         CategoryType::ClaudeDesktop => desktop_mcp_config_paths(),
-        CategoryType::Codex => {
-            Err(AppError::ToolConfig("Codex 不使用 Claude 系 MCP 配置路径".into()))
-        }
+        _ => Err(AppError::ToolConfig("此端不使用 Claude 系 MCP 配置路径".into())),
     }
 }
 
@@ -652,6 +651,7 @@ pub fn register_mcp_client(category: CategoryType, mcp_url: &str, timeout_ms: u6
         // 桌面端走 stdio：它不支持 HTTP transport（见 register_mcp_claude_desktop_at）。
         CategoryType::ClaudeDesktop => register_mcp_claude_desktop(),
         CategoryType::Codex => register_mcp_codex(mcp_url, timeout_ms),
+        _ => Err(AppError::ToolConfig("此端不支持自动注册 MCP".into())),
     }
 }
 
@@ -702,6 +702,7 @@ pub fn unregister_mcp_client(category: CategoryType) -> AppResult<(String, bool)
             Ok((msgs.join("；"), wrote_any))
         }
         CategoryType::Codex => unregister_mcp_codex(),
+        _ => Err(AppError::ToolConfig("此端不支持自动注册 MCP".into())),
     }
 }
 
@@ -721,15 +722,11 @@ pub fn is_mcp_registered(category: CategoryType) -> bool {
             .unwrap_or(false),
         CategoryType::Codex => {
             let Ok(path) = codex::config_path() else { return false };
-            if !path.exists() {
-                return false;
-            }
             let Ok(raw) = std::fs::read_to_string(&path) else { return false };
             let Ok(v) = raw.parse::<toml::Value>() else { return false };
-            v.get("mcp_servers")
-                .and_then(|s| s.get(MCP_CLIENT_NAME))
-                .is_some()
+            v.get("mcp_servers").and_then(|servers| servers.get(MCP_CLIENT_NAME)).is_some()
         }
+        _ => false,
     }
 }
 
@@ -1062,6 +1059,7 @@ pub fn restore(category: CategoryType) -> AppResult<String> {
         CategoryType::ClaudeCli => claude_cli_settings_path()?,
         CategoryType::Codex => codex::config_path()?,
         CategoryType::ClaudeDesktop => return restore_claude_desktop(),
+        _ => return Err(crate::agent_access::explicit_config_required()),
     };
     let mut restored = Vec::new();
     let mut deferred: Option<AppError> = None;
@@ -1436,6 +1434,7 @@ pub fn preview(category: CategoryType, endpoint: &str) -> AppResult<ToolConfigPr
         CategoryType::ClaudeCli => preview_claude_cli(),
         CategoryType::Codex => codex::preview(endpoint),
         CategoryType::ClaudeDesktop => preview_claude_desktop(),
+        _ => Err(crate::agent_access::explicit_config_required()),
     }
 }
 
@@ -3061,6 +3060,7 @@ tool_timeout_sec = 600
             vendor: "test".into(),
             base_url: "https://example.com".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

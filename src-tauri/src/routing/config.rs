@@ -193,7 +193,7 @@ impl CategoryPolicy {
 impl Scene {
     pub fn validate(&self) -> AppResult<()> {
         let mut categories = HashSet::new();
-        if !valid_id(&self.id) || !valid_text(&self.name, 120) || self.routes.is_empty() || self.routes.len() > 3 {
+        if !valid_id(&self.id) || !valid_text(&self.name, 120) || self.routes.is_empty() || self.routes.len() > CategoryType::ALL.len() {
             return Err(invalid("场景名称、ID 或分类范围无效"));
         }
         for row in &self.routes {

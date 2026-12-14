@@ -1,10 +1,8 @@
 // SynaRoute 前端类型定义 —— 与 Rust 后端 IPC 契约对齐（架构文档 §8.2 / §9 ipc 模块）
 
 import type { Lang } from "@/lib/i18n";
-export type { Lang };
-
-/** 三个目标工具分类 */
-export type CategoryType = "claude-cli" | "claude-desktop" | "codex";
+import type { CategoryType } from "./lib/clientCategories";
+export type { CategoryType, Lang };
 
 export type * from "./lib/skillsTypes";
 
@@ -89,6 +87,8 @@ export interface DesktopModelNameReport {
   vendor: string; // 厂商标识
   baseUrl: string;
   protocol: Protocol;
+  /** Optional id of another key whose encrypted credential this key reuses. */
+  credentialRef?: string | null;
   hasSecret: boolean; // 是否已配置密钥（密钥本身不下发前端，NFR-006）
   enabled: boolean;
   /**

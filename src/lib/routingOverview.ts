@@ -101,5 +101,5 @@ export function attemptLabel(attempt: LatestAttempt): "failed" | "streamEstablis
 
 export function connectionReason(reason: string): string {
   const known = ["matches", "missing", "not_pointing", "endpoint_mismatch", "credentials_missing", "profile_override", "legacy_profile", "catalog_missing", "placeholder_armed", "provider_missing", "provider_mismatch", "desktop_not_selected", "deployment_mode", "profile_missing", "unreadable", "invalid_json", "invalid_toml", "path_unavailable"];
-  return `overview.reason.${known.includes(reason) ? reason : "unknown"}`;
+  return `overview.reason.${known.includes(reason) || reason === "manual_config" || reason === "agent_config_changed" ? reason : "unknown"}`;
 }

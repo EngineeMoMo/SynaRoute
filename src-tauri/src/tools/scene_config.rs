@@ -79,6 +79,7 @@ impl PreparedCategory {
                 "stopped" => "代理未运行，只应用本地选项，不改客户端配置",
                 "not_managed" => "客户端未由 SynaRoute 接管，未改客户端配置",
                 "unchanged" => "客户端模型配置已一致，无需写入",
+                "manual" => "仅应用此端的路由设置；请在该端页面确认原生配置",
                 _ => "仅更新模型选择或模型清单，不改登录态、部署模式或历史会话",
             }.into() }
     }
@@ -215,6 +216,7 @@ pub fn prepare(store: &Store, proxy: &ProxyManager, cfg: &AppConfig, category: C
         CategoryType::ClaudeCli => cli_at(category, &claude_cli_settings_path()?, &endpoint, model),
         CategoryType::Codex => codex_at(&codex::config_path()?, &endpoint, &models, groups, &keys, model),
         CategoryType::ClaudeDesktop => { let (normal, third) = claude_desktop_dirs()?; desktop_at(&normal, &third, &endpoint, &models, groups, &keys) }
+        _ => Ok(PreparedCategory::empty(category, "manual")),
     }
 }
 

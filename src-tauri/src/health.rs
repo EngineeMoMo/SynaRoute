@@ -243,7 +243,7 @@ pub async fn check_one(store: &Arc<Store>, key_id: &str) {
     if store.secrets.read().is_locked() {
         return;
     }
-    let secret = store.secrets.read().get(key_id).ok().flatten();
+    let secret = store.secret_for_key(&key).ok().flatten();
     let Some(secret) = secret else {
         // 无密钥无法探测，标记未知
         let _ = store.update_health(
@@ -691,6 +691,7 @@ mod tests {
             // 不可路由地址：万一没被挡住而真去探测，会判 Down —— 让断言能区分两种结果。
             base_url: "http://127.0.0.1:1".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,
@@ -809,6 +810,7 @@ mod tests {
                     vendor: "t".into(),
                     base_url: format!("http://{addr}"),
                     protocol: crate::model::Protocol::Anthropic,
+                    credential_ref: None,
                     has_secret: true,
                     enabled: true,
                     allow_in_aggregate: false,
@@ -883,6 +885,7 @@ mod tests {
                 vendor: "test".into(),
                 base_url: "http://127.0.0.1:1".into(),
                 protocol: Protocol::Anthropic,
+                credential_ref: None,
                 has_secret: false,
                 enabled,
                 allow_in_aggregate: false,
@@ -973,6 +976,7 @@ mod tests {
                 vendor: "test".into(),
                 base_url: "http://127.0.0.1:1".into(),
                 protocol: Protocol::Anthropic,
+                credential_ref: None,
                 has_secret: false,
                 enabled: true,
                 allow_in_aggregate: false,
@@ -1110,6 +1114,7 @@ mod tests {
             vendor: "test".into(),
             base_url: "https://x".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: false,
             enabled: true,
             allow_in_aggregate: false,

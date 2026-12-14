@@ -4,6 +4,7 @@
 // 按序号稳定分派状态（不随机），让每条 Key 每次刷新落在同一状态，改样式时不会误判「没生效」。
 
 import type { CategoryType, ProviderKey } from "@/types";
+import { ROUTING_CATEGORIES } from "./clientCategories";
 import type { CategoryResilience, KeyResilience, ResilienceOverview } from "@/lib/resilience";
 
 const MAX_INFLIGHT = 8;
@@ -35,7 +36,7 @@ export function mockResilienceOverview(
   store: Record<CategoryType, ProviderKey[]>,
 ): ResilienceOverview {
   const cats: CategoryResilience[] = [];
-  for (const cat of ["claude-cli", "claude-desktop", "codex"] as CategoryType[]) {
+  for (const cat of ROUTING_CATEGORIES) {
     let en = 0; // 启用 Key 的位次，停用的传 -1（mockKey 据此把所有 flag 置 false）
     const keys = (store[cat] ?? []).map((k) => mockKey(k, k.enabled ? en++ : -1));
     if (keys.length === 0) continue;

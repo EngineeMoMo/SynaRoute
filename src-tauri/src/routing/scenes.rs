@@ -185,7 +185,7 @@ pub async fn apply_routing_scene(app: tauri::AppHandle, state: tauri::State<'_, 
 }
 #[tauri::command]
 pub async fn sync_routing_clients(state: tauri::State<'_, crate::AppState>, categories: Vec<CategoryType>) -> Result<Vec<SyncResult>, String> {
-    if categories.len() > 3 || categories.iter().collect::<HashSet<_>>().len() != categories.len() { return Err("分类列表无效".into()); }
+    if categories.len() > CategoryType::ALL.len() || categories.iter().collect::<HashSet<_>>().len() != categories.len() { return Err("分类列表无效".into()); }
     let store = state.store.clone(); let proxy = state.proxy.clone();
     tauri::async_runtime::spawn_blocking(move || { let _edit = store.routing_runtime.edit.lock(); scene_config::sync_current(&store, &proxy, &categories) }).await.map_err(|_| "模型同步失败".into())
 }

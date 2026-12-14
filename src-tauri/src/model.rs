@@ -5,114 +5,8 @@ use serde::{Deserialize, Serialize};
 
 #[path = "model/advertise.rs"] pub(crate) mod advertise; // 对外名 + 菜单显示名；来由见该文件模块注释
 
-/// 三个目标工具分类
-///
-/// `Default` = `ClaudeCli`，**仅为 `ProviderKey::default()` 的测试便利**而存在
-/// （见该结构的文档）。业务逻辑里绝不要依赖这个默认值 —— 分类必须来自用户选择，
-/// 猜错会把 Key 写进错误的客户端配置。
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
-pub enum CategoryType {
-    #[default]
-    #[serde(rename = "claude-cli")]
-    ClaudeCli,
-    #[serde(rename = "claude-desktop")]
-    ClaudeDesktop,
-    #[serde(rename = "codex")]
-    Codex,
-}
-
-/// 一个分类的**全部固有属性**（P2-8：查表化）。
-///
-/// 建这张表是为了消灭「同一个属性散落在 8 处 match 里」的局面。散落的代价不是难看，
-/// 而是**加第 4 个分类时漏改一处只会静默走错**：漏了端口就撞端口、漏了协议就发错格式、
-/// 漏了模型名过滤就让桌面端模型选择器变空 —— 每一种都不报错，只在真机上表现为
-/// 「某个分类莫名其妙不好使」。
-///
-/// 表建好之后，`meta()` 是**全仓唯一**的分类属性 match，禁止 `_ =>` 兜底：
-/// 新增分类时编译器就是清单，逼你逐字段回答。这与 `Protocol` 的能力方法是同一条纪律。
-#[derive(Debug, Clone, Copy)]
-pub struct CategoryMeta {
-    pub id: CategoryType,
-    /// 落盘与 IPC 上的字符串形态。**改它等于改磁盘格式**，老配置会读不出来。
-    pub wire_id: &'static str,
-    /// 界面与托盘上的显示名
-    pub display_name: &'static str,
-    /// 代理的默认首选端口。选用冷门段避开常见软件占用（8080/8888/3000/5173/7890/9527…），
-    /// 且三分类连续好记
-    pub default_port: u16,
-    /// 是否参与「档位（快/中/强/最强 = haiku/sonnet/opus/fable）」改写。
-    /// Codex 为 false：它发 GPT 名或应用内下拉覆盖的对外名，落到档位改写会被换成无关档位的真实名。
-    pub tier_rewrite: bool,
-    /// 对外模型名是否受**硬过滤**约束。仅 Claude 桌面端为 true ——
-    /// 不合规的名字会被它从模型列表里静默过滤掉，全被滤掉时选择器为空、
-    /// 打开会话报 ModelsNotDiscoveredError（判据取自 app.asar）
-    pub strict_model_id: bool,
-}
-
-const ROW_CLAUDE_CLI: CategoryMeta = CategoryMeta {
-    id: CategoryType::ClaudeCli,
-    wire_id: "claude-cli",
-    display_name: "Claude CLI",
-    default_port: 47100,
-    tier_rewrite: true,
-    strict_model_id: false,
-};
-
-const ROW_CLAUDE_DESKTOP: CategoryMeta = CategoryMeta {
-    id: CategoryType::ClaudeDesktop,
-    wire_id: "claude-desktop",
-    display_name: "Claude 桌面端",
-    default_port: 47102,
-    tier_rewrite: true,
-    strict_model_id: true,
-};
-
-const ROW_CODEX: CategoryMeta = CategoryMeta {
-    id: CategoryType::Codex,
-    wire_id: "codex",
-    display_name: "Codex",
-    default_port: 47101,
-    tier_rewrite: false,
-    strict_model_id: false,
-};
-
-impl CategoryType {
-    /// 全部分类（遍历用，如聚合 MCP 客户端超时联动需取各分类 total_timeout_ms 的最大值）。
-    pub const ALL: [CategoryType; 3] = [
-        CategoryType::ClaudeCli,
-        CategoryType::ClaudeDesktop,
-        CategoryType::Codex,
-    ];
-
-    /// 本分类的属性行。**全仓唯一的分类属性 match**，禁止 `_ =>` 兜底。
-    ///
-    /// 返回 `&'static` 走的是 rvalue static promotion：`CategoryMeta` 无 Drop、
-    /// 无内部可变性，可安全提升。刻意不写成 `&TABLE[i]` —— 那种形式的常量提升
-    /// 没有语言保证。
-    pub fn meta(self) -> &'static CategoryMeta {
-        match self {
-            CategoryType::ClaudeCli => &ROW_CLAUDE_CLI,
-            CategoryType::ClaudeDesktop => &ROW_CLAUDE_DESKTOP,
-            CategoryType::Codex => &ROW_CODEX,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        self.meta().wire_id
-    }
-
-    /// 界面与托盘显示名
-    pub fn display_name(&self) -> &'static str {
-        self.meta().display_name
-    }
-
-    /// 从字符串解析分类（MCP 工具参数用）。未知值返回 None。
-    pub fn from_str(s: &str) -> Option<Self> {
-        Self::ALL.iter().map(|c| c.meta()).find(|m| m.wire_id == s).map(|m| m.id)
-    }
-}
+mod category;
+pub use category::CategoryType;
 
 /// `Default` = `Anthropic`，理由同 [`CategoryType`]：只为测试构造便利，
 /// 业务侧的协议必须来自用户配置或厂商预设（猜错会用错端点与鉴权头）。
@@ -380,7 +274,7 @@ impl Default for HealthState {
 }
 
 /// 单条厂商 Key。注意：密钥本身不在此结构里（存于加密库，见 secret 模块），
-/// 仅用 has_secret 标记是否已配置，避免密钥经 IPC 下发到前端（NFR-006）。
+/// credential_ref 只保存另一条 Key 的 ID，仍不会把明文经 IPC 下发到前端（NFR-006）。
 ///
 /// `Default` 是为测试便利加的（`ProviderKey { id: ..., ..Default::default() }`）：
 /// 这个结构已有 20 个字段，每加一个就要改动散落各处的测试构造点。
@@ -395,6 +289,11 @@ pub struct ProviderKey {
     pub vendor: String,
     pub base_url: String,
     pub protocol: Protocol,
+    /// Optional reference to another ProviderKey's credential. When set, this key
+    /// keeps its own routing, model list, priority and logs, while forwarding with
+    /// the referenced key's encrypted secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_ref: Option<String>,
     #[serde(default)]
     pub has_secret: bool,
     #[serde(default)]
@@ -2030,7 +1929,7 @@ mod tests {
     /// （表现为某个分类的代理不会随应用启动、托盘菜单里少一项）。
     #[test]
     fn category_all_covers_every_variant() {
-        assert_eq!(CategoryType::ALL.len(), 3);
+        assert_eq!(CategoryType::ALL.len(), 11);
         for c in CategoryType::ALL {
             assert_eq!(c.meta().id, c, "表行的 id 字段与它所属的分类不一致");
         }
@@ -2056,6 +1955,7 @@ mod tests {
             vendor: "custom".into(),
             base_url: "https://x".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

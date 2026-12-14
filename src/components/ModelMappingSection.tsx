@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usesClaudeTiers } from "@/lib/clientCategories";
 import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
@@ -254,7 +255,7 @@ export function ModelMappingSection({
       {/* 档位快捷映射（取自 cc-switch 的 haiku/sonnet/opus/fable 语义，落到运行时代理）。
           仅 Claude CLI / 桌面端有意义：Claude Code 按任务发带档位子串的模型名才触发改写。
           Codex 发 GPT 名匹配不到档位，且若 models 里有 claude-*opus* 之类名字反而会被误改写 → 故 Codex 隐藏。 */}
-      {category !== "codex" && (
+      {usesClaudeTiers(category) && (
         <div>
           <div className="mb-1.5">
             <span className="text-xs font-medium text-text-secondary">{t("editor.tierTitle")}</span>

@@ -231,7 +231,7 @@ pub(super) async fn run(
         ));
     }
     let secret = store
-        .secret_for(&key.id)?
+        .secret_for_key(&key)?
         .filter(|secret| !secret.is_empty())
         .ok_or_else(|| {
             AppError::Invalid(

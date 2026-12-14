@@ -210,7 +210,7 @@ fn desktop_at(
     Ok(ConnectionCheck::new(ConnectionState::Configured, "matches"))
 }
 
-fn connection(category: CategoryType, endpoint: &str) -> ConnectionCheck {
+fn connection(store: &Store, category: CategoryType, port: u16, endpoint: &str) -> ConnectionCheck {
     let result = match category {
         CategoryType::ClaudeCli => claude_cli_settings_path()
             .map_err(|_| "path_unavailable")
@@ -222,6 +222,12 @@ fn connection(category: CategoryType, endpoint: &str) -> ConnectionCheck {
         CategoryType::ClaudeDesktop => claude_desktop_dirs()
             .map_err(|_| "path_unavailable")
             .and_then(|(normal, third)| desktop_at(&normal, &third, endpoint)),
+        _ => match crate::agent_access::managed_current(store, category, port) {
+            Ok(Some(true)) => Ok(ConnectionCheck::new(ConnectionState::Configured, "matches")),
+            Ok(Some(false)) => Ok(ConnectionCheck::new(ConnectionState::NeedsAttention, "agent_config_changed")),
+            Ok(None) => Err("manual_config"),
+            Err(_) => Err("unreadable"),
+        },
     };
     result.unwrap_or_else(|reason| ConnectionCheck::new(ConnectionState::Unknown, reason))
 }
@@ -250,13 +256,13 @@ pub struct RoutingOverview {
 }
 
 pub(crate) fn build(store: &Store, proxy: &ProxyManager) -> RoutingOverview {
-    build_with(store, proxy, connection)
+    build_with(store, proxy, |client, port, endpoint| connection(store, client, port, endpoint))
 }
 
 fn build_with(
     store: &Store,
     proxy: &ProxyManager,
-    check: impl Fn(CategoryType, &str) -> ConnectionCheck,
+    check: impl Fn(CategoryType, u16, &str) -> ConnectionCheck,
 ) -> RoutingOverview {
     // list_keys also refreshes externally edited configuration before reading settings.
     let keys: Vec<_> = CategoryType::ALL
@@ -268,12 +274,13 @@ fn build_with(
     let categories = keys
         .into_iter()
         .map(|(category_id, keys)| {
-            let endpoint = crate::service::expected_endpoint(store, proxy, category_id);
+            let port = crate::service::expected_port(store, proxy, category_id);
+            let endpoint = format!("http://127.0.0.1:{port}");
             let enabled = store.enabled_keys_sorted(category_id);
             CategoryOverview {
                 category_id,
                 running: proxy.is_running(category_id),
-                connection: check(category_id, &endpoint),
+                connection: check(category_id, port, &endpoint),
                 endpoint,
                 key_count: keys.len(),
                 enabled_count: enabled.len(),
@@ -497,7 +504,7 @@ mod tests {
             .route_profiles
             .record(&backup, "alias", "actual-model", true, true, Some(200), 24);
         let proxy = ProxyManager::new(store.clone());
-        let snapshot = build_with(&store, &proxy, |cat, _| {
+        let snapshot = build_with(&store, &proxy, |cat, _, _| {
             ConnectionCheck::new(
                 if cat == CategoryType::Codex {
                     ConnectionState::Unknown
@@ -507,7 +514,7 @@ mod tests {
                 "matches",
             )
         });
-        assert_eq!(snapshot.categories.len(), 3);
+        assert_eq!(snapshot.categories.len(), CategoryType::ALL.len());
         let cli = &snapshot.categories[0];
         assert!(
             !cli.running,

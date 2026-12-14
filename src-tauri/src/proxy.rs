@@ -194,7 +194,6 @@ fn model_gate_key(namespace: &str, model: &str) -> String {
 
 pub struct ProxyManager {
     store: Arc<Store>,
-    local_client_port: Option<u16>,
     running: Mutex<ProxyLifecycle>,
     start_gate: tokio::sync::Mutex<()>,
     pub(crate) settings_gate: tokio::sync::Mutex<()>,
@@ -209,14 +208,11 @@ struct ProxyLifecycle {
 }
 
 impl ProxyManager {
-    pub fn new(store: Arc<Store>) -> Self { Self::with_client_port(store, None) }
-
-    pub(crate) fn with_client_port(store: Arc<Store>, local_client_port: Option<u16>) -> Self {
+    pub fn new(store: Arc<Store>) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT_NS: AtomicU64 = AtomicU64::new(0);
         Self {
             store,
-            local_client_port,
             running: Mutex::new(ProxyLifecycle::default()),
             start_gate: tokio::sync::Mutex::new(()), settings_gate: tokio::sync::Mutex::new(()),
             gate_ns: NEXT_NS.fetch_add(1, Ordering::Relaxed),
@@ -250,16 +246,17 @@ impl ProxyManager {
         for handle in stopped { handle.await; }
         self.running.lock().stopped.retain(|handle| handle.peek().is_none());
         let settings = self.store.get_settings();
-        let lan = self.local_client_port.is_none() && settings.lan_exposure;
+        let lan = !category.explicit_config() && settings.lan_exposure;
         if lan { lan_guard::ensure_token(&self.store); } // 先备好令牌+落事件，否则用户看不到它
 
-        let preferred = self.local_client_port.or_else(|| settings.proxy_ports.get(&category).copied())
+        let preferred = settings.proxy_ports.get(&category).copied()
             .unwrap_or(category.meta().default_port);
-        let bound = proxy_listen::bind_sticky(lan, preferred, PROXY_PORT_FALLBACK_RANGE)
+        let reserved = category.other_ports(&settings.proxy_ports);
+        let bound = proxy_listen::bind_sticky(lan, preferred, PROXY_PORT_FALLBACK_RANGE, &reserved)
             .await
             .map_err(AppError::Proxy)?;
         let port = bound.port;
-        if self.local_client_port.is_none() && settings.proxy_ports.get(&category).copied() != Some(port) {
+        if settings.proxy_ports.get(&category).copied() != Some(port) {
             self.store.set_proxy_port(category, port)?;
         }
 
@@ -311,7 +308,7 @@ impl ProxyManager {
     }
 
     pub fn stop(&self, category: CategoryType) {
-        if self.local_client_port.is_none() { self.store.routing_runtime.reset(category); }
+        self.store.routing_runtime.reset(category);
         let was_running = {
             let mut running = self.running.lock();
             *running.revisions.entry(category).or_default() += 1;
@@ -3123,6 +3120,7 @@ mod tests {
             vendor: "test".into(),
             base_url: base_url.into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

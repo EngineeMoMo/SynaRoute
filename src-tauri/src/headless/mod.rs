@@ -52,7 +52,7 @@ async fn handle(
             .and_then(|host| host.parse::<hyper::http::uri::Authority>().ok());
         let port = authority.and_then(|host| if host.as_str() == host.host() { Some(80) } else { host.port_u16() });
         let Some(port) = port.filter(|port| *port != 0) else { return Ok(reply(StatusCode::BAD_REQUEST)) };
-        let result = crate::opencode::profile(&store, port, crate::opencode::ClientAuth::Container);
+        let result = crate::agent_access::container_profile(&store, port);
         let (status, value) = match result {
             Ok(profile) => (StatusCode::OK, profile),
             Err(error) => (StatusCode::UNPROCESSABLE_ENTITY, serde_json::json!({"error": error.to_string()})),

@@ -82,6 +82,7 @@ const TIER_FAMILY: [(&str, TierPick); 4] = [
 pub(crate) fn configured_tier_models(key: &ProviderKey) -> impl Iterator<Item = &str> {
     TIER_FAMILY
         .into_iter()
+        .filter(move |_| key.category_id.meta().tier_rewrite)
         .filter_map(move |(_, pick)| pick(key).map(|s| s.trim()).filter(|s| !s.is_empty()))
 }
 
@@ -143,6 +144,7 @@ pub(crate) fn advertised_models(key: &ProviderKey) -> Vec<AdvertisedModel> {
             push(&m.real_name, None);
         }
     }
+    if !key.category_id.meta().tier_rewrite { return out; }
     for (family, pick) in TIER_FAMILY {
         if let Some(real) = pick(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
             push(family, Some(real));

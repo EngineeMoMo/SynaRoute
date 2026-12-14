@@ -1,5 +1,6 @@
 import { usePolling } from "@/lib/usePolling"; import { SharedConfigSection } from "@/components/SharedConfigSection";
 import { useEffect, useState, useRef } from "react";
+import { DEFAULT_PORTS, isAgentCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { useStore } from "@/store";
 import { api } from "@/lib/bridge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -416,11 +417,7 @@ export function SettingsPage() {
   // 各分类代理端口的草稿输入（受控），失焦/回车时提交 setProxyPort（落盘+重启代理+重写客户端配置）。
   const [portDrafts, setPortDrafts] = useState<Record<string, string>>({});
   const [savingPort, setSavingPort] = useState<string | null>(null);
-  const PROXY_CATS: { id: CategoryType; def: number }[] = [
-    { id: "claude-cli", def: 47100 },
-    { id: "codex", def: 47101 },
-    { id: "claude-desktop", def: 47102 },
-  ];
+  const PROXY_CATS = ROUTING_CATEGORIES.map((id) => ({ id, def: DEFAULT_PORTS[id] }));
   const commitProxyPort = (cat: CategoryType, raw: string, def: number) => {
     const port = Number(raw);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) {
@@ -445,7 +442,7 @@ export function SettingsPage() {
         showToast(
           "success",
           running
-            ? t("settings.proxyPortSaved", { port: String(bound) })
+            ? t(isAgentCategory(cat) ? "agents.portSaved" : "settings.proxyPortSaved", { port: String(bound) })
             : t("settings.proxyPortSavedStopped", { port: String(bound) }),
         );
       })

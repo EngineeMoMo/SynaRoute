@@ -10,6 +10,7 @@ import { usePolling } from "@/lib/usePolling";
 import { discoverableModels, routingPrimaryKey } from "@/lib/modelSets";
 import { Play, Square, Copy, Waypoints, ArrowRight, AlertTriangle, LogOut } from "lucide-react";
 import { ToolConfigPreviewButton } from "@/components/ToolConfigPreview";
+import { isAgentCategory } from "@/lib/clientCategories";
 
 /** 顶部代理状态条：显示端点、运行状态，提供启停（FR-008/FR-019）+ 主 Key / Codex 模型快切（UX#6/#8） */
 export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
@@ -74,6 +75,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   const running = proxy?.status === "running";
   const endpoint = proxy?.port ? `http://127.0.0.1:${proxy.port}` : "—";
   const isCodex = activeCategory === "codex";
+  const explicit = isAgentCategory(activeCategory);
 
   // 当前主 Key：**首个启用 Key**（非 priority===0），与后端路由和托盘同口径，详见 routingPrimaryKey。
   const primary = routingPrimaryKey(keys);
@@ -289,12 +291,12 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
       </div>
 
       <div className="sr-proxy-bar__actions">
-        <ToolConfigPreviewButton />
+        {!explicit && <ToolConfigPreviewButton />}
         {proxy?.restorePending ? (
           <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.retryRestore")}</Button>
         ) : running ? (
           <>
-            <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
+            {!explicit && <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
               <Button
                 size="sm"
                 variant="ghost"
@@ -303,8 +305,8 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
               >
                 <LogOut size={14} /> {t("proxy.switchToOfficial")}
               </Button>
-            </Tooltip>
-            <Tooltip content={t("proxy.stopTip")} side="bottom">
+            </Tooltip>}
+            <Tooltip content={t(explicit ? "agents.stopTip" : "proxy.stopTip")} side="bottom">
               <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>
                 <Square size={14} /> {t("proxy.stop")}
               </Button>

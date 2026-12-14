@@ -52,6 +52,7 @@ import type { CategoryPolicy, RoutingPolicyView, RoutingSaveResult, RoutingScene
 import { mockBridge } from "./mockData";
 import { createSkillsApi } from "./bridge.skills";
 import type { AgentClient, AgentSessionList } from "./agentSessions";
+import type { AgentConfigAction, AgentConfigView, ConfigAgent } from "./agentAccess";
 import type { ActiveRequest, RequestStopResult, RouteActivity } from "./activeRequests";
 import type { KeyChatRequest, KeyChatReply, KeyChatStarted } from "./keyChat";
 import type { EventCursor, EventDelta } from "./eventFeed";
@@ -174,6 +175,10 @@ export const api = {
   saveSecret: (keyId: string, secret: string) =>
     call<void>("save_secret", { keyId, secret }, () => mockBridge.saveSecret(keyId, secret)),
 
+  // 让当前 Key 引用另一条 Key 的加密密钥，不把明文带回前端。
+  setSecretReference: (keyId: string, sourceId: string | null) =>
+    call<void>("set_secret_reference", { keyId, sourceId }, () => mockBridge.setSecretReference(keyId, sourceId)),
+
   // synaroute:// 深链接一键导入：确认框挂载时拉预览（不含密钥）、确认落盘、取消丢弃。
   deeplinkImportPeek: () =>
     call<DeeplinkImportPreview | null>("deeplink_import_peek", undefined, async () => null),
@@ -267,9 +272,8 @@ export const api = {
     call<void>("save_brain_config", { config }, () => mockBridge.saveBrainConfig(config)),
 
   // ---- 代理生命周期（FR-019） ----
-  openCodeListener: (action: "status" | "start" | "stop") =>
-    call<number | null>("opencode_listener", { action }, () => action === "status" ? null : desktopOnly()),
-  openCodeProfile: () => call<Record<string, unknown>>("opencode_profile", undefined, desktopOnly),
+  agentConfig: (agent: ConfigAgent, action: AgentConfigAction, revision?: string) =>
+    call<AgentConfigView>("agent_config", { agent, action, revision }, desktopOnly),
 
   getProxyState: (categoryId: CategoryType) =>
     call<ProxyState>("get_proxy_state", { categoryId }, () => mockBridge.getProxyState(categoryId)),
@@ -282,7 +286,7 @@ export const api = {
 
   // 设置某分类代理的首选端口（粘滞固定）：持久化 → 重启代理绑新端口 → 重写客户端 config
   setProxyPort: (categoryId: CategoryType, port: number) =>
-    call<ProxyState>("set_proxy_port", { categoryId, port }, () => mockBridge.getProxyState(categoryId)),
+    call<ProxyState>("set_proxy_port", { categoryId, port }, () => mockBridge.setProxyPort(categoryId, port)),
 
   // 生成/写入目标工具接入配置（FR-008，会先备份，dev-hard-rules）
   applyToolConfig: (categoryId: CategoryType) =>

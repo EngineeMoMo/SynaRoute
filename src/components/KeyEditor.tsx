@@ -13,6 +13,8 @@ import { isValidBudget, parseBudget } from "@/lib/budget";
 import { BudgetField } from "@/components/BudgetField";
 import { CustomHeadersField } from "@/components/CustomHeadersField";
 import { ModelMappingSection, type TierValues } from "@/components/ModelMappingSection";
+import { usesClaudeTiers } from "@/lib/clientCategories";
+import { KeyCredentialInput, type CredentialDraft } from "@/components/KeyCredentialInput";
 import type {
   BalanceQuery,
   BalanceResult,
@@ -28,7 +30,7 @@ import {
   amountForUnit,
 } from "@/lib/tokenUnit";
 import { balanceFingerprint, formatBalanceAmount } from "@/lib/balance";
-import { X, RefreshCw, Plus, Eye, EyeOff, Download, AlertTriangle, Wallet, ChevronRight } from "lucide-react";
+import { X, RefreshCw, Plus, Download, AlertTriangle, Wallet, ChevronRight } from "lucide-react";
 
 interface KeyEditorProps {
   initial: ProviderKey | null; // null = 新增
@@ -126,6 +128,7 @@ function defaultBalanceQuery(): BalanceQuery {
 /** 新增/编辑 Key 抽屉面板（FR-002/004/005/006） */
 export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
   const activeCategory = useStore((s) => s.activeCategory);
+  const keyCategory = initial?.categoryId ?? activeCategory;
   const loadCategory = useStore((s) => s.loadCategory);
   const storeCheckHealth = useStore((s) => s.checkHealth);
   const vendors = useStore((s) => s.vendors);
@@ -156,9 +159,12 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
   const [vendor, setVendor] = useState(initial?.vendor ?? "custom");
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? "");
   const [protocol, setProtocol] = useState<Protocol>(initial?.protocol ?? "anthropic");
-  const [secret, setSecret] = useState("");
-  const [showSecret, setShowSecret] = useState(false);
-  const [revealing, setRevealing] = useState(false);
+  const [credential, setCredential] = useState<CredentialDraft>({
+    secret: "",
+    secretLoadedFromVault: false,
+    credentialRef: initial?.credentialRef ?? null,
+  });
+  const { secret, secretLoadedFromVault, credentialRef } = credential;
   // 空 = 不发送该字段(同下方 timeoutMs)。刻意**不预填 1.0**:那会让每条 Key 都带一个用户没配过的采样参数,而同协议直通到 Responses 上游时它原样发出即 400(见 proxy.rs 的 `skip_sampling`)。
   const [temperature, setTemperature] = useState<number | "">(initial?.params.temperature ?? "");
   // 请求超时(ms):空 = 未设(后端默认 30000),服务非流式转发、慢厂商可调大;健康探测/拉模型后端固定封顶 30s,大脑聚合用大脑页「总超时」——均不受此值放大影响。
@@ -276,7 +282,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       return;
     }
     // 新增 Key 未保存时无密钥、无真实 id：用编辑中的草稿直接探测
-    if (isNew && !secret) {
+    if (isNew && !secret && !credentialRef) {
       setError(t("editor.errNeedSecret"));
       return;
     }
@@ -287,12 +293,13 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       const draft: ProviderKey = {
         id: draftId,
         // 同 buildDraftKey：探测用的草稿也要跟随 Key 自己的分类，不跟随当前页。
-        categoryId: initial?.categoryId ?? activeCategory,
+        categoryId: keyCategory,
         name: name.trim() || draftId,
         vendor,
         baseUrl: baseUrl.trim(),
         protocol,
-        hasSecret: initial?.hasSecret || secret.length > 0,
+        credentialRef,
+        hasSecret: Boolean(credentialRef || initial?.hasSecret || secret),
         enabled: initial?.enabled ?? true,
         priority: initial?.priority ?? 999,
         params: { ...initial?.params, temperature: typeof temperature === "number" ? temperature : undefined, timeoutMs: typeof timeoutMs === "number" && timeoutMs >= 1000 ? timeoutMs : undefined },
@@ -313,22 +320,6 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
     } finally {
       setFetching(false);
     }
-  };
-
-  // 点"眼睛"：首次显示时若输入框为空且已配置密钥，从后端解密取回明文续填
-  const toggleShowSecret = async () => {
-    if (!showSecret && !secret && initial?.hasSecret && initial?.id) {
-      setRevealing(true);
-      try {
-        const plain = await api.revealSecret(initial.id);
-        if (plain) setSecret(plain);
-      } catch (e) {
-        setError(t("editor.errRevealSecret", { err: String(e) }));
-      } finally {
-        setRevealing(false);
-      }
-    }
-    setShowSecret((v) => !v);
   };
 
   const addManualModel = () => {
@@ -404,7 +395,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       return;
     }
     // 没有可用密钥（既没有已落盘的、也没在表单里填）→ 就地说明，别去打一次注定 401 的上游。
-    if (!secret && !initial?.hasSecret) {
+    if (!secret && !initial?.hasSecret && !credentialRef) {
       setBalanceProbe({
         ok: false,
         queriedAt: Date.now(),
@@ -423,7 +414,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       // 这一行就是 persistedId 机制的写入点，漏掉它 = 首启向导「测一次多一条 Key」复现。
       setPersistedId(saved.id);
       const keyId = saved.id;
-      if (secret) await api.saveSecret(keyId, secret);
+      if (secret && !secretLoadedFromVault) await api.saveSecret(keyId, secret);
       // force=true 跳过缓存，确保「测试查询」总是查询上游最新值
       const result = await api.queryKeyBalance(keyId, true);
       setBalanceProbe(result);
@@ -486,17 +477,18 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
     // 编辑已有 Key 时用**它自己的分类**、不是当前页的：UI 不提供「改分类」，取 initial 才语义正确。
     // 原先写 activeCategory 没出事只因编辑器过去只能从当前分类页打开（载荷性巧合）——「编辑器已开、
     // 再切到别的分类」（命令面板可造）时一保存就把这条 Key 静默搬走、两边计数与优先级全乱。
-    categoryId: initial?.categoryId ?? activeCategory,
+    categoryId: keyCategory,
     name: name.trim(),
     vendor,
     baseUrl: baseUrl.trim(),
     protocol,
+    credentialRef: credentialRef || null,
     // ⚠️ 只沿用旧值，**不因表单里填了密钥就预置 true**：save/probeBalance 都是先 upsert
     // 再 saveSecret，若这里带 true 而 saveSecret 随后失败（主口令锁定态、secrets.enc 写盘
     // 失败），config 里就永久记着「已配密钥」而密钥库里没有 —— UI 显示已配置、转发却报
     // 「未配置密钥」，且无对账路径修正。后端 save_secret 的设计就是「写库成功后才置位」
     // （service.rs），这里预置 true 等于从载荷侧绕过那道防线。
-    hasSecret: initial?.hasSecret ?? false,
+    hasSecret: credentialRef ? true : (initial?.credentialRef ? false : (initial?.hasSecret ?? false)),
     // 新建默认**启用**：与 cc-switch 导入同口径。原先默认 false，而首启向导第②步只看
     // 「已有 N 条 Key」就放行 → 第③步接入后 enabled_keys_sorted 为空、每个请求都没有候选；
     // 桌面端更糟，报「需要至少一个可服务模型」，把用户引向「没配模型」这个完全错误的方向。
@@ -512,10 +504,10 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
     allowNamedModelFallback: allowNamedFallback || undefined,
     // 档位仅 Claude CLI/桌面端有意义；Codex 一律不落，避免 claude-*opus* 类名字被误改写路由
     // （即使该 Key 早前存过档位，此处也强制清空）。
-    tierHaiku: activeCategory === "codex" ? undefined : tiers.haiku.trim() || undefined,
-    tierSonnet: activeCategory === "codex" ? undefined : tiers.sonnet.trim() || undefined,
-    tierOpus: activeCategory === "codex" ? undefined : tiers.opus.trim() || undefined,
-    tierFable: activeCategory === "codex" ? undefined : tiers.fable.trim() || undefined,
+    tierHaiku: usesClaudeTiers(keyCategory) ? tiers.haiku.trim() || undefined : undefined,
+    tierSonnet: usesClaudeTiers(keyCategory) ? tiers.sonnet.trim() || undefined : undefined,
+    tierOpus: usesClaudeTiers(keyCategory) ? tiers.opus.trim() || undefined : undefined,
+    tierFable: usesClaudeTiers(keyCategory) ? tiers.fable.trim() || undefined : undefined,
     health: initial?.health ?? { status: "unknown", failCount: 0 },
     // 余额查询：从未配置过且仍是关闭态时不落这个字段，避免给每条 Key 的
     // config.json 都塞一段没用的默认配置（老 Key 保持原样、导出文件也更干净）。
@@ -581,7 +573,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       // 保活落盘 id：若后续 saveSecret/loadCategory 抛错走 catch（编辑器不关闭），
       // 用户重试「保存」必须走 update —— 否则每点一次就多 insert 一条。
       setPersistedId(saved.id);
-      if (secret) {
+      if (secret && !secretLoadedFromVault) {
         await api.saveSecret(saved.id, secret);
         // 写了新密钥 → 作废该 Key 的余额缓存。余额指纹不含密钥（前端只有 hasSecret，
         // 拿不到明文），仅改密钥时指纹不变，卡片会继续复用旧的 401/陈旧余额最长 5 分钟，
@@ -736,30 +728,14 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
           </Field>
 
           <Field label={initial?.hasSecret ? t("editor.apiKeyConfigured") : t("editor.apiKey")}>
-            <div className="relative">
-              <input
-                type={showSecret ? "text" : "password"}
-                className={`${inputCls} font-mono pr-9`}
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={initial?.hasSecret ? "••••••••" : "sk-..."}
-              />
-              <button
-                type="button"
-                onClick={toggleShowSecret}
-                disabled={revealing}
-                title={showSecret ? t("editor.hideSecret") : t("editor.showSecret")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted hover:text-text-secondary disabled:opacity-50"
-              >
-                {revealing ? (
-                  <RefreshCw size={14} className="animate-spin" />
-                ) : showSecret ? (
-                  <EyeOff size={14} />
-                ) : (
-                  <Eye size={14} />
-                )}
-              </button>
-            </div>
+            <KeyCredentialInput
+              initial={initial}
+              persistedId={persistedId}
+              value={credential}
+              className={inputCls}
+              onChange={setCredential}
+              onError={setError}
+            />
           </Field>
 
           {/* 参数 */}
@@ -888,12 +864,8 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
             </div>
           </div>
 
-          {/* 档位快捷映射（四档）+ 精确映射（真实名 → 对外名 · 显示名）。
-              整块抽成 ModelMappingSection —— 本文件冻结在棘轮上、余量为 0，而这一区本轮要长。
-              分类传 activeCategory 而不是 initial?.categoryId：与下面 buildDraftKey 里
-              `activeCategory === "codex"` 那三行的口径保持一致，别让「显示与落盘」各按一套判。 */}
           <ModelMappingSection
-            category={activeCategory}
+            category={keyCategory}
             models={models}
             mappings={mappings}
             setMappings={setMappings}

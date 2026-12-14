@@ -98,7 +98,7 @@ pub(crate) async fn sync_after<T>(state: &crate::AppState, result: AppResult<T>)
 ///
 /// `port_of` 返回 `None` 就跳过 —— 那正是「没接入，别碰用户的文件」这道判据本身。
 async fn resync_running(state: &crate::AppState) {
-    for category in CategoryType::ALL {
+    for category in CategoryType::AUTO_CONFIG {
         let _access = crate::service::proxy_access::lock(category).await;
         let Some(port) = state.proxy.port_of(category) else {
             continue;

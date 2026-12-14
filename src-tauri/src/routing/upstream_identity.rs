@@ -23,9 +23,8 @@ pub fn changed(previous: &ProviderKey, next: &ProviderKey) -> bool {
 impl Snapshot {
     pub fn capture(store: &Store, category: CategoryType, keys: &[ProviderKey]) -> AppResult<Arc<Self>> {
         let _edit = store.routing_runtime.edit.lock();
-        let secrets = store.secrets.read();
         let identities = keys.iter().map(|key| {
-            let secret = secrets.get(&key.id)?;
+        let secret = store.secret_for_key(key)?;
             Ok((key.id.clone(), identity(key, secret.as_deref().map(String::as_str))))
         }).collect::<AppResult<_>>()?;
         Ok(Arc::new(Self { revision: store.routing_runtime.upstream_revision(category), identities }))
@@ -37,11 +36,10 @@ impl Snapshot {
 }
 
 pub fn secret_for_request(store: &Store, key: &ProviderKey, lease: Option<&Lease>) -> AppResult<Option<Zeroizing<String>>> {
-    let Some(snapshot) = lease.and_then(|lease| lease.upstream.as_ref()) else { return store.secret_for(&key.id); };
+    let Some(snapshot) = lease.and_then(|lease| lease.upstream.as_ref()) else { return store.secret_for_key(key); };
     let _edit = store.routing_runtime.edit.lock();
     let current = store.get_key(&key.id);
-    let secrets = store.secrets.read();
-    let secret = secrets.get(&key.id)?;
+    let secret = store.secret_for_key(key)?;
     if snapshot.revision != store.routing_runtime.upstream_revision(key.category_id)
         || current.as_ref().is_none_or(|current| changed(current, key) || !current.enabled)
         || snapshot.identities.get(&key.id) != Some(&identity(key, secret.as_deref().map(String::as_str))) {

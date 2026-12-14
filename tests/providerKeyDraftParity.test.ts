@@ -63,7 +63,10 @@ function backendOwnedFields(): string[] {
   const src = production("../src-tauri/src/store.rs");
   const at = src.indexOf("pub fn upsert_key");
   expect(at, "store.rs 里找不到 upsert_key").toBeGreaterThan(0);
-  const body = src.slice(at, at + 2500);
+  // Credential-reference validation now runs before the replacement block. Keep
+  // enough source for the runtime-owned assignments without coupling the test to
+  // an arbitrary byte budget.
+  const body = src.slice(at, at + 6000);
   const names = [...body.matchAll(/existing\.([a-z0-9_]+) = /g)].map((m) => snakeToCamel(m[1]));
   const uniq = [...new Set(names)];
   // 解析到 0 个就主动失败：那会让整条判据退化成「所有字段都必须在草稿里」——

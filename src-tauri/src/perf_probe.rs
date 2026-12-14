@@ -79,6 +79,7 @@ fn bench_key(id: &str, base_url: &str) -> ProviderKey {
         vendor: "bench".into(),
         base_url: base_url.into(),
         protocol: Protocol::Anthropic,
+        credential_ref: None,
         has_secret: true,
         enabled: true,
         allow_in_aggregate: false,

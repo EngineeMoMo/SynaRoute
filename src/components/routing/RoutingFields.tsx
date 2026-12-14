@@ -17,7 +17,7 @@ export function RoutingSelect({ options, ...props }: SelectHTMLAttributes<HTMLSe
 export function RoutingSyncResults({ results }: { results: RoutingSyncResult[] }) {
   const t = useT();
   return <div className="space-y-2" role="status">{results.map((result) => <div key={result.categoryId} className="rounded-control border border-border p-3 text-xs leading-5">
-    <p className="font-medium">{t(`nav.${result.categoryId}`)}: {t(`routing.sync.${["synced", "managed", "unchanged", "stopped", "not_managed", "failed"].includes(result.status) ? result.status : "failed"}`)}</p>
+    <p className="font-medium">{t(`nav.${result.categoryId}`)}: {t(`routing.sync.${["synced", "managed", "unchanged", "stopped", "not_managed", "manual", "failed"].includes(result.status) ? result.status : "failed"}`)}</p>
     <p className="break-words text-text-secondary">{result.message}</p>
     {result.backupDir && <p className="break-all text-text-secondary">{t("routing.backup", { path: result.backupDir })}</p>}
   </div>)}</div>;

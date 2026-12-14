@@ -1,4 +1,4 @@
-import { Terminal, AppWindow, Bot, type LucideIcon } from "lucide-react";
+import { Terminal, AppWindow, Bot, Code2, Orbit, Feather, Pi, Boxes, Shell, Sparkles, Moon, type LucideIcon } from "lucide-react";
 import type { CategoryType } from "@/types";
 
 /**
@@ -30,4 +30,6 @@ export const CATEGORY_ICONS: Record<CategoryType, LucideIcon> = {
   "claude-cli": Terminal,
   "claude-desktop": AppWindow,
   codex: Bot,
+  opencode: Code2, grok: Orbit, hermes: Feather, pi: Pi, mcode: Boxes,
+  openclaw: Shell, omp: Sparkles, kimi: Moon,
 };

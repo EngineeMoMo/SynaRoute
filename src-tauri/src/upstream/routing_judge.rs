@@ -60,7 +60,7 @@ pub async fn classify(store: &std::sync::Arc<Store>, category: CategoryType, key
     let body = payload(key.protocol, model, prompt, rules);
     privacy::enforce(store, category, &body, key.protocol, privacy_config).map_err(|_| JudgeError::Private)?;
     let work = async {
-        let secret = store.secret_for(&key.id).map_err(|_| JudgeError::Unavailable("judge_locked"))?
+        let secret = store.secret_for_key(key).map_err(|_| JudgeError::Unavailable("judge_locked"))?
             .ok_or(JudgeError::Unavailable("judge_unavailable"))?;
         let (_permit, left) = crate::health::concurrency::acquire_with_budget(&key.id, budget).await
             .map_err(|_| JudgeError::Unavailable("judge_busy"))?;

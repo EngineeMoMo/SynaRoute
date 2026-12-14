@@ -7,6 +7,7 @@ import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { api } from "@/lib/bridge";
 import { useT } from "@/lib/useT";
+import { categoryRecord, ROUTING_CATEGORIES as CATEGORY_ORDER } from "@/lib/clientCategories";
 import { usePolling } from "@/lib/usePolling";
 import { useBackendEvent, FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
 import type { CategoryType, EventLogEntry, RequestTrace } from "@/types";
@@ -83,9 +84,6 @@ const GROUP_META: Record<LogGroup, { tKey: string; icon: LucideIcon; dot: string
   error: { tKey: "logs.group.error", icon: AlertCircle, dot: "bg-danger" },
 };
 
-/** 分类维度：日志现已合并全部分类连续展示，每条自带来源分类标签，顶部可按分类再筛选。
- * 复用左侧导航的分类名（nav.*），Badge 用中性色以免与类型徽标抢视觉。 */
-const CATEGORY_ORDER: CategoryType[] = ["claude-cli", "claude-desktop", "codex"];
 
 /** 运行日志 / 可观测性视图（FR-020）。合并全部分类连续展示，按「类型分组」与「来源分类」两维筛选。 */
 export function LogsPage() {
@@ -120,7 +118,7 @@ export function LogsPage() {
   // 刷一次、最多 500 条，没必要为几个计数把数组走 5 遍）。
   const { counts, catCounts, allByGroup, allByCat, visible } = useMemo(() => {
     const counts: Record<LogGroup, number> = { system: 0, brain: 0, route: 0, failover: 0, error: 0 };
-    const catCounts: Record<CategoryType, number> = { "claude-cli": 0, "claude-desktop": 0, codex: 0 };
+    const catCounts = categoryRecord(() => 0);
     let allByGroup = 0;
     let allByCat = 0;
     const visible: EventLogEntry[] = [];

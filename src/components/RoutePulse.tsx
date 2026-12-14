@@ -116,7 +116,7 @@ export function RoutePulse({
       </div>
 
       <div className="route-pulse-visual">
-        <div className="route-pulse-diagram" style={{ "--route-count": Math.max(total, 1) } as CSSProperties}>
+        <div className="route-pulse-diagram" data-many={total > 4 || undefined} style={{ "--route-count": Math.max(total, 1) } as CSSProperties}>
           <div className={`route-pulse-hub${live ? " is-live" : ""}${hasActivity ? " is-active" : ""}`}>
             <span className={`route-pulse-icon route-pulse-icon--hub${hasActivity ? " status-pulse" : ""}`} aria-hidden="true"><Waypoints size={22} strokeWidth={1.75} /></span>
             <div className="route-pulse-copy">

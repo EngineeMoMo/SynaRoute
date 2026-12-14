@@ -19,7 +19,7 @@ mod mcp;
 pub mod native_acceptance;
 mod model;
 mod notification;
-mod opencode;
+mod agent_access;
 mod portable;
 mod pricing;
 mod proc;
@@ -107,12 +107,26 @@ async fn delete_key(app: tauri::AppHandle, state: tauri::State<'_, AppState>, ke
 fn reveal_secret(state: tauri::State<AppState>, key_id: String) -> AppResult<Option<String>> {
     // 这里必须解出 Zeroizing：返回值要过 IPC 序列化给前端。到这一步「明文进 WebView」
     // 已是该命令的既定语义（供编辑器眼睛查看），Zeroizing 保护的是**后端内部**那份副本的驻留时长。
-    Ok(state.store.secrets.read().get(&key_id)?.map(|s| s.to_string()))
+    let Some(key) = state.store.get_key(&key_id) else {
+        return Err(crate::error::AppError::NotFound(key_id));
+    };
+    Ok(state.store.secret_for_key(&key)?.map(|s| s.to_string()))
 }
 
 #[tauri::command]
 fn save_secret(state: tauri::State<AppState>, key_id: String, secret: String) -> AppResult<()> {
     service::save_secret(&state.store, &key_id, &secret)
+}
+
+/// Reuse another ProviderKey's encrypted credential without exposing its value
+/// to the frontend. The two keys retain independent models, priority and logs.
+#[tauri::command]
+fn set_secret_reference(
+    state: tauri::State<AppState>,
+    key_id: String,
+    source_id: Option<String>,
+) -> AppResult<()> {
+    state.store.set_credential_ref(&key_id, source_id.as_deref())
 }
 
 /// 启用/停用某条 Key。
@@ -1040,7 +1054,7 @@ pub fn run() {
     // 与 `--mcp-stdio` 同样**不初始化 Store**：`tools::restore` 只依赖 CategoryType，
     // 不需要配置；且避免读到 MSIX 虚拟化的错误配置宇宙。
     if std::env::args().any(|a| a == UNINSTALL_CLEANUP_FLAG) {
-        for category in CategoryType::ALL {
+        for category in CategoryType::AUTO_CONFIG {
             // 逐个独立：一个分类失败绝不能挡住其余两个，更不能让卸载流程失败。
             // 未接入过的分类走到这里会返回「无备份，无需还原」，本就是幂等的。
             match tools::restore(category) {
@@ -1211,7 +1225,6 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
         ))
-        .manage(opencode::Gateway::new(store.clone()))
         .manage(AppState { store, proxy, mcp })
         .setup(|app| {
             build_tray(app.handle())?;
@@ -1297,6 +1310,7 @@ pub fn run() {
             check_desktop_model_names,
             delete_key,
             save_secret,
+            set_secret_reference,
             deeplink_import::deeplink_import_peek,
             deeplink_import::deeplink_import_apply,
             deeplink_import::deeplink_import_discard,
@@ -1314,7 +1328,7 @@ pub fn run() {
             set_proxy_port,
             apply_tool_config,
             get_tool_config_preview,
-            opencode::opencode_listener, opencode::opencode_profile,
+            agent_access::agent_config,
             restore_tool_config,
             switch_to_official,
             list_events,
@@ -1423,7 +1437,6 @@ pub fn run() {
                 // **不还原客户端配置**：那是 FR-029 的取舍，退出即还原会让下次启动多绕一圈重写，
                 // 且中间有窗口期客户端指向死端口。下次启动会按上面的快照自动恢复。
                 let stopped = state.proxy.stop_all();
-                app.state::<opencode::Gateway>().stop();
                 state.mcp.stop();
                 if stopped > 0 {
                     tracing::info!("退出前已优雅停止 {stopped} 个分类的代理");

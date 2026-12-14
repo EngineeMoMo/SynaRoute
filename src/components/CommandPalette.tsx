@@ -31,7 +31,7 @@ import { useT } from "@/lib/useT";
 import { fuzzyMatchAny } from "@/lib/fuzzyMatch";
 import { openLogDir } from "@/lib/openLogDir";
 
-const CATEGORIES: CategoryType[] = ["claude-cli", "claude-desktop", "codex"];
+import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 
 const NAV_ICONS: Record<NavKey, LucideIcon> = {
   overview: Waypoints,

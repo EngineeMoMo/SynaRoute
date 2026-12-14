@@ -2,7 +2,7 @@ type Dict = Record<string, string>;
 
 export const overviewZh: Dict = {
   "nav.overview": "路由总览",
-  "overview.description": "一起查看三个客户端的配置，以及最近观察到的线路尝试。",
+  "overview.description": "按客户端查看代理配置、启用的 Key 和最近一次路由请求。",
   "overview.signalEyebrow": "当前链路",
   "overview.signalTitle": "路由中枢",
   "overview.signalDescription": "查看代理监听、客户端配置与最近请求。",
@@ -86,12 +86,14 @@ export const overviewZh: Dict = {
   "overview.reason.invalid_json": "客户端 JSON 配置无法解析。",
   "overview.reason.invalid_toml": "Codex TOML 配置无法解析。",
   "overview.reason.path_unavailable": "无法定位客户端配置目录。",
+  "overview.reason.manual_config": "请到该端页面核对原生配置；启动代理不代表已写入客户端。",
+  "overview.reason.agent_config_changed": "原生配置与该端当前的端口或模型不一致，请刷新预览并核对。",
   "overview.reason.unknown": "无法确认配置，请到分类页查看工具配置。",
 };
 
 export const overviewEn: Dict = {
   "nav.overview": "Routing overview",
-  "overview.description": "Compare all three clients’ configuration with their latest observed route attempts.",
+  "overview.description": "Compare each client's proxy configuration, enabled keys and latest route attempt.",
   "overview.signalEyebrow": "Route signal",
   "overview.signalTitle": "Routing hub",
   "overview.signalDescription": "Proxy listeners, client configuration and recent requests.",
@@ -175,5 +177,7 @@ export const overviewEn: Dict = {
   "overview.reason.invalid_json": "The client JSON configuration cannot be parsed.",
   "overview.reason.invalid_toml": "The Codex TOML configuration cannot be parsed.",
   "overview.reason.path_unavailable": "Unable to locate the client configuration directory.",
+  "overview.reason.manual_config": "Check native configuration on the client page. Starting the proxy does not apply it.",
+  "overview.reason.agent_config_changed": "The managed configuration no longer matches this client's settings. Refresh its preview to review the changes.",
   "overview.reason.unknown": "Configuration could not be confirmed. Check it on the category page.",
 };

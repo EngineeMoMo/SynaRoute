@@ -1369,50 +1369,6 @@ impl Store {
         sec.all_key_ids().into_iter().filter(|id| balance::is_orphan(id, &live)).count()
     }
 
-    /// 让每个 Key 的 `has_secret` 标记与密钥库实际内容对账，返回「标记有但实际没有」的条数。
-    ///
-    /// 导入后必做：文件不含密钥（或某条密钥写入失败）时，Key 的 `has_secret` 仍是导出机器上的
-    /// `true`。若不对账，UI 显示「已配置密钥」而转发时报「密钥缺失」——正是
-    /// [`crate::store`] 里反复防的那类「配置与实际不一致且用户无从察觉」。
-    ///
-    /// **主口令未解锁时直接跳过对账**（返回 0）。锁定态下 `get` 一律返回 Err，
-    /// 若照常对账会把**每一条** `has_secret` 都判成 false 写盘 —— 解锁后 UI 说全都没密钥、
-    /// 提示用户重录，而库里其实一条不少。这属于把「暂时读不到」误记成「确实没有」。
-    pub fn reconcile_has_secret_flags(&self) -> AppResult<usize> {
-        if self.secrets.read().is_locked() {
-            tracing::info!("密钥库未解锁，跳过 has_secret 对账（避免把读不到误判成没有）");
-            return Ok(0);
-        }
-        // 先在读锁下算出需要改的 id，避免在持配置写锁时再去拿密钥库读锁（降低锁序风险）。
-        let ids: Vec<(String, bool)> = {
-            let cfg = self.config.read();
-            let guard = self.secrets.read();
-            cfg.keys
-                .iter()
-                .map(|k| {
-                    let actual = guard.get(&k.id).ok().flatten().is_some();
-                    (k.id.clone(), actual)
-                })
-                .collect()
-        };
-        let mut fixed = 0usize;
-        self.mutate_and_persist(|cfg| {
-            for (id, actual) in &ids {
-                if let Some(k) = cfg.keys.iter_mut().find(|k| &k.id == id) {
-                    if k.has_secret && !actual {
-                        k.has_secret = false;
-                        fixed += 1;
-                    } else if !k.has_secret && *actual {
-                        // 反向也修：库里有密钥却标记没有，会让 UI 提示用户重录（其实不必）。
-                        k.has_secret = true;
-                    }
-                }
-            }
-            Ok(())
-        })?;
-        Ok(fixed)
-    }
-
     // ---- Key CRUD ----
 
     pub fn list_keys(&self, category: CategoryType) -> Vec<ProviderKey> {
@@ -1443,6 +1399,9 @@ impl Store {
         if key.id.trim().is_empty() {
             key.id = new_key_id();
         }
+        let previous_credential_ref = self.get_key(&key.id).and_then(|existing| existing.credential_ref);
+        self.prepare_credential_ref(&mut key, previous_credential_ref.is_some())?;
+        let credential_changed = previous_credential_ref != key.credential_ref;
         self.mutate_and_persist(|cfg| {
             balance::protect_key(&mut key, &mut self.secrets.write())?;
             if let Some(existing) = cfg.keys.iter_mut().find(|k| k.id == key.id) {
@@ -1502,6 +1461,16 @@ impl Store {
             }
             Ok(())
         })?;
+        if credential_changed {
+            if let Some(updated) = self.get_key(&key.id) {
+                self.routing_runtime.invalidate_upstream(updated.category_id);
+            }
+        }
+        if key.credential_ref.is_some() && previous_credential_ref.is_none() {
+            if let Err(error) = self.remove_credential(&key.id) {
+                tracing::warn!("切换到共享密钥后清理旧凭据失败: {error}");
+            }
+        }
         Ok(key)
     }
 
@@ -1538,6 +1507,16 @@ impl Store {
         hits
     }
 
+    fn credential_references_of(&self, key_id: &str) -> Vec<String> {
+        self.config
+            .read()
+            .keys
+            .iter()
+            .filter(|key| key.id != key_id && key.credential_ref.as_deref() == Some(key_id))
+            .map(|key| key.name.clone())
+            .collect()
+    }
+
     pub fn delete_key(&self, key_id: &str) -> AppResult<()> {
         // 大脑聚合引用检查：被引用时拒绝删除，并告诉用户该去哪里解除。
         //
@@ -1550,6 +1529,13 @@ impl Store {
                 "该 Key 正在被大脑聚合使用（{}），无法删除。\n\
                  请先到「大脑聚合」页面把它从上述位置移除，再回来删除。",
                 refs.join("、")
+            )));
+        }
+        let credential_refs = self.credential_references_of(key_id);
+        if !credential_refs.is_empty() {
+            return Err(AppError::Invalid(format!(
+                "该 Key 正被其他 Key 复用（{}），无法删除。请先解除这些 Key 的密钥引用。",
+                credential_refs.join("、")
             )));
         }
         // 时序修正：先删 config 并落盘成功,再移除密钥。旧写法先 remove 密钥再 persist config,
@@ -2539,6 +2525,7 @@ mod tests {
             vendor: "test-vendor".into(),
             base_url: "https://api.example.com".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: false,
             enabled: true,
             allow_in_aggregate: false,

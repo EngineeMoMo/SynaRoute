@@ -11,10 +11,11 @@ pub struct Defaults {
     cwd: Option<String>,
 }
 
-fn runtime(category: CategoryType) -> &'static str {
+fn runtime(category: CategoryType) -> Option<&'static str> {
     match category {
-        CategoryType::Codex => "codex",
-        CategoryType::ClaudeCli | CategoryType::ClaudeDesktop => "claude",
+        CategoryType::Codex => Some("codex"),
+        CategoryType::ClaudeCli | CategoryType::ClaudeDesktop => Some("claude"),
+        _ => None,
     }
 }
 
@@ -114,12 +115,12 @@ pub async fn native_defaults(
     work_dir: Option<String>,
     auto_follow_active: bool,
 ) -> Result<Defaults, String> {
+    let runtime = runtime(category).ok_or("此端不支持原生决策运行时 / Native decision runtime unavailable for this client")?;
     let mut brain = state.store.get_brain(category);
     // Use the currently displayed category configuration, including unsaved directory edits.
     brain.work_dir = work_dir;
     brain.auto_follow_active = auto_follow_active;
     tokio::task::spawn_blocking(move || {
-        let runtime = runtime(category);
         let cwd = crate::aggregate::write::resolve_writable_work_dir(&brain)
             .filter(|p| Path::new(p).is_absolute() && Path::new(p).is_dir());
         Defaults {
@@ -145,9 +146,10 @@ mod tests {
     }
     #[test]
     fn category_selects_protocol_client() {
-        assert_eq!(runtime(CategoryType::Codex), "codex");
-        assert_eq!(runtime(CategoryType::ClaudeCli), "claude");
-        assert_eq!(runtime(CategoryType::ClaudeDesktop), "claude");
+        assert_eq!(runtime(CategoryType::Codex), Some("codex"));
+        assert_eq!(runtime(CategoryType::ClaudeCli), Some("claude"));
+        assert_eq!(runtime(CategoryType::ClaudeDesktop), Some("claude"));
+        assert_eq!(runtime(CategoryType::Grok), None);
     }
     #[test]
     fn resolves_npm_native_binary_without_using_wrapper() {

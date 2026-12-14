@@ -5,7 +5,8 @@ import { useStore } from "@/store";
 import { useProxyStates } from "@/lib/proxyStates";
 import { KeyCard } from "@/components/KeyCard";
 import { ProxyStatusBar } from "@/components/ProxyStatusBar";
-import { OpenCodeAccess } from "@/components/OpenCodeAccess";
+import { AgentConfigPanel } from "@/components/AgentConfigPanel";
+import { isAgentCategory } from "@/lib/clientCategories";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
@@ -243,7 +244,6 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
           </Tooltip>
         </header>
         <ProxyStatusBar proxy={proxy} />
-        {activeCategory === "codex" && <OpenCodeAccess />}
       </section>
 
 
@@ -266,7 +266,7 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
 
       {/* 环境变量顶掉我们写的配置：与 takeover 同族（都是「接入完成但不生效」），
           故紧挨着它。只在真有 conflict 级发现时才渲染，见该组件模块头。 */}
-      <EnvConflictBanner category={activeCategory} />
+      {!isAgentCategory(activeCategory) && <EnvConflictBanner category={activeCategory} />}
 
       {/* 最近一次转发失败（UX#11）：客户端只会显示 502/529 之类的状态码，真实原因
           （哪个 Key、鉴权还是限流）此前只藏在运行日志页里，用户得先想到去翻。
@@ -330,6 +330,7 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
       {/* `drag.scrollRef` 必须挂在**这个**滚动容器上：拖到视口外时靠它自动滚动，
           不挂的话长列表里「把末尾那条拖到首位」根本走不到（首位那张卡在视口外）。 */}
       <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-24">
+        {isAgentCategory(activeCategory) && <AgentConfigPanel key={activeCategory} category={activeCategory} port={proxy?.port ?? null} />}
         <div className="sr-category-list__heading">
           <div>
             <p className="sr-section-label">{t("overview.signalHubHint")}</p>

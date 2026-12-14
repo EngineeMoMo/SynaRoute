@@ -1,5 +1,6 @@
 // 全局状态管理（Zustand）
 import { create } from "zustand";
+import { isAgentCategory } from "@/lib/clientCategories";
 import type {
   AppSettings,
   BalanceResult,
@@ -622,7 +623,7 @@ export const useStore = create<AppState>((set, get) => ({
     return runProxyAction(category, async () => {
       try {
         await api.applyToolConfig(category);
-        if (announce) set({ configAppliedCategory: category });
+        if (announce && !isAgentCategory(category)) set({ configAppliedCategory: category });
         return true;
       } catch (error) {
         if (get().configAppliedCategory === category) get().clearConfigApplied();

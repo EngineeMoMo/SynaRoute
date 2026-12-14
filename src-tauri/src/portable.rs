@@ -270,7 +270,11 @@ pub fn build_export(
                     }
                     // `Ok(None)` = 这个 Key 本来就没配密钥，不算「解不出」。
                     Ok(None) => {
-                        if !payload.keys.iter().any(|key| key.id == reference && !key.has_secret) { undecryptable += 1; }
+                        if !payload.keys.iter().any(|key| {
+                            key.id == reference && (!key.has_secret || key.credential_ref.is_some())
+                        }) {
+                            undecryptable += 1;
+                        }
                     }
                     Err(e) => {
                         undecryptable += 1;
@@ -459,6 +463,21 @@ pub(crate) fn apply_import_with_consent(
         local_before.keys.iter().map(|k| k.id.clone()).collect();
     let file_ids: std::collections::HashSet<String> =
         file.payload.keys.iter().map(|k| k.id.clone()).collect();
+    let mut available_ids = file_ids.clone();
+    if mode == ImportMode::Merge {
+        available_ids.extend(local_ids.iter().cloned());
+    }
+    if let Some(missing) = file.payload.keys.iter().find_map(|key| {
+        key.credential_ref
+            .as_deref()
+            .filter(|reference| !available_ids.contains(*reference))
+            .map(|reference| (key.id.as_str(), reference))
+    }) {
+        return Err(AppError::Invalid(format!(
+            "Key {} 引用了不存在的凭据来源 {}，导入已拒绝。",
+            missing.0, missing.1
+        )));
+    }
 
     let keys_overwritten = file_ids.iter().filter(|id| local_ids.contains(*id)).count();
     let keys_added = file.payload.keys.len() - keys_overwritten;
@@ -623,6 +642,7 @@ mod tests {
             vendor: "test".into(),
             base_url: "https://api.example.com".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: false,
             enabled: true,
             allow_in_aggregate: false,

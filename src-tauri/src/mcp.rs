@@ -563,13 +563,10 @@ fn sole_registered_stdio_category(store: &Store) -> Option<CategoryType> {
 /// **必须节流**：不节流就是每次工具调用刷一条，把有用事件挤出 `MAX_EVENTS`(500) 环 ——
 /// 与已修过的「短路窗口内每次客户端重发都记一条『已忽略熔断兜底重试』」是同一个坑。
 /// 一条/分类/运行 恰好对上补救动作的粒度（重启那个客户端一次）。
-static UNBOUND_WARNED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static UNBOUND_WARNED: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<CategoryType>>> = std::sync::LazyLock::new(Default::default);
 
 fn warn_unbound_once(store: &Store, resolved: CategoryType) {
-    use std::sync::atomic::Ordering;
-    let idx = CategoryType::ALL.iter().position(|c| *c == resolved).unwrap_or(0);
-    let bit = 1u8 << idx;
-    if UNBOUND_WARNED.fetch_or(bit, Ordering::Relaxed) & bit != 0 {
+    if !UNBOUND_WARNED.lock().insert(resolved) {
         return;
     }
     store.append_event(

@@ -18,9 +18,9 @@ import { startViewTransition } from "@/lib/motion";
 import { api, isTauri } from "@/lib/bridge";
 import { requestNotificationPermission } from "@/lib/notifications";
 import { useT } from "@/lib/useT";
-import type { CategoryType, ProviderKey } from "@/types";
+import type { ProviderKey } from "@/types";
 
-const CATEGORY_KEYS: NavKey[] = ["claude-cli", "claude-desktop", "codex"];
+import { isCategory } from "@/lib/clientCategories";
 const RoutingPoliciesPage = React.lazy(() => import("@/pages/RoutingPoliciesPage").then((module) => ({ default: module.RoutingPoliciesPage })));
 const CategoryPage = React.lazy(() => import("@/pages/CategoryPage").then((module) => ({ default: module.CategoryPage })));
 const BrainPage = React.lazy(() => import("@/pages/BrainPage").then((module) => ({ default: module.BrainPage })));
@@ -164,8 +164,8 @@ export default function App() {
   const handleNav = (key: NavKey) => {
     startViewTransition(() => {
       setNav(key);
-      if (CATEGORY_KEYS.includes(key)) {
-        setActiveCategory(key as CategoryType);
+      if (isCategory(key)) {
+        setActiveCategory(key);
       }
     });
   };

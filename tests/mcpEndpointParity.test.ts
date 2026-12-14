@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mcpCategoryUrl } from "../src/components/McpAddressList";
+import { AUTO_CONFIG_CATEGORIES as CATEGORIES, DEFAULT_PORTS } from "../src/lib/clientCategories";
 
 /**
  * MCP 接入地址的**跨语言不变量**。
@@ -23,10 +24,7 @@ import { mcpCategoryUrl } from "../src/components/McpAddressList";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MCP_RS = readFileSync(join(ROOT, "src-tauri", "src", "mcp.rs"), "utf8");
-const MODEL_RS = readFileSync(join(ROOT, "src-tauri", "src", "model.rs"), "utf8");
-
-/** 前端展示的三个分类（与 McpAddressList 的 CATEGORIES 同源）。 */
-const CATEGORIES = ["claude-cli", "codex", "claude-desktop"] as const;
+const CATEGORY_RS = readFileSync(join(ROOT, "src-tauri", "src", "model", "category.rs"), "utf8");
 
 describe("MCP 接入地址：前后端同形", () => {
   it("Rust 侧的路径方案仍是「基址 + / + 分类」", () => {
@@ -66,16 +64,10 @@ describe("MCP 接入地址：前后端同形", () => {
 
   it("前端用的分类字符串都是 Rust 侧真实的 wire_id", () => {
     // 打错一个字母（claude-desktp）不会有编译错误，只会让服务端把它判成「认不出的调用方」。
-    const wireIds = new Set(
-      [...MODEL_RS.matchAll(/wire_id: "([^"]+)"/g)].map((m) => m[1])
-    );
-    expect(wireIds.size, "model.rs 里解析到 0 个 wire_id —— 解析器坏了").toBeGreaterThan(0);
-    for (const c of CATEGORIES) {
-      expect(wireIds.has(c), `${c} 不是 Rust 侧的 wire_id（拼错了？）`).toBe(true);
-    }
-    // 反向：Rust 有几个分类，前端就该列几条，别漏掉新增的分类。
-    expect(CATEGORIES.length, "分类数量与 Rust 侧不一致（新增分类忘了加进接入地址列表？）").toBe(
-      wireIds.size
-    );
+    const rows = [...CATEGORY_RS.matchAll(/(\w+),\s*"([\w-]+)",\s*"[^"]+",\s*(\d+),\s*(?:true|false),\s*(?:true|false);/g)];
+    expect(Object.fromEntries(rows.map(([, , id, port]) => [id, Number(port)]))).toEqual(DEFAULT_PORTS);
+    const auto = CATEGORY_RS.match(/const AUTO_CONFIG:[^=]+=\s*\[([^\]]+)\]/)?.[1] ?? "";
+    const subset = [...auto.matchAll(/Self::(\w+)/g)].map(([, variant]) => rows.find((row) => row[1] === variant)?.[2]);
+    expect(subset).toEqual([...CATEGORIES]);
   });
 });

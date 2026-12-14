@@ -74,16 +74,14 @@ pub(crate) fn models_for_apply(store: &Store, category: CategoryType) -> Vec<Str
 /// 抽出来的理由与 `models_for_apply` 同：这个字符串此前只在「接入」与「改端口」两处
 /// 各拼一遍，而现在漂移检测也要用它去比对客户端配置里写着的 base_url。
 /// 三处各拼一遍必然漂移，而漂移的表现是「明明配置是对的却报接入失效」这种假警。
-pub(crate) fn expected_endpoint(
-    store: &Store,
-    proxy: &ProxyManager,
-    category: CategoryType,
-) -> String {
-    let port = proxy
+pub(crate) fn expected_port(store: &Store, proxy: &ProxyManager, category: CategoryType) -> u16 {
+    proxy
         .port_of(category)
         .or_else(|| store.get_settings().proxy_ports.get(&category).copied())
-        .unwrap_or_else(|| category.meta().default_port);
-    format!("http://127.0.0.1:{port}")
+        .unwrap_or_else(|| category.meta().default_port)
+}
+pub(crate) fn expected_endpoint(store: &Store, proxy: &ProxyManager, category: CategoryType) -> String {
+    format!("http://127.0.0.1:{}", expected_port(store, proxy, category))
 }
 
 /// 起代理并写入目标工具配置（接入）。返回给用户看的提示文案。
@@ -98,6 +96,7 @@ async fn connect_client(
     proxy: &Arc<ProxyManager>,
     category: CategoryType,
 ) -> AppResult<String> {
+    if category.explicit_config() { return crate::agent_access::start_listener(store, proxy, category).await; }
     connect_with_config(store, proxy, category, |endpoint, models, keys| {
         let routing = crate::store::routing::settings(store)?;
         crate::tools::apply(crate::store::routing::catalog::groups(&routing, category), category, endpoint, models, keys)
@@ -212,6 +211,7 @@ pub(crate) async fn set_proxy_port(
     let _access = proxy_access::lock(category).await;
     let _guard = proxy.settings_gate.lock().await;
     let was_running = proxy.is_running(category);
+    if category.other_ports(&store.get_settings().proxy_ports).contains(&port) { return Err(AppError::Invalid(format!("端口 {port} 已分配给其他端 / Port reserved for another client"))); }
     store.set_proxy_port(category, port)?;
     if !was_running {
         // 未运行：新端口已粘滞落盘，下次启动自然生效。不动代理、不碰客户端配置。
@@ -224,6 +224,7 @@ pub(crate) async fn set_proxy_port(
 }
 
 fn sync_proxy_endpoint(store: &Store, category: CategoryType, bound: u16) -> AppResult<()> {
+    if category.explicit_config() { return Ok(()); }
     let endpoint = format!("http://127.0.0.1:{bound}");
     let keys = store.enabled_keys_sorted(category);
     let models = models_for_apply(store, category);
@@ -256,7 +257,7 @@ pub(crate) async fn set_lan_exposure(
     if store.get_settings().lan_exposure == enabled { return Ok(0); }
     store.set_lan_exposure(enabled)?;
 
-    let running: Vec<CategoryType> = CategoryType::ALL
+    let running: Vec<CategoryType> = CategoryType::AUTO_CONFIG
         .iter()
         .copied()
         .filter(|c| proxy.is_running(*c))
@@ -416,9 +417,7 @@ pub(crate) async fn fetch_models_for_key(
         .get_key(key_id)
         .ok_or_else(|| AppError::NotFound(key_id.to_string()))?;
     let secret = store
-        .secrets
-        .read()
-        .get(key_id)?
+        .secret_for_key(&key)?
         .ok_or_else(|| AppError::Invalid("未配置密钥".into()))?;
 
     let names = crate::upstream::fetch_models(&key, &secret).await?;
@@ -441,10 +440,11 @@ pub(crate) async fn fetch_models_for_draft(
 ) -> AppResult<Vec<ModelInfo>> {
     let secret: zeroize::Zeroizing<String> = match secret {
         Some(s) if !s.is_empty() => zeroize::Zeroizing::new(s),
-        _ => store
-            .secrets
-            .read()
-            .get(&key.id)?
+        _ => if key.credential_ref.is_some() {
+            store.secret_for_key_id(key.credential_ref.as_deref().unwrap())?
+        } else {
+            store.secret_for_key(key)?
+        }
             .ok_or_else(|| AppError::Invalid("未配置密钥".into()))?,
     };
     let names = crate::upstream::fetch_models(key, &secret).await?;
@@ -704,6 +704,7 @@ pub(crate) async fn restore_client_config_keeping_mcp(
     category: CategoryType,
     phase: &mut client_restore::RestorePhase,
 ) -> AppResult<String> {
+    if category.explicit_config() { return Err(crate::agent_access::explicit_config_required()); }
     client_restore::restore_client(store.clone(), mcp.clone(), category, phase).await
 }
 
@@ -718,6 +719,7 @@ pub(crate) async fn restore_client_config_keeping_mcp(
 /// 失败只记事件、不返回 Err：注册失败时 MCP 服务本身还在跑，
 /// 让整个「启用 MCP」失败反而更糟（用户以为服务没起来）。
 pub(crate) fn register_and_record(store: &Store, category: CategoryType, port: u16) {
+    if category.explicit_config() { return; }
     let url = crate::mcp::client_url(port, category);
     let timeout_ms = mcp_client_timeout_ms(store);
     match crate::tools::register_mcp_client(category, &url, timeout_ms) {
@@ -808,6 +810,7 @@ pub(crate) async fn register_mcp_for_category(
     category: CategoryType,
 ) -> AppResult<McpStatus> {
     let _operation = mcp.operation.lock().await;
+    if category.explicit_config() { return Err(AppError::Invalid("此端不支持自动注册 MCP / Automatic MCP registration is unavailable for this client".into())); }
     let bound = match ensure_mcp_running(store, mcp).await {
         Ok(b) => b,
         Err(e) => {
@@ -857,6 +860,7 @@ async fn disconnect_client(
 ) -> AppResult<()> {
     // 1. 停止代理（端口释放，短路窗口清空）。
     proxy.stop(category);
+    if category.explicit_config() { store.append_event(category, "config", None, "已停止本机代理，客户端配置未修改"); return Ok(()); }
     store.append_event(category, "config", None, "切回官方：停止代理");
 
     match restore_client_config_keeping_mcp(store, mcp, category, phase).await {
@@ -1456,6 +1460,7 @@ pub(crate) mod tests {
             vendor: "test".into(),
             base_url: "https://example.com".into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

@@ -4,6 +4,7 @@
 // Tauri 环境不会走到这里（见 bridge.ts 的 isTauri 判定）。
 // 所有结构严格对齐 src/types.ts 的 IPC 契约。
 
+import { categoryRecord, DEFAULT_PORTS, isAgentCategory, ROUTING_CATEGORIES } from "./clientCategories";
 import type {
   AppSettings,
   AccountDiscoveryResult,
@@ -107,6 +108,7 @@ const mockBalanceQuery = () => ({
 
 // 内存态，仅本次会话有效
 const store: Record<CategoryType, ProviderKey[]> = {
+  ...categoryRecord((): ProviderKey[] => []),
   "claude-cli": [
     {
       id: "k1",
@@ -240,6 +242,7 @@ const store: Record<CategoryType, ProviderKey[]> = {
 };
 
 const brainConfigs: Record<CategoryType, BrainConfig> = {
+  ...categoryRecord((categoryId): BrainConfig => ({ categoryId, enabled: false, aggregateMode: "compressed", concurrencyLimit: 3, totalTimeoutMs: 60000, members: [], retrievalEnabled: false, toolsEnabled: false, maxToolRounds: 6 })),
   "claude-cli": {
     categoryId: "claude-cli",
     enabled: false,
@@ -257,33 +260,11 @@ const brainConfigs: Record<CategoryType, BrainConfig> = {
     toolsEnabled: false,
     maxToolRounds: 6,
   },
-  "claude-desktop": {
-    categoryId: "claude-desktop",
-    enabled: false,
-    aggregateMode: "compressed",
-    concurrencyLimit: 3,
-    totalTimeoutMs: 60000,
-    members: [],
-    retrievalEnabled: false,
-    toolsEnabled: false,
-    maxToolRounds: 6,
-  },
-  codex: {
-    categoryId: "codex",
-    enabled: false,
-    aggregateMode: "compressed",
-    concurrencyLimit: 3,
-    totalTimeoutMs: 60000,
-    members: [],
-    retrievalEnabled: false,
-    toolsEnabled: false,
-    maxToolRounds: 6,
-  },
 };
 
 const proxyStates: Record<CategoryType, ProxyState> = {
+  ...categoryRecord((categoryId): ProxyState => ({ categoryId, status: "stopped", port: null })),
   "claude-cli": { categoryId: "claude-cli", status: "running", port: 8788 },
-  "claude-desktop": { categoryId: "claude-desktop", status: "stopped", port: null },
   codex: { categoryId: "codex", status: "running", port: 8789 },
 };
 
@@ -355,6 +336,16 @@ export const mockBridge = {
   async saveSecret(_keyId: string, _secret: string) {
     await delay();
     // mock：不真正存储明文
+  },
+  async setSecretReference(keyId: string, sourceId: string | null) {
+    await delay();
+    for (const cat of Object.keys(store) as CategoryType[]) {
+      const key = store[cat].find((candidate) => candidate.id === keyId);
+      if (key) {
+        key.credentialRef = sourceId;
+        key.hasSecret = Boolean(sourceId);
+      }
+    }
   },
 
   // 孤儿密钥（UX#19）。非零初值与「清理后归零」的用意见 orphanMock 声明处。
@@ -491,7 +482,13 @@ export const mockBridge = {
   async startProxy(categoryId: CategoryType) {
     await delay();
     proxyStates[categoryId].status = "running";
-    proxyStates[categoryId].port ??= { "claude-cli": 8788, codex: 8789, "claude-desktop": 8790 }[categoryId];
+    proxyStates[categoryId].port ??= settings.proxyPorts?.[categoryId] ?? DEFAULT_PORTS[categoryId];
+    return clone(proxyStates[categoryId]);
+  },
+  async setProxyPort(categoryId: CategoryType, port: number) {
+    if (ROUTING_CATEGORIES.some((other) => other !== categoryId && (settings.proxyPorts?.[other] ?? DEFAULT_PORTS[other]) === port)) throw new Error("Port reserved for another client");
+    settings.proxyPorts = { ...settings.proxyPorts, [categoryId]: port };
+    if (proxyStates[categoryId].status === "running") proxyStates[categoryId].port = port;
     return clone(proxyStates[categoryId]);
   },
   async stopProxy(categoryId: CategoryType) {
@@ -501,10 +498,13 @@ export const mockBridge = {
     return clone(proxyStates[categoryId]);
   },
   async applyToolConfig(categoryId: CategoryType) {
+    if (isAgentCategory(categoryId) && !store[categoryId].some((key) => key.enabled && key.models.length)) throw new Error("Enable a key with an advertised model for this client first");
     const p = await this.startProxy(categoryId);
+    if (isAgentCategory(categoryId)) return `127.0.0.1:${p.port}`;
     return `已（模拟）写入 ${categoryId} 接入配置，端点 http://127.0.0.1:${p.port ?? 8790}（真实环境会先备份原配置再原子写入）`;
   },
   async getToolConfigPreview(categoryId: CategoryType) {
+    if (isAgentCategory(categoryId)) throw new Error("Use native client configuration on the client page");
     await delay();
     const p = proxyStates[categoryId];
     const port = p.port ?? 8790;

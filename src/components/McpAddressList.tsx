@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Copy, Check } from "lucide-react";
 import type { CategoryType } from "@/types";
+import { AUTO_CONFIG_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 
 /**
  * 某分类的 MCP 接入地址。**与后端 `mcp::client_url` 必须同形**
@@ -17,9 +18,6 @@ import type { CategoryType } from "@/types";
 export function mcpCategoryUrl(port: number, category: CategoryType): string {
   return `http://127.0.0.1:${port}/mcp/${category}`;
 }
-
-/** 展示顺序：与侧边栏分类顺序一致，用户找起来不用重新建立心智映射。 */
-const CATEGORIES: CategoryType[] = ["claude-cli", "codex", "claude-desktop"];
 
 /**
  * 按分类列出三条 MCP 接入地址，各带一个复制按钮。

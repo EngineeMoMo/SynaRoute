@@ -75,6 +75,7 @@ pub fn identify(hints: &Hints, body: &Value, category: CategoryType, protocol: P
         .and_then(|s| serde_json::from_str::<Value>(s).ok());
     let (id, source) = if let Some(id) = hints.explicit.clone() { (id, "explicit") }
     else if category == CategoryType::Codex { (hints.codex.clone()?, "native") }
+    else if category.explicit_config() { return None; }
     else {
         let payload_id = metadata.as_ref().and_then(|m| m["session_id"].as_str()).and_then(identifier);
         if let (Some(a), Some(b)) = (&hints.claude, &payload_id) { if a != b { return None; } }

@@ -8,7 +8,7 @@ import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import type { CategoryType, Protocol } from "@/types";
 
-const CATEGORIES: CategoryType[] = ["claude-cli", "claude-desktop", "codex"];
+import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 const PROTOCOLS: Protocol[] = ["anthropic", "openai_chat", "openai_responses"];
 
 /**

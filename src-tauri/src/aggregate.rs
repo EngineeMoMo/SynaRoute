@@ -706,7 +706,7 @@ async fn gather_members(
             // 故这里不能 `.ok().flatten()` 一把吞成 None —— 那会把锁定态报成「未配置密钥」，
             // 用户被引去逐个检查密钥配置，而真正要做的只是输一次主口令。
             // （同一轮里决策者路径用 `?` 能正确抛出解锁提示，两条路径口径必须一致。）
-            let secret = match store.secrets.read().get(&key_id) {
+            let secret = match store.secret_for_key(&key) {
                 Ok(Some(s)) => s,
                 Ok(None) => {
                     return MemberOutcome::Unavailable {
@@ -1032,9 +1032,7 @@ async fn call_ref(
         )));
     }
     let secret = store
-        .secrets
-        .read()
-        .get(key_id)?
+        .secret_for_key(&key)?
         .ok_or_else(|| AppError::Invalid("决策者密钥缺失".into()))?;
     // 三层弹性对决策者/汇总者**只警告不拦**：它是整轮的出口，拦掉等于整轮失败，
     // 而这三个信号都可能过时（余额缓存有 TTL、配额窗口是上游的一面之词）。
@@ -1559,6 +1557,7 @@ mod tests {
             vendor: "test".into(),
             base_url: base_url.into(),
             protocol: Protocol::Anthropic,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

@@ -9,7 +9,8 @@ import {
   ArrowRight,
   Waypoints,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { AgentConfigPanel } from "@/components/AgentConfigPanel";
+import { isAgentCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import type { CategoryType, FirstRequestProbe } from "@/types";
 import type { NavKey } from "@/components/Sidebar";
@@ -20,11 +21,7 @@ import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/Button";
 import { KeyEditor } from "@/components/KeyEditor";
 
-const CLIENTS: { cat: CategoryType; icon: LucideIcon }[] = [
-  { cat: "claude-cli", icon: CATEGORY_ICONS["claude-cli"] },
-  { cat: "claude-desktop", icon: CATEGORY_ICONS["claude-desktop"] },
-  { cat: "codex", icon: CATEGORY_ICONS.codex },
-];
+const CLIENTS = ROUTING_CATEGORIES.map((cat) => ({ cat, icon: CATEGORY_ICONS[cat] }));
 
 interface Props {
   /** 必须传 App 的 handleNav 本体：它同时做 setNav 与 setActiveCategory */
@@ -54,6 +51,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
 
   const [step, setStep] = useState(1);
   const [cat, setCat] = useState<CategoryType | null>(null);
+  const explicit = cat !== null && isAgentCategory(cat);
   const proxy = useProxyStates((states) => cat && states[cat]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -232,9 +230,9 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {/* ── 第③步：一键启动并接入 ── */}
             {step === 3 && (
               <div className="space-y-3">
-                <p className="text-xs leading-relaxed text-text-secondary">{t("onboarding.s3Desc")}</p>
+                <p className="text-xs leading-relaxed text-text-secondary">{t(explicit ? "agents.title" : "onboarding.s3Desc", { name: cat ? t(`nav.${cat}`) : "" })}</p>
                 <div className="rounded-control border border-border bg-surface-hover px-3.5 py-3 text-[11px] leading-relaxed text-text-secondary">
-                  {t("onboarding.s3What")}
+                  {t(explicit ? "agents.startHint" : "onboarding.s3What")}
                 </div>
                 {startError && (
                   <div className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger/8 px-3 py-2 text-xs text-danger">
@@ -245,7 +243,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
                 {running && !startError && (
                   <div className="flex items-center gap-2 rounded-control border border-success/30 bg-success/8 px-3 py-2 text-xs text-success">
                     <Check size={14} className="shrink-0" />
-                    <span className="flex-1">{t("onboarding.s3Running")}</span>
+                    <span className="flex-1">{t(explicit ? "sidebar.proxy.running" : "onboarding.s3Running")}</span>
                   </div>
                 )}
               </div>
@@ -254,6 +252,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {/* ── 第④步：验证真的收到了第一个请求 ── */}
             {step === 4 && (
               <div className="space-y-3">
+                {explicit && <AgentConfigPanel category={cat} port={proxy?.port ?? null} />}
                 <p className="text-xs leading-relaxed text-text-secondary">
                   {t("onboarding.s4Desc", { cat: cat ? t(`nav.${cat}`) : "" })}
                 </p>
@@ -314,7 +313,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {step === 3 && (
               <Button size="sm" disabled={starting} onClick={() => void doStart()}>
                 {starting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-                {t("onboarding.s3Action")}
+                {t(explicit ? "proxy.start" : "onboarding.s3Action")}
               </Button>
             )}
             {step === 4 && (

@@ -132,6 +132,7 @@ pub(crate) fn apply_pending(
         vendor: String::new(),
         base_url: parsed.base_url.clone(),
         protocol,
+        credential_ref: None,
         has_secret: false, // 先建条，密钥由下面的 save_secret 落库后置 true
         enabled: true,     // 导入即启用（确认框已注明）
         allow_in_aggregate: false,

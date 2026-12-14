@@ -1,4 +1,5 @@
 import type { ProviderKey } from "@/types";
+import { usesClaudeTiers } from "./clientCategories";
 
 /**
  * 某个 Key 对外「可服务」的模型名集合 —— 必须与后端 `model::advertise::advertised_models`
@@ -26,6 +27,7 @@ export function keyExpectedSet(k: ProviderKey): Set<string> {
       if (n) set.add(n);
     }
   }
+  if (!usesClaudeTiers(k.categoryId)) return set;
   if (k.tierOpus?.trim()) set.add("claude-opus-4-5");
   if (k.tierSonnet?.trim()) set.add("claude-sonnet-4-5");
   if (k.tierHaiku?.trim()) set.add("claude-haiku-4-5");

@@ -549,6 +549,7 @@ mod tests {
             vendor: "v".into(),
             base_url: "https://example.com".into(),
             protocol,
+            credential_ref: None,
             has_secret: true,
             enabled: true,
             allow_in_aggregate: false,

@@ -60,14 +60,17 @@ pub(crate) async fn bind_sticky(
     lan: bool,
     preferred: u16,
     range: u16,
+    reserved: &[u16],
 ) -> Result<Bound, String> {
     let v4_host = if lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
     let end = preferred.saturating_add(range);
     let mut last_err = String::new();
     for candidate in preferred..=end {
+        if reserved.contains(&candidate) { last_err = format!("{candidate}: 已分配给其他端"); continue; }
         match TcpListener::bind(SocketAddr::from((v4_host, candidate))).await {
             Ok(v4) => {
                 let port = v4.local_addr().map_err(|e| e.to_string())?.port();
+                if reserved.contains(&port) { continue; }
                 return Ok(Bound { v6: bind_v6(lan, port), port, v4 });
             }
             Err(e) => last_err = format!("{candidate}: {e}"),
@@ -149,7 +152,7 @@ mod tests {
     /// v4 必须绑上，且返回的端口真的能连。
     #[tokio::test]
     async fn binds_v4_and_reports_the_real_port() {
-        let b = bind_sticky(false, 0, 0).await.expect("绑 0 号端口应成功");
+        let b = bind_sticky(false, 0, 0, &[]).await.expect("绑 0 号端口应成功");
         assert_ne!(b.port, 0, "必须回报内核实际分配的端口，不能回 0");
         let addr = b.v4.local_addr().unwrap();
         assert_eq!(addr.port(), b.port);
@@ -165,7 +168,7 @@ mod tests {
             eprintln!("本机无 IPv6 栈，跳过");
             return;
         }
-        let b = bind_sticky(false, 0, 0).await.unwrap();
+        let b = bind_sticky(false, 0, 0, &[]).await.unwrap();
         assert!(
             b.v6.is_some(),
             "本机 IPv6 可用（测试自己刚绑成功过 ::1），双栈却没绑上 —— \
@@ -177,7 +180,7 @@ mod tests {
     /// 而界面显示的是「局域网暴露：关闭」。这是安全方向的「界面说 A、实际 B」。
     #[tokio::test]
     async fn with_lan_both_sockets_are_on_wildcard_addresses() {
-        let bound = bind_sticky(true, 0, 0).await.unwrap();
+        let bound = bind_sticky(true, 0, 0, &[]).await.unwrap();
         assert!(bound.v4.local_addr().unwrap().ip().is_unspecified());
         if ipv6_available() {
             assert!(bound.v6.as_ref().expect("IPv6 is available").local_addr().unwrap().ip().is_unspecified());
@@ -188,7 +191,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_lan_neither_socket_is_on_a_wildcard_address() {
-        let b = bind_sticky(false, 0, 0).await.unwrap();
+        let b = bind_sticky(false, 0, 0, &[]).await.unwrap();
         assert!(b.v4.local_addr().unwrap().ip().is_loopback());
         if ipv6_available() {
             let ip = b.v6.as_ref().expect("本机有 IPv6，必须绑上").local_addr().unwrap().ip();
@@ -203,7 +206,7 @@ mod tests {
         let squatter = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let taken = squatter.local_addr().unwrap().port();
 
-        let b = bind_sticky(false, taken, 8).await.expect("应回退到相邻端口");
+        let b = bind_sticky(false, taken, 8, &[]).await.expect("应回退到相邻端口");
         assert_ne!(b.port, taken, "被占的端口不该被当成绑成功");
         assert!(
             b.port > taken && b.port <= taken + 8,
@@ -219,7 +222,7 @@ mod tests {
         let squatter = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let taken = squatter.local_addr().unwrap().port();
         // range = 0 → 只试 taken 这一个，必失败
-        let err = bind_sticky(false, taken, 0).await.expect_err("应失败");
+        let err = bind_sticky(false, taken, 0, &[]).await.expect_err("应失败");
         assert!(err.contains(&taken.to_string()), "错误信息要带端口号: {err}");
         assert!(err.contains("设置"), "要告诉用户去哪改: {err}");
     }
@@ -234,7 +237,7 @@ mod tests {
             eprintln!("本机无 IPv6 栈，跳过");
             return;
         }
-        let b = bind_sticky(false, 0, 0).await.unwrap();
+        let b = bind_sticky(false, 0, 0, &[]).await.unwrap();
         let v6 = b.v6.as_ref().expect("本机有 IPv6，必须绑上");
         assert_eq!(v6.local_addr().unwrap().port(), b.port, "v6 与 v4 必须同端口");
     }
@@ -249,7 +252,7 @@ mod tests {
         let squatter = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let taken = squatter.local_addr().unwrap().port();
         assert!(
-            bind_sticky(false, taken, 0).await.is_err(),
+            bind_sticky(false, taken, 0, &[]).await.is_err(),
             "v4 被占就必须失败，不能因为 v6 空闲而算成功"
         );
     }
@@ -260,7 +263,7 @@ mod tests {
     /// 第一版把 `None` 写成 `select!` 里一个立即就绪的分支，CPU 跑满一个核而功能看着正常。
     #[tokio::test]
     async fn accept_either_waits_instead_of_spinning_when_v6_is_absent() {
-        let mut b = bind_sticky(false, 0, 0).await.unwrap();
+        let mut b = bind_sticky(false, 0, 0, &[]).await.unwrap();
         b.v6 = None;
         let r = tokio::time::timeout(std::time::Duration::from_millis(120), accept_either(&b)).await;
         assert!(r.is_err(), "没有连接进来时应一直等待（超时），而不是立即返回");
@@ -270,7 +273,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_from_both_stacks() {
         let has_v6 = ipv6_available();
-        let b = bind_sticky(false, 0, 0).await.unwrap();
+        let b = bind_sticky(false, 0, 0, &[]).await.unwrap();
         assert_eq!(
             b.v6.is_some(),
             has_v6,

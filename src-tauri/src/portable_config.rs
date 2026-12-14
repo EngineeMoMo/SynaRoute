@@ -44,6 +44,11 @@ pub(super) fn secret_references(payload: &ExportPayload) -> HashSet<String> {
         if !key.id.starts_with("__") {
             references.insert(key.id.clone());
         }
+        if let Some(reference) = &key.credential_ref {
+            if !reference.starts_with("__") {
+                references.insert(reference.clone());
+            }
+        }
         if let Some(query) = &key.balance_query {
             if let Some(reference) = &query.api_key_ref {
                 if !reference.starts_with("__") {
@@ -80,6 +85,11 @@ pub(super) fn validate_references(payload: &ExportPayload) -> AppResult<()> {
     let invalid = || AppError::Invalid("备份包含无效的内部密钥引用，已拒绝导入".into());
     for key in &payload.keys {
         if key.id.starts_with("__") {
+            return Err(invalid());
+        }
+        if key.credential_ref.as_deref().is_some_and(|reference| {
+            reference.trim().is_empty() || reference == key.id || reference.starts_with("__")
+        }) {
             return Err(invalid());
         }
         if let Some(query) = &key.balance_query {
