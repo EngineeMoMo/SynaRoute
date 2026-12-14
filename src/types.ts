@@ -225,13 +225,12 @@ export interface BrainConfig {
 export interface AggregateResult {
   resultType: "plan" | "applied" | "error";
   content: string;
+  source?: "synthesis" | "solo" | "members";
+  memberCount?: number;
   filesModified?: string[];
-  /** Phase1 定下的工作目录，Phase2 执行时回传以避免 auto-follow 目录漂移 */
+  /** 本轮固定的工作目录，预览和写入均原样回传。 */
   workDir?: string;
-  /**
-   * Phase1 **开始**的墙钟毫秒。Phase2 原样回传，后端据此拒绝覆盖「用户在确认期间自己
-   * 改过」的文件（见 aggregate/write.rs 的 changed_since）。不回传 = 那道防线整个跳过。
-   */
+  /** 会诊开始时间，用于拒绝覆盖此后修改过的文件。 */
   planStartedMs?: number;
 }
 

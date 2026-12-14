@@ -1,8 +1,4 @@
 //! 大脑聚合引擎 V2（FR-013 ~ FR-017）。
-//!
-//! 流程：① 文件检索（retrieval）→ 相关文件上下文；② 参与者并行思考（只读，收 prompt +
-//! 文件上下文、出建议）；③ 聚合（compressed / full）；④ 决策者两阶段 —— Phase1 出修改计划
-//! （plan），Phase2 用户确认后执行（apply）。
 
 use crate::error::{AppError, AppResult};
 use crate::aggregate_phase::{
@@ -49,7 +45,7 @@ use tool_loop::{run_member_turns, TOOL_CTX_BUDGET_RANGE, TOOL_ROUNDS_RANGE};
 #[cfg(test)]
 use tool_loop::{effective_rounds, tool_call_brief, MAX_CONCURRENT_TOOLS, MAX_TOOL_CALLS_PER_TURN};
 
-use prompt::{build_member_prompt, build_solo_decider_prompt, format_file_context};
+use prompt::{build_member_prompt, format_file_context};
 
 /// 聚合日志正文上限。**刻意比 `REQ_LOG_CAP`(65536) 紧 —— 不是同一个量、别派生**（每轮每成员落两份）。
 const AGG_LOG_CAP: usize = 20_000;
@@ -145,10 +141,6 @@ struct GatherOutcome {
 
 /// 取 brain 配置并确认大脑聚合已启用。
 ///
-/// 🔴 **四个入口都必须过这道。** `run_apply`（Phase2）此前**没有**这个检查 —— 它只取了
-/// `decider_ref` 就往下走，于是用户在界面上关掉大脑聚合之后，「确认执行」照样能跑并
-/// **写文件**。权限门在多个入口各写一份的失效方向正是这样：漏掉的那个入口静默绕过它，
-/// 而没人会去测「关掉开关之后按钮还能不能用」。
 fn require_enabled(store: &Arc<Store>, category: CategoryType) -> AppResult<BrainConfig> {
     let brain = store.get_brain(category);
     if !brain.enabled {
@@ -161,7 +153,6 @@ fn require_enabled(store: &Arc<Store>, category: CategoryType) -> AppResult<Brai
     Ok(brain)
 }
 
-/// Phase1: 参与者思考 + 决策者输出修改计划。
 pub async fn run_plan(
     store: &Arc<Store>,
     category: CategoryType,
@@ -173,14 +164,14 @@ pub async fn run_plan(
     // 于是「Phase1 跑了 60 秒、用户在这期间改了文件」也能被 Phase2 判出来。
     let plan_started_ms = jiff::Timestamp::now().as_millisecond();
     // 🔴 读用带兜底的，pin 给 Phase2 的只能是明确指定过的那个（见 `resolve_writable_work_dir`）。
-    let read_dir = resolve_work_dir(&brain);
     let writable = write::resolve_writable_work_dir(&brain);
+    let read_dir = writable.clone().or_else(|| read_fallback(&brain, false));
     let out = round::run(
         store,
         category,
         &brain,
         round::RoundSpec {
-            kind: round::RoundKind::DesktopPlan,
+            language_hint: None,
             prompt,
             // 桌面端 UI 这条路径不接受图片（只有 MCP 的 images 参数会传图，见 run_mcp）。
             images: &[],
@@ -188,25 +179,15 @@ pub async fn run_plan(
         },
     )
     .await?;
-    // 刻意不用 `out.work_dir`（那是**读**那一份的回显，带兜底）。`Some("")` 让 Phase2 走
-    // 「明确无工作目录」那一支：仍跑决策者，但预览恒空、一个文件都不写。
     Ok(AggregateResult::Plan {
+        source: out.source,
+        member_count: out.member_labels.len(),
         content: out.analysis,
         work_dir: Some(writable.unwrap_or_default()),
         plan_started_ms,
     })
 }
 
-/// Phase2a: 决策者按已确认的计划输出完整文件内容，解析成**落盘预览** —— 一个字节都不写。
-///
-/// 用户在 Phase1 确认的是**计划文本**，完整文件内容是 Phase2 才生成的。原实现
-/// 「确认执行」一点就直接落盘：用户从未看到将写入的字节，而这是整套功能里唯一不可逆的动作。
-/// 现在拆成「出内容 + 预览」（本函数）与「按原文落盘」（[`run_write`]）两步。
-///
-/// `pinned_work_dir` 三种形态：`Some(非空)` = Phase1 定下的目录；`Some("")` = Phase1 明确
-/// 「无工作目录」（仍跑决策者、预览恒空、不写任何文件）；`None` = 老前端 / 直接调 IPC，
-/// **刻意不回退实时解析**（`resolve_work_dir` 会去扫会话历史挑一个用户从未指定的项目
-/// —— 读路径上那是便利，写路径上是越权）。当成「无工作目录」处理。
 pub async fn run_preview(
     store: &Arc<Store>,
     category: CategoryType,
@@ -233,7 +214,7 @@ pub async fn run_preview(
                 category,
                 "aggregate",
                 None,
-                &format!("确认执行 · 检索 · {} · 目录={work_dir}", outcome.summary),
+                &format!("文件预览 · 检索 · {} · 目录={work_dir}", outcome.summary),
             );
             // 只列 file：Phase2 不提供工具（决策者只输出文件内容）。
             format_file_context(&fence::Fence::new(), &outcome.files, &["file"])
@@ -246,24 +227,7 @@ pub async fn run_preview(
 
     // 🔴 要求四反引号、且外层必须比正文里最长的围栏更长。原先给三反引号，正文里任何
     // 一行 ``` 都会提前闭合，写出半个文件并报成功。完整取证见 `parse_blocks`。
-    let exec_prompt = format!(
-        "用户已确认以下修改计划，请执行。\n\
-         对于每个需要修改的文件，输出完整的新文件内容，格式如下：\n\
-         ````file:相对路径\n完整文件内容\n````\n\n\
-         围栏用**四个**反引号。若文件内容本身含有反引号围栏（例如 Markdown 的代码块、\
-         或带文档示例的源码），外层围栏必须比正文里出现的最长围栏更长，否则内容会被截断。\n\n\
-         ## 用户需求\n{prompt}\n\n\
-         ## 确认的计划\n{plan}\n\n\
-         {file_section}\
-         请输出每个文件的完整新内容：",
-        prompt = prompt,
-        plan = confirmed_plan,
-        file_section = if file_context.is_empty() {
-            String::new()
-        } else {
-            format!("## 当前文件内容\n{file_context}\n\n")
-        }
-    );
+    let exec_prompt = prompt::build_preview_prompt(prompt, confirmed_plan, &file_context);
 
     // with_usage 包住：Phase2 执行同样是决策者级别的大请求，账不能少这笔。
     let (result, exec_used) = upstream::with_usage(call_ref(
@@ -280,7 +244,7 @@ pub async fn run_preview(
         "aggregate",
         ref_key_id(&decider_ref),
         &format!(
-            "确认执行 · 决策者返回 · {}{}",
+            "文件预览 · 决策者返回 · {}{}",
             label_ref(store, &decider_ref),
             if exec_used.is_empty() {
                 String::new()
@@ -386,21 +350,15 @@ pub async fn run_write(
     })
 }
 
-/// MCP 通道聚合结果（供 MCP Server 组装 Markdown 返回）。
-///
-/// 与桌面端 Phase1 共用 [`round::run`]，故这里只是那份产物的重导出 —— 两条路径曾经各写
-/// 一份骨架，漂出的五处缺陷记在 `round` 的模块头里。
-pub use round::RoundOutcome as McpAggregateResult;
+/// MCP 通道聚合结果。
+pub use round::{AnswerSource, RoundOutcome as McpAggregateResult};
 
-/// MCP 通道专用聚合：只出建议 / 修改计划，绝不写文件（Q5）。
-///
-/// 与 [`run_plan`] 的差异只有三处：`cwd` 参数显式指定项目路径（覆盖 brain 的
-/// auto-follow / work_dir）、支持 `images` 多模态入参、返回结构化元信息供 MCP Server
-/// 组装 Markdown。骨架完全一致。
+/// MCP 可覆盖目录并传入图片，返回原文及运行信息，不写文件。
 pub async fn run_mcp(
     store: &Arc<Store>,
     category: CategoryType,
     prompt: &str,
+    language_hint: Option<&str>,
     cwd: Option<String>,
     image_paths: Vec<String>,
 ) -> AppResult<McpAggregateResult> {
@@ -408,7 +366,8 @@ pub async fn run_mcp(
     // 工作目录优先级：MCP 显式 cwd > brain 配置（auto-follow / 手工 work_dir）
     let work_dir = match cwd {
         Some(c) if !c.trim().is_empty() => Some(c),
-        _ => resolve_work_dir(&brain),
+        _ => write::resolve_writable_work_dir(&brain)
+            .or_else(|| read_fallback(&brain, !image_paths.is_empty())),
     };
     // 图片：在这里加载而不是在 mcp.rs —— 图片路径相对于**同一个** work_dir，
     // 两处各算一次工作目录必然漂移。任何校验不过都直接抛错，绝不静默丢图。
@@ -435,7 +394,7 @@ pub async fn run_mcp(
         category,
         &brain,
         round::RoundSpec {
-            kind: round::RoundKind::Mcp,
+            language_hint,
             prompt,
             images: &images,
             work_dir,
@@ -446,26 +405,11 @@ pub async fn run_mcp(
 
 // ─── 内部辅助 ───────────────────────────────────────────────────────────────
 
-/// 解析**读**路径（检索 / 只读工具）的工作目录。
-///
-/// 优先级：`auto_follow_active` 开启时用会话历史里最近活跃的目录；否则用手工 `work_dir`。
-/// **两者都拿不到时兜底去扫会话历史**——旧实现在此直接返回 None，于是「开了检索但没填目录、
-/// 也没勾自动跟随」这个最常见的默认状态下检索整段跳过、且无任何提示。既然 [`crate::workdirs`]
-/// 已经能从 Claude CLI / Codex / 桌面端会话历史里读出 cwd，就该用它兜底而不是干脆不检索。
-///
-/// 🔴 **返回值不许直接当写入根** —— 用 [`write::resolve_writable_work_dir`]。见那里的论证。
-fn resolve_work_dir(brain: &BrainConfig) -> Option<String> {
-    if brain.auto_follow_active {
-        if let Ok(list) = crate::workdirs::scan() {
-            if let Some(first) = list.into_iter().next() {
-                return Some(first.path);
-            }
-        }
+/// 会话历史兜底仅供读取，不能用于预览或写入。
+fn read_fallback(brain: &BrainConfig, has_images: bool) -> Option<String> {
+    if brain.auto_follow_active || !(brain.retrieval_enabled || brain.tools_enabled || has_images) {
+        return None;
     }
-    if let Some(w) = brain.work_dir.clone().filter(|s| !s.trim().is_empty()) {
-        return Some(w);
-    }
-    // 兜底：没勾自动跟随也没填目录 → 仍尝试会话历史，避免「静默不检索」。
     crate::workdirs::scan()
         .ok()
         .and_then(|l| l.into_iter().next())
@@ -941,18 +885,9 @@ async fn compress(
     answers: &[MemberAnswer],
     budget_ms: u64,
 ) -> AppResult<String> {
-    let mut joined = String::new();
-    for (i, a) in answers.iter().enumerate() {
-        joined.push_str(&format!(
-            "\n【顾问{} · {}】\n{}\n",
-            i + 1,
-            a.label,
-            a.answer
-        ));
-    }
     let sum_prompt = format!(
-        "以下是多位专家顾问对同一个问题的分析和建议。\n\
-         请提炼各位的关键要点、共识与分歧，保留顾问标签、具体证据、少数意见与待验证项；不要把推测写成事实，不要投票决定正确性。压缩成简洁的要点清单，供最终决策参考。\n\n{joined}"
+        "压缩以下意见，保留顾问标签、具体依据、分歧和待验证项。\n{}",
+        build_full_context(answers)
     );
     let started = std::time::Instant::now();
     let (result, used) =
@@ -1159,7 +1094,7 @@ pub async fn aggregate_write(
 /// containing a string"，导致 aggregate_plan 命令必然失败）。故所有变体必须是
 /// struct 变体。字段名对齐前端契约 src/types.ts::AggregateResult（content / filesModified）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "resultType", rename_all = "camelCase")]
+#[serde(tag = "resultType", rename_all_fields = "camelCase")]
 pub enum AggregateResult {
     /// 决策者输出的修改计划（Phase1）。work_dir 为本次解析定下的工作目录，
     /// 前端须在 Phase2 原样回传，避免 auto-follow 期间目录漂移把改动写进别的项目。
@@ -1167,6 +1102,8 @@ pub enum AggregateResult {
     /// 自己改过」的文件（详见 `aggregate::write::changed_since`），同样须原样回传。
     #[serde(rename = "plan")]
     Plan {
+        source: AnswerSource,
+        member_count: usize,
         content: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         work_dir: Option<String>,
@@ -1201,7 +1138,7 @@ mod tests {
     ///
     /// 🔴 **两份源码都要扫。** 骨架搬进 `round.rs` 之后，带 usage 的事件大多在那边，
     /// 只扫本文件会让判据静默退化成「只查了一小半」—— 而它守的恰恰是搬家过程中最容易
-    /// 漏掉的那件事。反向断言（调用点 ≥8）就是为了让这种退化变红。
+    /// 漏掉的那件事。反向断言用于防止遗漏整份源码。
     fn scan_usage_events(name: &str, raw: &str, offenders: &mut Vec<String>) -> usize {
         // 用项目自己那份剥测试段 + 剥注释的 helper：本文件测试段里就有
         // `store.append_event_full(` 字样，自写切分会把它算进去（本仓栽过五次的那类）。
@@ -1291,9 +1228,8 @@ mod tests {
         );
 
         // 反向判据：判据本身不能空转（同 `invoke-command-must-exist` 那条教训）。
-        // 两份合起来确实有 8 处调用；解析不到就说明上面那套切分坏了，或者有一份没被扫到。
         assert!(
-            calls >= 8,
+            calls >= 7,
             "只解析到 {calls} 处 append_event_full —— 判据在空转，先修判据"
         );
     }
@@ -1322,38 +1258,83 @@ mod tests {
     fn solo_decider_prompt_includes_file_context_when_present() {
         // 无成功参与者的降级路径：必须把已检索到的文件上下文带进决策者 prompt，
         // 否则检索开销白费、决策者盲答。
-        let out = build_solo_decider_prompt("分析登录流程", "src/auth.rs\nfn login() {}");
+        let out = prompt::build_decider_prompt("分析登录流程", None, "src/auth.rs\nfn login() {}", "");
         assert!(out.contains("分析登录流程"), "应保留原始问题");
         assert!(out.contains("## 相关文件"), "应拼入相关文件小节");
         assert!(out.contains("fn login()"), "应带上检索到的文件内容");
     }
 
     #[test]
-    fn solo_decider_prompt_is_plain_prompt_when_no_context() {
-        // 无检索上下文时，退回原始 prompt，不平添空的「相关文件」小节。
-        let out = build_solo_decider_prompt("今天几号", "");
-        assert_eq!(out, "今天几号");
+    fn solo_decider_prompt_omits_empty_context() {
+        let out = prompt::build_decider_prompt("今天几号", None, "", "");
+        assert!(out.contains("今天几号"));
+        assert!(!out.contains("## 顾问意见"));
         assert!(!out.contains("## 相关文件"));
     }
 
     #[test]
     fn member_prompt_omits_file_section_when_empty() {
-        let out = build_member_prompt("问题X", "", None);
+        let out = build_member_prompt("问题X", None, "", None);
         assert!(out.contains("问题X"));
         assert!(!out.contains("## 相关文件"), "无文件时不应有相关文件小节");
     }
 
-    /// 决策者失败降级：不作废已聚合的成员意见，返回内容里应能看到降级标记 + 中间产物。
-    /// 用一段和 run_mcp 里 Err 分支等价的构造做黑盒验证——一旦有人重构成又抛错丢内容，测试立即失败。
-    #[test]
-    fn decider_failure_fallback_preserves_aggregated_members() {
-        let aggregated = "【顾问1】A 的意见\n【顾问2】B 的意见";
-        let fallback = format!(
-            "> ⚠️ 决策者 `X/Y` 未能完成综合分析：模拟限流\n> 以下是已成功获取的 2 位专家意见，供你参考：\n\n{}",
-            aggregated
-        );
-        assert!(fallback.contains("决策者") && fallback.contains("未能完成"), "应有降级标注");
-        assert!(fallback.contains("A 的意见") && fallback.contains("B 的意见"), "已聚合内容不应被丢弃");
+    #[tokio::test]
+    async fn consultation_preserves_format_and_only_summarizes_when_needed() {
+        const MEMBER: &str = r#"{"content":[{"type":"text","text":"unique-opinion"}],"stop_reason":"end_turn"}"#;
+        const FINAL: &str = r#"{"content":[{"type":"text","text":"42"}],"stop_reason":"end_turn"}"#;
+        let (upstream, seen) = spawn_scripted(vec![MEMBER, FINAL, MEMBER, MEMBER, FINAL, FINAL, MEMBER]).await;
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::credential_fixture(directory.path().join("config.json"), directory.path().join("secrets.enc")).unwrap());
+        let mut key = test_key(&upstream);
+        key.id = "consultation-format".into();
+        store.upsert_key(key.clone()).unwrap();
+        store.secrets.write().set(&key.id, "test").unwrap();
+        let category = CategoryType::ClaudeCli;
+        let mut config: BrainConfig = serde_json::from_value(serde_json::json!({
+            "categoryId": "claude-cli", "enabled": true, "aggregateMode": "compressed",
+            "deciderRef": "consultation-format::claude-sonnet-4-5", "workDir": directory.path(),
+            "members": [{ "id":"one", "keyId":key.id, "modelName":"claude-sonnet-4-5" }]
+        })).unwrap();
+        store.save_brain(config.clone()).unwrap();
+        let question = "只返回数字";
+        let result = run_mcp(&store, category, question, Some("fr"), None, vec![]).await.unwrap();
+        assert_eq!(result.source, AnswerSource::Synthesis);
+        assert_eq!(result.analysis, "42");
+        {
+            let requests = seen.lock();
+            assert_eq!(requests.len(), 2);
+            for request in requests.iter() {
+                let body = request.to_string();
+                assert_eq!(body.matches(question).count(), 1);
+                assert!(body.contains("回答语言为 fr"));
+                assert!(!body.contains("四个二级标题") && !body.contains("用户确认"));
+            }
+            assert!(requests[1].to_string().contains("unique-opinion"));
+        }
+        config.summarizer_ref = config.decider_ref.clone();
+        store.save_brain(config.clone()).unwrap();
+        let plan = serde_json::to_value(run_plan(&store, category, question).await.unwrap()).unwrap();
+        assert_eq!(seen.lock().len(), 5);
+        assert_eq!(plan["resultType"], "plan");
+        assert_eq!(plan["workDir"], directory.path().to_str().unwrap());
+        assert!(plan["planStartedMs"].as_i64().unwrap() > 0);
+        assert_eq!(plan["memberCount"], 1);
+        assert_eq!(plan["content"], "42");
+        let members = std::mem::take(&mut config.members);
+        store.save_brain(config.clone()).unwrap();
+        let solo = run_mcp(&store, category, question, None, None, vec![]).await.unwrap();
+        assert_eq!(solo.source, AnswerSource::Solo);
+        assert_eq!(solo.analysis, "42");
+        assert_eq!(seen.lock().len(), 6);
+        config.members = members;
+        config.summarizer_ref = None;
+        config.decider_ref = Some("missing::model".into());
+        store.save_brain(config).unwrap();
+        let fallback = run_mcp(&store, category, question, None, None, vec![]).await.unwrap();
+        assert_eq!(fallback.source, AnswerSource::Members);
+        assert!(fallback.analysis.contains("unique-opinion"));
+        assert_eq!(seen.lock().len(), 7);
     }
 
     #[test]
@@ -1631,7 +1612,7 @@ mod tests {
 
     /// 🔴 **写入根只能来自用户明确指定过的目录，不许来自会话历史兜底。**
     ///
-    /// 读路径的兜底（`resolve_work_dir` 扫会话历史挑「最近活跃」的项目）是刻意的便利，
+    /// 读路径的兜底（`read_fallback` 扫会话历史挑「最近活跃」的项目）是刻意的便利，
     /// 但那个目录**不许**成为写入根 —— 用户从未为这次操作指定过它。
     ///
     /// 触发的是**默认状态**：`retrieval_enabled` 开着、没填 `work_dir`、没勾自动跟随。

@@ -5,14 +5,13 @@ export function ConsultationTemplates({ value, onChange, disabled }: {
   value: ConsultationTemplate; onChange: (value: ConsultationTemplate) => void; disabled: boolean;
 }) {
   const t = useT();
-  return <fieldset disabled={disabled} className="space-y-2">
-    <legend className="mb-2 text-xs font-medium text-text-secondary">{t("brain.templateTitle")}</legend>
-    <div className="flex flex-wrap gap-2">
-      {consultationTemplates.map((template) => <label key={template} className={`flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-ring ${disabled ? "cursor-default opacity-60" : "hover:border-border-strong"} ${value === template ? "border-primary bg-primary/5 text-text-primary" : "border-border text-text-secondary"}`}>
-        <input type="radio" name="consultation-template" value={template} checked={value === template} onChange={() => onChange(template)} className="accent-primary" />
+  return <fieldset disabled={disabled} className="min-w-0">
+    <legend className="sr-only">{t("brain.templateTitle")}</legend>
+    <div className="flex flex-wrap gap-1 rounded-control bg-background p-1">
+      {consultationTemplates.map((template) => <label key={template} title={t(`brain.template.${template}.description`)} className={`cursor-pointer rounded-control px-2.5 py-1.5 text-xs font-medium focus-within:ring-2 focus-within:ring-ring ${disabled ? "cursor-default opacity-60" : "hover:text-text-primary"} ${value === template ? "bg-surface-elevated text-primary shadow-sm" : "text-text-secondary"}`}>
+        <input type="radio" name="consultation-template" value={template} checked={value === template} onChange={() => onChange(template)} className="sr-only" />
         {t(`brain.template.${template}.title`)}
       </label>)}
     </div>
-    <p className="text-xs leading-relaxed text-text-secondary">{t(`brain.template.${value}.description`)}</p>
   </fieldset>;
 }

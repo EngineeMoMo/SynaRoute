@@ -15,6 +15,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { canPreview, canWrite, pinConsultation } from "@/lib/consultation";
+import type { AggregatePreview, AggregateResult, BrainConfig } from "@/types";
 
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
@@ -36,7 +38,40 @@ const writeRs = read("src-tauri/src/aggregate/write.rs");
 const aggRs = read("src-tauri/src/aggregate.rs");
 const libRs = read("src-tauri/src/lib.rs");
 
-describe("落盘前的两步确认", () => {
+describe("会诊快照与写入条件", () => {
+  const config: BrainConfig = { categoryId: "codex", enabled: true, members: [], deciderRef: "key::model",
+    concurrencyLimit: 3, totalTimeoutMs: 60000, retrievalEnabled: false, aggregateMode: "compressed", autoFollowActive: true };
+  const answer: AggregateResult = { resultType: "plan", source: "solo", content: "answer", workDir: "project", planStartedMs: 123 };
+  const preview: AggregatePreview = { content: "original", workDir: answer.workDir, changes: [{ path: "a", exists: false, bytes: 10 }] };
+  const round = pinConsultation(config, "first", answer);
+
+  it("绑定原始请求、目录与开始时间，关闭检索仍可预览", () => {
+    expect(round).toMatchObject({ workDir: "project", planStartedMs: 123, request: "first" });
+    expect(canPreview(round, config, "first")).toBe(true);
+    expect(canWrite(round, config, "first", preview)).toBe(true);
+  });
+
+  it("无目录、无基准或只剩成员意见不发起预览", () => {
+    const missing = pinConsultation(config, "first", { resultType: "plan", content: "answer" });
+    expect(missing).toMatchObject({ workDir: "", planStartedMs: 0 });
+    for (const patch of [{ workDir: " " }, { planStartedMs: 0 }, { planStartedMs: NaN }, { source: "members" }, { resultType: "error" }] as const) {
+      const invalid = pinConsultation(config, "first", { ...answer, ...patch });
+      expect(canPreview(invalid, config, "first")).toBe(false);
+      expect(canWrite(invalid, config, "first", preview)).toBe(false);
+    }
+  });
+
+  it("更改问题、分类、配置、预览目录或无可写文件都不写入", () => {
+    expect(canWrite(round, config, "second", preview)).toBe(false);
+    expect(canWrite(round, { ...config, categoryId: "claude-cli" }, "first", preview)).toBe(false);
+    expect(canWrite(round, { ...config, workDir: "another" }, "first", preview)).toBe(false);
+    expect(canWrite(round, config, "first", { ...preview, workDir: "other" })).toBe(false);
+    expect(canWrite(round, config, "first", { ...preview, changes: [] })).toBe(false);
+    expect(canWrite(round, config, "first", { ...preview, changes: [{ ...preview.changes[0], rejected: "changed" }] })).toBe(false);
+  });
+});
+
+describe("先预览再显式写入", () => {
   it("bridge 暴露的是「预览」与「落盘」两个动作，而不是一个「执行」", () => {
     expect(bridge).toContain("runAggregatePreview:");
     expect(bridge).toContain("runAggregateWrite:");
@@ -66,8 +101,9 @@ describe("落盘前的两步确认", () => {
     // 反面：runAggregateWrite 只能有一个调用点（在 runWrite 里）。
     expect(panel.match(/api\.runAggregateWrite\(/g)?.length ?? 0).toBe(1);
     // 而 runPlan 之后**不能**直接调它 —— 中间必须经过 runPreview。
-    const planThenWrite = /runAggregatePlan\([\s\S]{0,600}?runAggregateWrite\(/.test(panel);
-    expect(planThenWrite, "计划阶段之后不许直接落盘").toBe(false);
+    expect(panel.match(/runWrite\(\)/g)).toHaveLength(1);
+    expect(panel).toMatch(/onClick=\{\(\) => void runWrite\(\)\}/);
+    expect(panel.indexOf("<PreviewList ")).toBeLessThan(panel.indexOf("void runWrite()"));
   });
 
   it("planStartedMs 必须一路回传，否则 mtime 防线静默失效", () => {
@@ -75,9 +111,9 @@ describe("落盘前的两步确认", () => {
     expect(writeRs).toContain("fn changed_since(");
     expect(writeRs).toContain("plan_started_ms");
     // 前端：从 Phase1 收下 → 存起来 → 两个后续阶段都带上
-    expect(panel).toContain("res.planStartedMs");
-    expect(panel).toContain("setPlanStartedMs");
-    expect(panel.match(/planStartedMs,/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(panel).toContain("pinConsultation(setup.next, request, answer)");
+    expect(panel).toMatch(/api\.runAggregatePreview\([^)]*round\.workDir,\s+round\.planStartedMs,/);
+    expect(panel).toMatch(/api\.runAggregateWrite\([^)]*preview\.content,\s+session\.workDir,\s+session\.planStartedMs,/);
     // bridge 的两个签名都必须收它
     expect(bridge.match(/planStartedMs: number,/g)?.length ?? 0).toBe(2);
   });
@@ -85,7 +121,7 @@ describe("落盘前的两步确认", () => {
   it("工作目录同样一路回传（Phase1 定下，后两阶段不许重新解析）", () => {
     // 空字符串哨兵：Phase1 明确「无工作目录」。丢掉它会让后端回退实时解析，
     // 也就是往一个用户从未指定过的目录写文件。
-    expect(panel).toContain('res.workDir ?? ""');
+    expect(panel).toContain("canWrite(session, config, request, preview)");
     expect(bridge.match(/workDir: string \| undefined,/g)?.length ?? 0).toBe(2);
   });
 });

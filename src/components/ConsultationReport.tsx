@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { Button } from "./ui/Button";
+import { Badge } from "./ui/Badge";
+import type { AggregateResult } from "@/types";
 import { useT } from "@/lib/useT";
 import { parseConsultationReport } from "@/lib/consultation";
 
-export function ConsultationReport({ content }: { content: string }) {
+export function ConsultationReport({ answer }: { answer: AggregateResult }) {
+  const { content, source, memberCount } = answer;
   const t = useT();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
-  const sections = parseConsultationReport(content);
+  const sections = source === "members" ? null : parseConsultationReport(content);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(content);
@@ -19,19 +22,23 @@ export function ConsultationReport({ content }: { content: string }) {
   return (
     <section className="space-y-3" aria-label={t("brain.runPlanTitle")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-text-primary">{t("brain.runPlanTitle")}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-text-primary">{t("brain.runPlanTitle")}</h3>
+          {source && <Badge variant={source === "members" ? "warning" : "neutral"}>
+            {t(`brain.source.${source}`, { n: memberCount ?? 0 })}
+          </Badge>}
+        </div>
         <Button size="sm" variant="outline" onClick={() => void copy()}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {t(copied ? "brain.reportCopied" : "brain.reportCopy")}
         </Button>
       </div>
-      <p className="text-xs leading-relaxed text-text-secondary">{t("brain.reportCaution")}</p>
       {error && <p role="alert" className="text-xs text-danger">{t("brain.reportCopyFailed")}</p>}
       {sections ? (
         <div className="divide-y divide-border rounded-control border border-border px-4">
           {sections.map((section) => (
-            <section key={section.kind} className="py-4">
-              <h4 className="mb-2 text-sm font-semibold text-text-primary">{t(`brain.report.${section.kind}`)}</h4>
+            <section key={section.title} className="py-4">
+              <h4 className="mb-2 break-words text-sm font-semibold text-text-primary">{section.title}</h4>
               <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-secondary">{section.text}</div>
             </section>
           ))}

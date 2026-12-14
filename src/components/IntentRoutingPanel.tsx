@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useT } from "@/lib/useT";
 import { groupModelId, reorderRule, type RouteGroup, type RoutingCategoryView } from "@/lib/routingPolicies";
 import { RoutingField, RoutingSelect, routingInput } from "./routing/RoutingFields";
@@ -10,19 +9,26 @@ export function IntentRoutingPanel({ row, groups, onChange, busy, onError }: {
   row: RoutingCategoryView; groups: RouteGroup[]; onChange: (groups: RouteGroup[]) => void; busy: boolean; onError: (error: unknown) => void;
 }) {
   const t = useT();
-  const [remove, setRemove] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<{ before: RouteGroup[]; after: RouteGroup[]; name: string } | null>(null);
+  const removeGroup = (group: RouteGroup) => {
+    const after = groups.filter((item) => item.id !== group.id);
+    setRemoved({ before: groups, after, name: group.name || groupModelId(group) });
+    onChange(after);
+  };
+  const removedEntry = row.policy.groups.some((entry) => entry.enabled && !groups.some((group) => group.id === entry.id));
   const [copied, setCopied] = useState<string | null>(null);
   const models = [{ value: "", label: t("routing.intent.choose") }, ...row.models.map((value) => ({ value, label: value }))];
   const patch = (id: string, change: Partial<RouteGroup>) => onChange(groups.map((group) => group.id === id ? { ...group, ...change } : group));
   return <section className="space-y-4">
     <p className="max-w-3xl text-sm leading-6 text-text-secondary">{t("routing.intent.hint")}</p>
     <p className="max-w-3xl text-xs leading-5 text-text-secondary">{t("routing.intent.cost")}</p>
+    {removedEntry && <p className="text-xs text-warning">{t("routing.intent.removeBody")}</p>}
     {!groups.length && <p className="rounded-control border border-dashed border-border p-5 text-sm text-text-secondary">{t("routing.intent.empty")}</p>}
     {groups.map((group) => <article key={group.id} className="space-y-4 rounded-card border border-border p-4">
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-48 flex-1"><RoutingField label={t("routing.intent.name")}><input className={routingInput} maxLength={120} value={group.name} disabled={busy} onChange={(e) => patch(group.id, { name: e.target.value })} /></RoutingField></div>
         <label className="flex items-center gap-2 py-2 text-sm"><input type="checkbox" checked={group.enabled} disabled={busy} onChange={(e) => patch(group.id, { enabled: e.target.checked })} />{t("routing.intent.enable")}</label>
-        <Button variant="ghost" disabled={busy} aria-label={t("routing.intent.removeGroup")} onClick={() => setRemove(group.id)}><Trash2 size={16} /></Button>
+        <Button variant="ghost" disabled={busy} aria-label={t("routing.intent.removeGroup")} onClick={() => removeGroup(group)}><Trash2 size={16} /></Button>
       </div>
       <div className="flex items-center gap-2 text-xs text-text-secondary"><span>{t("routing.intent.entry")}</span><code className="min-w-0 flex-1 break-all">{groupModelId(group)}</code><Button size="sm" variant="ghost" aria-label={t("routing.intent.copy")} onClick={() => { void navigator.clipboard.writeText(groupModelId(group)).then(() => setCopied(group.id)).catch(onError); }}><Copy size={14} /></Button>{copied === group.id && <span role="status">{t("routing.intent.copied")}</span>}</div>
       <div className="grid gap-3 lg:grid-cols-3">
@@ -41,6 +47,9 @@ export function IntentRoutingPanel({ row, groups, onChange, busy, onError }: {
     </article>)}
     <Button variant="outline" disabled={busy || groups.length >= 16} onClick={() => onChange([...groups, { id: crypto.randomUUID(), name: "", enabled: false, defaultModel: "", judge: null, rules: [], strategy: "smart", fallbackModels: [] }])}><Plus size={15} />{t("routing.intent.add")}</Button>
     <p className="text-xs leading-5 text-text-secondary">{t("routing.intent.limit")}</p>
-    {remove && <ConfirmDialog title={t("routing.intent.removeTitle")} description={t("routing.intent.removeBody")} confirmLabel={t("common.remove")} cancelLabel={t("common.cancel")} onCancel={() => setRemove(null)} onConfirm={() => { onChange(groups.filter((g) => g.id !== remove)); setRemove(null); }} />}
+    {removed?.after === groups && <div role="status" className="sticky bottom-2 flex items-center justify-between gap-2 rounded-control border border-border bg-surface-elevated px-3 py-2 text-sm shadow-card">
+      <span className="min-w-0 break-words">{t("routing.intent.removed", { name: removed.name })}</span>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => { onChange(removed.before); setRemoved(null); }}>{t("routing.intent.undo")}</Button>
+    </div>}
   </section>;
 }

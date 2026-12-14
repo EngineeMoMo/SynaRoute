@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { defaultRoutingPolicy, groupModelId, parseSensitiveTerms, reorderRule, routingChoices, sceneMatches, type RoutingCategoryView } from "../src/lib/routingPolicies";
+import { defaultRoutingPolicy, groupModelId, parseSensitiveTerms, policyImpact, reorderRule, routingChoices, sceneMatches, type RoutingCategoryView } from "../src/lib/routingPolicies";
 import { readFileSync } from "node:fs";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 describe("routing policies", () => {
+  it("saves affinity directly and distinguishes client writes, privacy and explicit word list replacement", () => {
+    const original = defaultRoutingPolicy();
+    const changed = { ...original, affinity: "session" as const };
+    expect(policyImpact(original, changed, null)).toEqual({ sync: false, privacy: false, terms: false });
+    expect(policyImpact(original, changed, "")).toEqual({ sync: false, privacy: false, terms: true });
+    expect(policyImpact(original, { ...changed, privacy: { ...changed.privacy, mode: "block" } }, null).privacy).toBe(true);
+    const group = { id: "one", name: "Work", enabled: true, defaultModel: "real", judge: null, rules: [], strategy: "smart" as const, fallbackModels: [] };
+    expect(policyImpact({ ...original, groups: [group] }, changed, null).sync).toBe(true);
+  });
   it("defaults to off and only advertises enabled groups", () => {
     const policy = defaultRoutingPolicy();
     expect(policy.affinity).toBe("off"); expect(policy.privacy.mode).toBe("off");
@@ -35,8 +44,16 @@ describe("routing policies", () => {
     expect(page).toContain("draft?.revision ?? data.revision");
     expect(page).toContain("SensitiveContentPanel key={category}");
     const scenes = read("src/components/SceneProfilesPanel.tsx");
+    expect(scenes).toContain("onClick={() => void run(save)}");
+    expect(scenes).toContain("setPendingDelete({ id: scene.id, revision: data.revision })");
     expect(scenes).toContain("api.previewRoutingScene(scene.id)");
     expect(scenes).toContain("api.applyRoutingScene(token)");
     expect(scenes).toContain("<ConfirmDialog");
+    const intent = read("src/components/IntentRoutingPanel.tsx");
+    expect(intent).toContain("onClick={() => removeGroup(group)}");
+    expect(intent).toContain("setRemoved({ before: groups, after, name: group.name || groupModelId(group) })");
+    expect(intent).toContain("onChange(removed.before)");
+    expect(intent).not.toContain("<ConfirmDialog");
+    expect(page).toContain('notices.length ? setConfirm("save") : void run(savePolicy)');
   });
 });

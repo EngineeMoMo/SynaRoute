@@ -15,6 +15,7 @@ fn isolated_store(root: &std::path::Path) -> Arc<Store> {
 
 fn success(analysis: &str) -> crate::error::AppResult<aggregate::McpAggregateResult> {
     Ok(aggregate::McpAggregateResult {
+        source: aggregate::AnswerSource::Solo,
         analysis: analysis.into(),
         work_dir: None,
         member_labels: vec![],
@@ -24,6 +25,31 @@ fn success(analysis: &str) -> crate::error::AppResult<aggregate::McpAggregateRes
         members_failed: 0,
         members_skipped_disabled: 0,
     })
+}
+
+#[test]
+fn answers_keep_user_format_and_diagnostics_are_separate() {
+    let answer = r#"{"status":"ok"}"#;
+    let mut result = success(answer).unwrap();
+    let solo = tool_result(&result, 10);
+    assert_eq!(solo["content"][0]["text"], answer);
+    assert!(solo["content"][1]["text"].as_str().unwrap().contains("独立作答"));
+    result.source = aggregate::AnswerSource::Synthesis;
+    result.member_labels.push("one".into());
+    result.members_attempted = 1;
+    let response = tool_result(&result, 20);
+    assert_eq!(response["content"], json!([{ "type":"text", "text": answer }]));
+    assert_eq!(response["_meta"]["synaroute"]["source"], "synthesis");
+    assert_eq!(response["_meta"]["synaroute"]["elapsedMs"], 20);
+    result.members_skipped_disabled = 1;
+    let partial = tool_result(&result, 25);
+    assert_eq!(partial["content"][0]["text"], answer);
+    assert!(partial["content"][1]["text"].as_str().unwrap().contains("允许大脑聚合使用"));
+    assert_eq!(partial["_meta"]["synaroute"]["disabled"], 1);
+    result.source = aggregate::AnswerSource::Members;
+    let fallback = tool_result(&result, 30);
+    assert!(fallback["content"][1]["text"].as_str().unwrap().contains("未完成综合"));
+    assert!(!tool_schema().to_string().contains("让用户确认"));
 }
 
 #[tokio::test]

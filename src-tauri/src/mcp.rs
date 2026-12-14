@@ -589,17 +589,17 @@ fn warn_unbound_once(store: &Store, resolved: CategoryType) {
 fn tool_schema() -> Value {
     json!({
         "name": "synaroute_ai",
-        "description": "调用 SynaRoute 多模型大脑聚合：多个模型并行回答同一个问题，再由决策者综合出一份高质量答案。这是一个**通用**的多视角会诊工具，适用于任何值得多个模型交叉验证的任务——技术方案设计、代码审查、疑难排查、资料分析、决策权衡、开放式问答等，不限于编程。当你希望「集思广益、降低单模型偏差、得到更可靠的结论」时调用它。注意：本工具只返回分析与建议，不直接修改文件；若结论涉及改代码，请据此用你自己的编辑工具执行并让用户确认。",
+        "description": "多模型并行分析问题，综合依据和不同意见。可结合项目文件或图片，只返回答案，不修改文件。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "prompt": {
                     "type": "string",
-                    "description": "要交给多模型会诊的问题或任务。可以是任何主题，例如「审查鉴权模块的安全性」「设计一个缓存层方案」「对比几种限流算法的取舍」「分析这段需求有哪些坑」，也可以是与代码无关的开放问题。"
+                    "description": "问题或任务，可指定目标、约束和回答格式。"
                 },
                 "cwd": {
                     "type": "string",
-                    "description": "可选：当前项目根目录的绝对路径。仅当问题与某个代码库相关、需要 SynaRoute 检索项目文件作为上下文时才传；纯问答/与代码无关的任务可省略。省略时若开启了自动跟随，则用最近活跃的项目。"
+                    "description": "项目根目录的绝对路径。省略时沿用当前分类的工作目录设置。"
                 },
                 "languageHint": {
                     "type": "string",
@@ -608,7 +608,7 @@ fn tool_schema() -> Value {
                 "images": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "可选：要让模型一起看的图片，填**相对于 cwd 的路径**（如 docs/error.png）。用于「这个报错截图是什么问题」这类需要看图的任务。最多 4 张、单张不超过 5MB，仅支持 png / jpg / jpeg / gif / webp。传了 images 就必须同时传 cwd。注意：参与者模型需具备多模态能力，纯文本模型会返回 4xx。"
+                    "description": "相对工作目录的图片路径。最多 4 张，每张不超过 5 MB，支持 PNG、JPEG、GIF、WebP。需使用支持图片的成员模型。"
                 }
             },
             "required": ["prompt"]
@@ -660,7 +660,8 @@ async fn handle_tool_call(
     store: &Arc<Store>,
     params: Value,
     caller: McpCaller,
-) -> Result<Value, (i64, String)> {    let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+) -> Result<Value, (i64, String)> {
+    let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
     if name != "synaroute_ai" {
         return Err((-32602, format!("未知工具: {name}")));
     }
@@ -682,10 +683,8 @@ async fn handle_tool_call(
         .map(|s| s.to_string());
     // 分类来自**传输层**（接入时写进客户端配置的路径段），不是模型传的参数。
     let category = resolve_caller_category(store, caller, &args);
-    let language_hint = args
-        .get("languageHint")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+    let language_hint = args.get("languageHint").and_then(Value::as_str)
+        .map(str::trim).filter(|hint| !hint.is_empty());
     // 图片路径按原样传下去，由 aggregate 用**同一个** effective_work_dir 解析并校验
     // （两处各算一次工作目录必然漂移）。
     //
@@ -697,92 +696,53 @@ async fn handle_tool_call(
         Err(msg) => return Ok(tool_error_content(&msg)),
     };
 
-    // 语言提示拼进 prompt（决策者/参与者都会看到）
-    let effective_prompt = match &language_hint {
-        Some(lang) if !lang.is_empty() => {
-            format!("{prompt}\n\n（请用 {lang} 回答）")
-        }
-        _ => prompt.clone(),
-    };
-
     let started = std::time::Instant::now();
-    let outcome =
-        aggregate::run_mcp(store, category, &effective_prompt, cwd.clone(), image_paths).await;
+    let outcome = aggregate::run_mcp(store, category, &prompt, language_hint, cwd.clone(), image_paths).await;
     let elapsed = started.elapsed().as_millis() as u64;
 
     logging::record_outcome(store, category, &prompt, cwd.as_deref(), &outcome, elapsed);
     match outcome {
-        Ok(result) => Ok(tool_text_content(&format_markdown(&prompt, &result, elapsed))),
+        Ok(result) => Ok(tool_result(&result, elapsed)),
         Err(error) => Ok(tool_error_content(&format!("聚合失败: {error}"))),
     }
 }
 
-/// 组装返回给客户端的 Markdown（Q4：Codex / Claude Code 都能干净渲染）
-fn format_markdown(prompt: &str, res: &aggregate::McpAggregateResult, elapsed_ms: u64) -> String {
-    let mut md = String::new();
-    md.push_str("## 🧠 SynaRoute 多模型聚合分析\n\n");
-    md.push_str(&res.analysis);
-    md.push_str("\n\n---\n");
-    if let Some(ref wd) = res.work_dir {
-        md.push_str(&format!("**项目**：`{wd}`\n\n"));
+fn tool_result(result: &aggregate::McpAggregateResult, elapsed_ms: u64) -> Value {
+    let mut content = vec![json!({ "type": "text", "text": result.analysis })];
+    let source_note = match result.source {
+        aggregate::AnswerSource::Solo => "本轮由决策者独立作答。",
+        aggregate::AnswerSource::Members => "决策者未完成综合，仅返回已收集的顾问意见。",
+        aggregate::AnswerSource::Synthesis => "",
+    };
+    let mut note = source_note.to_owned();
+    if result.members_failed > 0 {
+        note.push_str(&format!("{} 个成员未能作答。", result.members_failed));
     }
-    if res.member_labels.is_empty() {
-        // 全部成员失败/不可用时，说清是「发起了 N 个但全失败」还是「没有可用成员」，
-        // 而非笼统一句「无可用参与者」——便于用户判断是配置问题还是上游问题。
-        if res.members_attempted > 0 {
-            md.push_str(&format!(
-                "**参与模型**：发起 {} 个，全部失败（已由决策者独立分析）。请在 SynaRoute「运行日志 → 大脑聚合」查看每个成员的失败原因。\n\n",
-                res.members_attempted
-            ));
-        } else {
-            md.push_str("**参与模型**：（无可用参与者，已由决策者独立分析）\n\n");
-        }
-    } else {
-        md.push_str(&format!(
-            "**参与模型**（成功 {} / 发起 {}{}）：{}\n\n",
-            res.member_labels.len(),
-            res.members_attempted,
-            if res.members_failed > 0 {
-                format!(" · 失败 {}", res.members_failed)
-            } else {
-                String::new()
-            },
-            res.member_labels.join(" · ")
+    if result.members_skipped_disabled > 0 {
+        note.push_str(&format!(
+            "{} 个成员因所属 Key 已停用而跳过，可在分类页的 Key 卡片上勾选「允许大脑聚合使用」。",
+            result.members_skipped_disabled
         ));
     }
-    if res.members_skipped_disabled > 0 {
-        // 出路必须给两条：「重新启用」会让这条 Key 回到故障转移池，把当初禁用它的那个
-        // 404 带回主链路 —— 只说这一条等于把用户指去做一个已知有害的操作。
-        md.push_str(&format!(
-            "> 注：{} 个成员因所属 Key 已停用而跳过（在分类页重新启用，或在该 Key 的卡片上勾选「允许大脑聚合使用」）。\n\n",
-            res.members_skipped_disabled
-        ));
+    if !note.is_empty() {
+        content.push(json!({ "type": "text", "text": note }));
     }
-    md.push_str(&format!(
-        "**决策者**：{} · **检索文件**：{} 个 · **耗时**：{}ms\n\n",
-        res.decider_ref, res.file_count, elapsed_ms
-    ));
-    md.push_str(&format!(
-        "> 以上为分析与建议。请据此用你自己的编辑工具执行修改，并让用户确认。（原始需求：{}）",
-        truncate(prompt, 80)
-    ));
-    md
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let t: String = s.chars().take(max).collect();
-        format!("{t}…")
-    }
-}
-
-/// 标准 MCP 工具成功响应
-fn tool_text_content(text: &str) -> Value {
     json!({
-        "content": [ { "type": "text", "text": text } ],
-        "isError": false
+        "content": content,
+        "isError": false,
+        "_meta": {
+            "synaroute": {
+                "source": result.source,
+                "members": result.member_labels,
+                "attempted": result.members_attempted,
+                "failed": result.members_failed,
+                "disabled": result.members_skipped_disabled,
+                "decider": result.decider_ref,
+                "workDir": result.work_dir,
+                "fileCount": result.file_count,
+                "elapsedMs": elapsed_ms
+            }
+        }
     })
 }
 

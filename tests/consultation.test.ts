@@ -7,7 +7,7 @@ const report = "## 推荐结论\n先检查重试。\n## 依据与共识\n顾问 
 describe("consultation report presentation", () => {
   it("keeps evidence and minority opinions in their own sections", () => {
     const sections = parseConsultationReport(report)!;
-    expect(sections.map((s) => s.kind)).toEqual(["conclusion", "evidence", "disagreements", "verification"]);
+    expect(sections.map((section) => section.title)).toEqual(["推荐结论", "依据与共识", "分歧与待确认", "验证与下一步"]);
     expect(sections[2].text).toBe("顾问 B 认为连接池也是因素。");
   });
   it("supports English output independently of UI language", () => {
@@ -17,12 +17,16 @@ describe("consultation report presentation", () => {
     const withCode = report.replace("先检查重试。", "````md\n## 分歧与待确认\n```\n````");
     expect(parseConsultationReport(withCode)?.[0].text).toContain("## 分歧与待确认");
   });
-  it("preserves additional content inside sections", () => {
+  it("preserves extra sections and accepts other languages, counts and technical names", () => {
     const withExtra = `${report}\n## 附录\n不要遗漏此证据。`;
-    expect(parseConsultationReport(withExtra)?.[3].text).toContain("不要遗漏此证据。");
+    expect(parseConsultationReport(withExtra)?.[4]).toEqual({ title: "附录", text: "不要遗漏此证据。" });
+    expect(parseConsultationReport("## Résumé\nOui\n## C#\n    code")).toEqual([
+      { title: "Résumé", text: "Oui" }, { title: "C#", text: "    code" },
+    ]);
+    expect(parseConsultationReport("## Evidence\nA")?.length).toBe(1);
   });
   it.each([
-    "legacy plain answer", report.replace("## 依据与共识", "## Evidence"),
+    "legacy plain answer", "{\"answer\":42}", "```md\n## Example\n```",
     `${report}\n## 推荐结论\n重复`, `降级警告\n${report}`,
     report.replace("先检查重试。", ""), `${report}\n~~~js\nnot closed`,
   ])("falls back to original text when the report is ambiguous: %s", (text) => {

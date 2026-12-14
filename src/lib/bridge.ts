@@ -764,11 +764,17 @@ export const api = {
 
   // ---- 大脑聚合 V2（文件检索 + 三阶段：计划 → 预览 → 落盘） ----
   runAggregatePlan: (categoryId: CategoryType, prompt: string) =>
-    call<AggregateResult>("aggregate_plan", { categoryId, prompt }, async () => ({
-      resultType: "plan" as const,
-      content: "## 推荐结论\n演示报告：先验证重试逻辑，再决定是否调整连接池。\n\n## 依据与共识\n演示顾问 A 与 B 都建议先关联请求日志；本示例没有读取真实项目或运行检查。\n\n## 分歧与待确认\n顾问 A 优先考虑重复重试，顾问 B 建议同时观察连接池占用。现有信息不足以确认根因。\n\n## 验证与下一步\n1. 为每次重试记录请求 ID。\n2. 对照超时前后的连接占用。\n3. 根据实际结果再制定修改计划。以上步骤均待执行。",
-      planStartedMs: Date.now(),
-    })),
+    call<AggregateResult>("aggregate_plan", { categoryId, prompt }, async () => {
+      const config = await mockBridge.getBrainConfig(categoryId);
+      return {
+        resultType: "plan",
+        source: config.members.length ? "synthesis" : "solo",
+        memberCount: config.members.length,
+        content: "演示回答 · 先对照请求日志，确认超时是否与重试有关，再决定是否调整连接池。浏览器预览没有调用模型或读取项目。",
+        workDir: config.workDir ?? "",
+        planStartedMs: Date.now(),
+      };
+    }),
 
   /// Phase2a：决策者出完整文件内容 + 落盘预览。**不写任何文件。**
   runAggregatePreview: (

@@ -1,10 +1,8 @@
-// 「一键会诊」的纯计算：把当前配置 + Key 列表算成「配好成员与决策者」的补丁。
-//
-// 抽成纯函数是因为它有**两个**消费者：BrainPage 的「一键配置」按钮（只填、等用户点保存）
-// 与 BrainQuickStart 的「一键开始」（填 + 落盘 + 直接进运行面板）。两处各写一份必然漂移
-// —— 而本仓已为「同一逻辑两份实现」栽过多次。让计算只有一处，消费者只决定「填完之后做什么」。
-
 import type { BrainConfig, BrainMember, ProviderKey } from "@/types";
+
+function available(key: ProviderKey) {
+  return (key.hasSecret || !!key.credentialRef?.trim()) && (key.enabled || key.allowInAggregate);
+}
 
 /**
  * 能参与聚合、且已拉到模型的 Key。
@@ -13,7 +11,7 @@ import type { BrainConfig, BrainMember, ProviderKey } from "@/types";
  * 只认 `enabled` 会把这类明明可用的 Key 判成「没有可用的 Key」。
  */
 export function usableAggregateKeys(keys: ProviderKey[]): ProviderKey[] {
-  return keys.filter((k) => (k.enabled || k.allowInAggregate) && k.models.length > 0);
+  return keys.filter((key) => available(key) && key.models.length > 0);
 }
 
 /**
@@ -42,6 +40,41 @@ export function computeQuickFill(
       existing.add(ref);
     }
   }
-  const deciderRef = config.deciderRef || `${usable[0].id}::${usable[0].models[0].realName}`;
+  const deciderRef = config.deciderRef?.trim() || `${usable[0].id}::${usable[0].models[0].realName}`;
   return { members, deciderRef, enabled: true };
+}
+
+export function prepareConsultation(config: BrainConfig, keys: ProviderKey[], dirty: boolean) {
+  const usable = new Map(keys.filter(available).map((key) => [key.id, key]));
+  let next = config;
+  let action = dirty ? "saveAndRun" : "runStart";
+  if (!config.deciderRef?.trim()) {
+    const member = config.members.find((item) => usable.has(item.keyId) && item.modelName.trim());
+    if (!member && config.members.length) return { error: "unavailableMembers" } as const;
+    const patch = member
+      ? { enabled: true, deciderRef: `${member.keyId}::${member.modelName}` }
+      : computeQuickFill(config, keys);
+    if (!patch) return { error: "quickFillNoKeys" } as const;
+    next = { ...config, ...patch };
+    action = "configureAndRun";
+  } else if (!config.enabled) {
+    next = { ...config, enabled: true };
+    action = "enableAndRun";
+  }
+  const reference = next.deciderRef ?? "";
+  const separator = reference.indexOf("::");
+  const decider = usable.get(reference.slice(0, separator));
+  const model = reference.slice(separator + 2);
+  if (!decider || separator < 1 || !model.trim()) return { error: "unavailableDecider" } as const;
+  const members = next.members.filter((member) => usable.has(member.keyId) && member.modelName.trim());
+  const summaryRef = next.summarizerRef?.trim();
+  const summaryKey = keys.find((key) => summaryRef?.startsWith(`${key.id}::`));
+  const summarizer = next.aggregateMode === "compressed" && members.length && summaryRef && summaryKey
+    ? `${summaryKey.name} / ${summaryRef.slice(summaryKey.id.length + 2)}`
+    : undefined;
+  return {
+    next, action, save: dirty || next !== config, summarizer,
+    decider: `${decider.name} / ${model}`,
+    members: members.map((member) => `${usable.get(member.keyId)?.name} / ${member.modelName}`),
+  };
 }

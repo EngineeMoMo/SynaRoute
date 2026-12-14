@@ -1,11 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { computeQuickFill, usableAggregateKeys } from "@/lib/brainQuickStart";
+import { computeQuickFill, prepareConsultation, usableAggregateKeys } from "@/lib/brainQuickStart";
 import type { BrainConfig, ProviderKey } from "@/types";
-
-// 「一键会诊」的落点是**不可逆的付费调用**（会诊要真打上游），而计算它的这段逻辑同时被
-// BrainPage 的「一键配置」按钮与 BrainQuickStart 的「一键开始」共用。故它的边界都要钉住：
-// 少认一个 allowInAggregate 的 Key → 用户报「没有可用 Key」而它其实可用；
-// 幂等破了 → 重复点一次成员翻倍；决策者没保留 → 覆盖掉用户已选的那个。
 
 function key(over: Partial<ProviderKey> & { id: string }): ProviderKey {
   return {
@@ -47,6 +42,41 @@ describe("usableAggregateKeys", () => {
       key({ id: "nomodel", models: [] }), // 无模型 → 不可用
     ];
     expect(usableAggregateKeys(keys).map((k) => k.id)).toEqual(["on", "agg"]);
+  });
+});
+
+describe("prepareConsultation", () => {
+  const keys = [key({ id: "a" }), key({ id: "b", enabled: false, allowInAggregate: true })];
+  const custom = { id: "custom", keyId: "b", modelName: "manual-model" };
+
+  it("空白配置只选有凭据或共享凭据的可用模型", () => {
+    const setup = prepareConsultation(cfg({ deciderRef: "  " }), [
+      key({ id: "empty", hasSecret: false }), key({ id: "shared", credentialRef: "a", hasSecret: false }), ...keys,
+    ], false);
+    expect(setup).toMatchObject({ save: true, action: "configureAndRun", decider: "shared / shared-model",
+      members: ["shared / shared-model", "a / a-model", "b / b-model"], next: { enabled: true } });
+  });
+
+  it("保留已选手输成员，不顺带添加其他付费模型", () => {
+    const setup = prepareConsultation(cfg({ members: [custom] }), keys, true);
+    expect(setup).toMatchObject({ next: { members: [custom], deciderRef: "b::manual-model" }, members: ["b / manual-model"] });
+  });
+
+  it("决策者可独答，只有更改或启用时需要保存", () => {
+    const config = cfg({ enabled: true, deciderRef: "a::manual" });
+    expect(prepareConsultation(config, keys, false)).toMatchObject({ save: false, action: "runStart", members: [] });
+    expect(prepareConsultation(config, keys, true)).toMatchObject({ save: true, action: "saveAndRun", next: config });
+    expect(prepareConsultation({ ...config, enabled: false }, keys, false)).toMatchObject({
+      action: "enableAndRun", save: true, next: { enabled: true, deciderRef: "a::manual", members: [] },
+    });
+  });
+
+  it("缺少凭据、已有成员或决策者不可用时不静默替换", () => {
+    expect(prepareConsultation(cfg(), [key({ id: "a", hasSecret: false })], false)).toEqual({ error: "quickFillNoKeys" });
+    expect(prepareConsultation(cfg({ members: [custom] }), [keys[0]], false)).toEqual({ error: "unavailableMembers" });
+    for (const deciderRef of ["missing::model", "a:: ", "invalid", "off::custom"]) {
+      expect(prepareConsultation(cfg({ deciderRef }), [...keys, key({ id: "off", enabled: false })], true)).toEqual({ error: "unavailableDecider" });
+    }
   });
 });
 

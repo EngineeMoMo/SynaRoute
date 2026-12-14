@@ -15,9 +15,14 @@ export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
   const [draft, setDraft] = useState<RoutingScene | null>(null);
   const [draftRevision, setDraftRevision] = useState(data.revision);
   const [preview, setPreview] = useState<ScenePreview | null>(null);
-  const [confirm, setConfirm] = useState<"save" | string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; revision: number } | null>(null);
   const open = (scene: RoutingScene) => { setDraft(structuredClone(scene)); setDraftRevision(data.revision); };
-  const save = async () => { if (!draft) return; accept(await api.saveRoutingScene(draft, draftRevision)); setDraft(null); setConfirm(null); onResult(t("routing.scene.saved"), []); };
+  const save = async () => {
+    if (!draft) return;
+    accept(await api.saveRoutingScene(draft, draftRevision));
+    setDraft(null);
+    onResult(t("routing.scene.saved"), []);
+  };
   const routeLabel = (route: RoutingScene["routes"][number]) => {
     const row = data.categories.find((r) => r.categoryId === route.categoryId);
     const strategies = Object.entries(route.groupStrategies ?? {}).map(([id, strategy]) => `${row?.policy.groups.find((group) => group.id === id)?.name ?? id}: ${t(`routing.intent.${strategy}`)}`).join(", ");
@@ -29,7 +34,11 @@ export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
     {!data.scenes.length && !draft && <p className="rounded-control border border-dashed border-border p-5 text-sm text-text-secondary">{t("routing.scene.empty")}</p>}
     {data.scenes.map((scene) => <article key={scene.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
       <div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{scene.name}</h3><p className="mt-1 text-xs text-text-secondary">{t(sceneMatches(scene, data.categories) ? "routing.scene.matches" : "routing.scene.differs")}</p></div>
-      <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || !!draft} onClick={() => void run(async () => setPreview(await api.previewRoutingScene(scene.id)))}>{t("routing.scene.preview")}</Button><Button size="sm" variant="ghost" disabled={busy || !!draft} onClick={() => open(scene)}>{t("common.edit")}</Button><Button size="sm" variant="ghost" disabled={busy || !!draft} onClick={() => setConfirm(scene.id)}>{t("common.delete")}</Button></div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy || !!draft} onClick={() => void run(async () => setPreview(await api.previewRoutingScene(scene.id)))}>{t("routing.scene.preview")}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || !!draft} onClick={() => open(scene)}>{t("common.edit")}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || !!draft} onClick={() => setPendingDelete({ id: scene.id, revision: data.revision })}>{t("common.delete")}</Button>
+      </div>
     </article>)}
     {draft && <div className="space-y-4 rounded-card border border-primary/30 p-4">
       <h3 className="text-sm font-semibold">{t(draft.id ? "routing.scene.edit" : "routing.scene.new")}</h3>
@@ -51,9 +60,15 @@ export function SceneProfilesPanel({ data, accept, onResult, busy, run }: {
       })}
       {!draft.routes.length && <p className="text-xs text-danger">{t("routing.scene.selectOne")}</p>}
       {draftRevision !== data.revision && <p className="text-xs text-warning">{t("routing.changed")}</p>}
-      <div className="flex gap-2"><Button disabled={busy || !draft.name.trim() || !draft.routes.length || draftRevision !== data.revision} onClick={() => { if (draft.id) setConfirm("save"); else void run(save); }}>{t("common.save")}</Button><Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>{t("common.cancel")}</Button></div>
+      <div className="flex gap-2">
+        <Button disabled={busy || !draft.name.trim() || !draft.routes.length || draftRevision !== data.revision} onClick={() => void run(save)}>{t("routing.scene.saveOnly")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>{t("common.cancel")}</Button>
+      </div>
     </div>}
-    {confirm && <ConfirmDialog title={t(confirm === "save" ? "routing.scene.replaceTitle" : "routing.scene.deleteTitle")} description={t(confirm === "save" ? "routing.scene.replaceBody" : "routing.scene.deleteBody")} confirmLabel={t(confirm === "save" ? "common.save" : "common.delete")} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => void run(async () => { if (confirm === "save") await save(); else { accept(await api.deleteRoutingScene(confirm, data.revision)); setConfirm(null); } })} />}
+    {pendingDelete && <ConfirmDialog title={t("routing.scene.deleteTitle")} description={t("routing.scene.deleteBody")} confirmLabel={t("common.delete")} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => setPendingDelete(null)} onConfirm={() => void run(async () => {
+      accept(await api.deleteRoutingScene(pendingDelete.id, pendingDelete.revision));
+      setPendingDelete(null);
+    })} />}
     {preview && <ConfirmDialog tone="primary" title={t("routing.scene.previewTitle", { name: preview.name })} description={<span className="block space-y-3"><span className="block">{t("routing.scene.previewHint")}</span>{preview.changes.map((change) => <span key={change.after.categoryId} className="block space-y-1 border-t border-border pt-2"><strong className="block">{t(`nav.${change.after.categoryId}`)}</strong><span className="block break-all">{t("routing.scene.before")}: {routeLabel(change.before)}</span><span className="block break-all">{t("routing.scene.after")}: {routeLabel(change.after)}</span><span className="block">{change.client.message}</span>{change.paths.map((path) => <span key={path} className="block break-all text-xs">{path}</span>)}</span>)}</span>} confirmLabel={t("routing.scene.apply")} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => setPreview(null)} onConfirm={() => void run(async () => { const token = preview.token; setPreview(null); const result = await api.applyRoutingScene(token); accept(result.view); onResult(t(result.changed ? "routing.scene.applied" : "routing.scene.noChange") + (result.backupPath ? ` ${t("routing.backup", { path: result.backupPath })}` : ""), result.sync); })} />}
   </section>;
 }

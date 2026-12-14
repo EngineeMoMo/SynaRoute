@@ -1,4 +1,5 @@
 import type { TFunc } from "./i18n";
+import type { AggregatePreview, AggregateResult, BrainConfig } from "@/types";
 
 export const consultationTemplates = ["general", "debug", "compare", "review"] as const;
 export type ConsultationTemplate = (typeof consultationTemplates)[number];
@@ -9,13 +10,24 @@ export function consultationPrompt(input: string, template: ConsultationTemplate
   return `${t(`brain.template.${template}.instruction`)}\n\n${t("brain.consultQuestion")}\n${input.trim()}`;
 }
 
-export type ReportSection = { kind: "conclusion" | "evidence" | "disagreements" | "verification"; text: string };
-const headings: Record<string, ReportSection["kind"]> = {
-  "推荐结论": "conclusion", "Recommendation": "conclusion",
-  "依据与共识": "evidence", "Evidence and agreement": "evidence",
-  "分歧与待确认": "disagreements", "Disagreements and unknowns": "disagreements",
-  "验证与下一步": "verification", "Verification and next steps": "verification",
-};
+export function pinConsultation(config: BrainConfig, request: string, answer: AggregateResult) {
+  return { config, request, answer, workDir: answer.workDir ?? "", planStartedMs: answer.planStartedMs ?? 0 };
+}
+
+export type Consultation = ReturnType<typeof pinConsultation>;
+
+export function canPreview(session: Consultation, config: BrainConfig, request: string) {
+  return session.config === config && session.request === request && session.answer.resultType === "plan"
+    && session.answer.source !== "members" && !!session.workDir.trim()
+    && Number.isSafeInteger(session.planStartedMs) && session.planStartedMs > 0;
+}
+
+export function canWrite(session: Consultation, config: BrainConfig, request: string, preview: AggregatePreview) {
+  return canPreview(session, config, request) && preview.workDir === session.workDir
+    && preview.changes.some((change) => !change.rejected);
+}
+
+export type ReportSection = { title: string; text: string };
 
 /** Presentation only: never repair, discard or reinterpret incomplete model output. */
 export function parseConsultationReport(content: string): ReportSection[] | null {
@@ -31,15 +43,15 @@ export function parseConsultationReport(content: string): ReportSection[] | null
       current.text += `${line}\n`;
       continue;
     }
-    const heading = !fence && /^##\s+(.+?)\s*#*\s*$/.exec(line);
-    const kind = heading ? headings[heading[1]] : undefined;
-    if (kind) {
-      if (sections.some((s) => s.kind === kind)) return null;
-      current = { kind, text: "" };
+    const heading = !fence && /^##\s+(\S.*?)(?:\s+#+)?\s*$/.exec(line);
+    if (heading) {
+      const title = heading[1];
+      if (sections.some((section) => section.title === title)) return null;
+      current = { title, text: "" };
       sections.push(current);
     } else if (current) current.text += `${line}\n`;
     else if (line.trim()) return null;
   }
-  if (fence || sections.length !== 4 || sections.some((s) => !s.text.trim())) return null;
-  return sections.map((s) => ({ ...s, text: s.text.trim() }));
+  if (fence || !sections.length || sections.some((section) => !section.text.trim())) return null;
+  return sections.map((section) => ({ ...section, text: section.text.replace(/\n+$/, "") }));
 }

@@ -10,8 +10,9 @@ import { Badge } from "@/components/ui/Badge";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { HealthBadge } from "@/components/HealthBadge";
 import { BrandIcon } from "@/components/BrandIcon";
-import { DecisionPanel } from "@/components/DecisionPanel"; import { NativeEffortPanel } from "@/components/NativeEffortPanel";
-import { BrainQuickStart } from "@/components/BrainQuickStart";
+import { DecisionPanel } from "@/components/DecisionPanel";
+import { NativeEffortPanel } from "@/components/NativeEffortPanel";
+import { BrainRunPanel } from "@/components/BrainRunPanel";
 import { computeQuickFill } from "@/lib/brainQuickStart";
 import { CodegraphPanel } from "@/components/CodegraphPanel";
 import { useT } from "@/lib/useT";
@@ -19,7 +20,7 @@ import { formatRelativeTime } from "@/lib/utils";
 import type { TFunc } from "@/lib/i18n";
 import type { AggregateMode, BrainConfig, CategoryType, ProviderKey } from "@/types";
 import type { RecentWorkdir } from "@/types";
-import { Brain, Info, Save, Plus, X, FolderOpen, CheckCircle, History, Activity, ChevronDown, Wand2, Plug, AlertTriangle } from "lucide-react";
+import { Brain, Save, Plus, X, FolderOpen, CheckCircle, History, Activity, ChevronDown, Wand2, Plug, AlertTriangle } from "lucide-react";
 
 const CATEGORIES: { value: CategoryType; tKey: string }[] = [
   { value: "claude-cli", tKey: "nav.claude-cli" },
@@ -41,7 +42,11 @@ export function BrainPage() {
   categoryRef.current = category;
   const [keys, setKeys] = useState<ProviderKey[]>([]);
   const [config, setConfig] = useState<BrainConfig | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [savedConfig, setSavedConfig] = useState<BrainConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const configRef = useRef(config);
+  configRef.current = config;
+  const dirty = config !== savedConfig;
 
   const [checkingId, setCheckingId] = useState<string | null>(null);
   // 本分类是否已把 synaroute MCP 写进对应客户端配置（Codex config.toml / CLI ~/.claude.json）。
@@ -59,25 +64,14 @@ export function BrainPage() {
     void loadVendors();
   }, [loadVendors]);
 
-  /**
-   * 首屏加载：三个 IPC 并发拉取本分类的聚合配置 / Key 列表 / MCP 接入状态。
-   *
-   * 抽成具名函数（而非内联进 effect）是为了让「重试」按钮能复用同一条路径 ——
-   * 两份拷贝必然漂移，而漂移在这里是隐形的（重试走了另一套逻辑，修好的仍是坏的）。
-   *
-   * **必须带 catch**：原先是裸 `Promise.all(...).then(...)`，任一失败就永久停在
-   * 「加载中…」——没有错误提示、没有重试入口，用户只能切页再切回来赌一次。
-   *
-   * `generation` 门：切分类时旧请求可能后到，写进来会把新分类页填成旧分类的数据
-   * （本项目已在别处栽过这种「切分类串台」）。只有最后一次发起的加载才允许落 state。
-   */
   const loadGenRef = useRef(0);
   const loadBrain = useCallback(
     async (cat: CategoryType) => {
       const gen = ++loadGenRef.current;
       setLoadError(null);
       setConfig(null);
-      setSaved(false);
+      setSavedConfig(null);
+      setSaving(false);
       setMcpRegistered(null);
       try {
         const [cfg, ks, preview] = await Promise.all([
@@ -86,7 +80,9 @@ export function BrainPage() {
           api.getToolConfigPreview(cat),
         ]);
         if (gen !== loadGenRef.current) return; // 已被更晚的加载取代，丢弃本次结果
+        configRef.current = cfg;
         setConfig(cfg);
+        setSavedConfig(cfg);
         setKeys(ks);
         setMcpRegistered(preview.mcpRegistered);
       } catch (e) {
@@ -101,6 +97,7 @@ export function BrainPage() {
 
   useEffect(() => {
     void loadBrain(category);
+    return () => { ++loadGenRef.current; };
   }, [category, loadBrain]);
 
   // 一键接入/断开：把本分类的 synaroute MCP 写入（或移出）对应客户端配置。
@@ -110,10 +107,10 @@ export function BrainPage() {
     try {
       if (mcpRegistered) {
         await api.unregisterMcpForCategory(category);
-        setMcpRegistered(false);
+        if (category === categoryRef.current) setMcpRegistered(false);
       } else {
         await api.registerMcpForCategory(category);
-        setMcpRegistered(true);
+        if (category === categoryRef.current) setMcpRegistered(true);
       }
     } catch (e) {
       showToast("error", String((e as Error)?.message ?? e));
@@ -137,7 +134,7 @@ export function BrainPage() {
     } finally {
       if (categoryRef.current === startedAt) {
         const fresh = await api.listKeys(startedAt);
-        setKeys(fresh);
+        if (categoryRef.current === startedAt) setKeys(fresh);
       }
       setCheckingId(null);
     }
@@ -146,18 +143,28 @@ export function BrainPage() {
   const update = (patch: Partial<BrainConfig>) => {
     if (!config) return;
     setConfig({ ...config, ...patch });
-    setSaved(false);
   };
 
-  const save = async () => {
-    if (!config) return;
-    // 落盘失败必须可见（硬规则），否则用户以为已保存、重启后配置丢失。
+  const save = async (next: BrainConfig) => {
+    if (saving || next.categoryId !== categoryRef.current) return false;
+    const generation = loadGenRef.current;
+    setSaving(true);
     try {
-      await api.saveBrainConfig(config);
-      setSaved(true);
-    } catch (e) {
-      console.error("saveBrainConfig failed", e);
-      showToast("error", String((e as Error)?.message ?? e));
+      await api.saveBrainConfig(next);
+      if (generation !== loadGenRef.current || category !== categoryRef.current) return false;
+      setSavedConfig(next);
+      if (configRef.current !== config) {
+        showToast("error", t("brain.saveChanged"));
+        return false;
+      }
+      setConfig(next);
+      configRef.current = next;
+      return true;
+    } catch (error) {
+      showToast("error", String((error as Error)?.message ?? error));
+      return false;
+    } finally {
+      if (generation === loadGenRef.current) setSaving(false);
     }
   };
 
@@ -177,9 +184,6 @@ export function BrainPage() {
     update({ members: config.members.filter((m) => !(m.keyId === keyId && m.modelName === model)) });
   };
 
-  // 一键快速配置：可参与聚合的 Key 各取首个模型加为成员，并自动选第一个作决策者。
-  // 解决空白配置无从下手的门槛；已有配置时只补齐缺的（幂等，不覆盖用户已调的选择）。
-  // 计算收在 `computeQuickFill` —— BrainQuickStart 的「一键开始」共用同一份，避免两处漂移。
   const quickFill = () => {
     if (!config) return;
     const patch = computeQuickFill(config, keys);
@@ -209,7 +213,7 @@ export function BrainPage() {
     });
   };
 
-  if (!config) {
+  if (!config || config.categoryId !== category) {
     return (
       <div className="h-full overflow-y-auto">
         <BrainHeader category={category} setCategory={setCategory} enabled={false} />
@@ -244,18 +248,16 @@ export function BrainPage() {
       <BrainHeader category={category} setCategory={setCategory} enabled={config.enabled} onToggle={(enabled) => update({ enabled })} />
 
       <div className="sr-page-body space-y-3">
-        <DecisionPanel key={category} category={category} brain={config} keys={keys} /><NativeEffortPanel key={`native-${category}`} category={category} workDir={config.workDir} autoFollowActive={config.autoFollowActive} />
-        <BrainQuickStart
-          category={category}
-          config={config}
-          keys={keys}
-          onReady={(c) => {
-            // 落盘期间用户可能已切走分类：过期结果不许覆盖当前页（同 loadBrain 的代际防串台）。
-            if (c.categoryId !== categoryRef.current) return;
-            setConfig(c);
-            setSaved(true);
-          }}
-        />
+        <BrainRunPanel key={category} config={config} keys={keys} dirty={dirty} saving={saving} onSave={save} />
+
+        <Card id="brain-project" className="scroll-mt-3">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><FolderOpen size={16} />{t("brain.projectTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <WorkDirBlock t={t} config={config} update={update} />
+          </CardContent>
+        </Card>
 
         {/* 接入到客户端：配好聚合后一键把 synaroute MCP 写进对应客户端配置（本分类），
             免去绕到「配置预览」弹窗底部。这是「客户端能不能调 synaroute_ai」的关键一步。 */}
@@ -458,10 +460,7 @@ export function BrainPage() {
 
         {/* 文件检索配置 */}
         <Card>
-          <CardHeader>
-            <CardTitle>{t("brain.retrievalTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 pt-4">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-medium text-text-primary">{t("brain.retrievalTitle")}</div>
@@ -474,8 +473,6 @@ export function BrainPage() {
             </div>
             {config.retrievalEnabled && (
               <>
-                <WorkDirBlock t={t} config={config} update={update} />
-
                 <NumberField
                   label={t("brain.maxContextTokens")}
                   value={config.maxContextTokens ?? 50000}
@@ -552,17 +549,6 @@ export function BrainPage() {
                 <div className="text-[11px] leading-relaxed text-text-muted">
                   {t("brain.toolResultCapHint")}
                 </div>
-                {/*
-                  工作目录入口：仅当「文件检索」关着时才在这里出现 —— 检索开着时它已在检索卡里显示，
-                  两处都渲染会出现两个改同一个 workDir 的控件。工具需要工作目录（MCP 调用可由 cwd 提供，
-                  但桌面端走工具时只能靠这里配），若只把入口放在检索卡内，就会出现「开了工具、关着检索 →
-                  界面上根本没有填目录的地方」。
-                */}
-                {!config.retrievalEnabled && (
-                  <div className="border-t border-border pt-3">
-                    <WorkDirBlock t={t} config={config} update={update} />
-                  </div>
-                )}
                 <div className="border-t border-border pt-2 text-[11px] leading-relaxed text-text-muted">
                   {t("brain.toolsWorkDirHint")}
                 </div>
@@ -574,20 +560,15 @@ export function BrainPage() {
           </CardContent>
         </Card>
 
-        <div className="flex items-center gap-2 rounded-control bg-info/8 px-3 py-2 text-xs text-info">
-          <Info size={14} />
-          {t("brain.textOnlyNote")}
-        </div>
+        <DecisionPanel key={`decision-${category}`} category={category} brain={config} keys={keys} />
+        <NativeEffortPanel key={`native-${category}`} category={category} workDir={config.workDir} autoFollowActive={config.autoFollowActive} />
 
-        <div className="flex items-center gap-3">
-          <Button onClick={save}>
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-border bg-background py-3">
+          <Button onClick={() => void save(config)} disabled={!dirty || saving}>
             <Save size={16} /> {t("brain.saveConfig")}
           </Button>
-          {saved && <span className="text-xs text-success">{t("common.saved")}</span>}
-          {config.members.length === 0 && (
-            <span className="text-xs text-warning">{t("brain.noMembers")}</span>
-          )}
-          {!config.deciderRef && (
+          <span className="text-xs text-text-secondary">{t(dirty ? "brain.unsaved" : "common.saved")}</span>
+          {config.enabled && !config.deciderRef && (
             <span className="text-xs text-warning">{t("brain.noDecider")}</span>
           )}
         </div>
@@ -621,19 +602,12 @@ function BrainHeader({
         </label> : <Badge variant="neutral">{t("brain.disabled")}</Badge>}
       </div>
       <p className="mt-1 text-xs text-text-muted">{t("brain.subtitle")}</p>
-      {/* 首版能力边界：必须写在页面顶部而不是折在某个说明里 —— 用户拿图片或让它调工具时
-          会得到「看起来在做但没做」的结果，事先说清比事后解释便宜得多。 */}
-      <div className="mt-2 flex items-start gap-1.5 rounded-control border border-info/30 bg-info/8 px-2.5 py-1.5">
-        <Info size={12} className="mt-0.5 shrink-0 text-info" />
-        <span className="text-[11px] leading-relaxed text-text-secondary">
-          {t("brain.textOnlyNotice")}
-        </span>
-      </div>
       {/* 端分类切换：三端聚合配置互相隔离 */}
       <div className="mt-3 flex flex-wrap gap-1.5">
         {CATEGORIES.map((c) => (
           <button
             key={c.value}
+            aria-pressed={category === c.value}
             onClick={() => setCategory(c.value)}
             className={`rounded-control border px-3 py-1 text-xs transition-colors ${
               category === c.value
@@ -901,12 +875,13 @@ function WorkDirBlock({
 }) {
   return (
     <>
-      <div className="flex items-center justify-between border-t border-border pt-3">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-sm font-medium text-text-primary">{t("brain.autoFollowTitle")}</div>
           <div className="text-xs text-text-muted">{t("brain.autoFollowDesc")}</div>
         </div>
         <Switch
+          aria-label={t("brain.autoFollowTitle")}
           checked={config.autoFollowActive ?? false}
           onCheckedChange={(v) => update({ autoFollowActive: v })}
         />
@@ -923,7 +898,8 @@ function WorkDirBlock({
           <div className="flex gap-2">
             <input
               type="text"
-              className="flex-1 rounded-control border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-muted"
+              aria-label={t("brain.workDir")}
+              className="min-w-0 flex-1 rounded-control border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-muted"
               value={config.workDir ?? ""}
               placeholder={t("brain.workDirPlaceholder")}
               onChange={(e) => update({ workDir: e.target.value || undefined })}

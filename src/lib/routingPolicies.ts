@@ -109,6 +109,13 @@ export function sceneMatches(scene: RoutingScene, rows: RoutingCategoryView[]): 
   });
 }
 export function samePolicy(a: CategoryPolicy, b: CategoryPolicy): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+export function policyImpact(previous: CategoryPolicy, next: CategoryPolicy, terms: string | null) {
+  return {
+    sync: JSON.stringify(previous.groups) !== JSON.stringify(next.groups),
+    privacy: JSON.stringify(previous.privacy) !== JSON.stringify(next.privacy),
+    terms: terms !== null,
+  };
+}
 export function parseSensitiveTerms(text: string): string[] { return [...new Set(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))]; }
 export function reorderRule(rules: IntentRule[], index: number, step: -1 | 1): IntentRule[] {
   const target = index + step;

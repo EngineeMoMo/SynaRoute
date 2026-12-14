@@ -1,4 +1,4 @@
-import { defaultRoutingPolicy, ROUTING_CATEGORIES, type CategoryPolicy, type RoutingPolicyView, type RoutingScene, type RoutingSyncResult, type ScenePreview, type SensitiveScan } from "./routingPolicies";
+import { defaultRoutingPolicy, policyImpact, ROUTING_CATEGORIES, type CategoryPolicy, type RoutingPolicyView, type RoutingScene, type RoutingSyncResult, type ScenePreview, type SensitiveScan } from "./routingPolicies";
 import { discoverableModels } from "./modelSets";
 import type { CategoryType, ProviderKey } from "@/types";
 
@@ -22,9 +22,10 @@ export function createRoutingMock(readKeys: (category: CategoryType) => Provider
     saveRoutingPolicy(category: CategoryType, policy: CategoryPolicy, nextTerms: string[] | null, expected: number) {
       check(expected);
       const next = structuredClone(policy);
+      const impact = policyImpact(policies.get(category) ?? defaultRoutingPolicy(), next, null);
       if (nextTerms !== null) { terms.set(category, nextTerms); next.privacy.termCount = nextTerms.length; next.privacy.termsSecret = nextTerms.length ? "__routing_terms_preview" : null; }
       policies.set(category, next); revision++;
-      return { view: view(), sync: sync([category]) };
+      return { view: view(), sync: impact.sync ? sync([category]) : [] };
     },
     saveRoutingScene(scene: RoutingScene, expected: number) {
       check(expected);

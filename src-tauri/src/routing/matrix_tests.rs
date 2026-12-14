@@ -75,7 +75,8 @@ fn routing_terms_config_write_failure_keeps_old_secret_and_restart() {
     let config = dir.join("config.json"); let secrets = dir.join("secrets.enc");
     let store = Store::credential_fixture(config.clone(), secrets.clone()).unwrap();
     let mut policy = CategoryPolicy::default(); policy.privacy.mode = PrivacyMode::Block;
-    super::save_policy(&store, CategoryType::Codex, policy.clone(), Some(vec!["original-private-term".into()]), 0).unwrap();
+    let sync = super::save_policy(&store, CategoryType::Codex, policy.clone(), Some(vec!["original-private-term".into()]), 0).unwrap();
+    assert!(!sync);
     let old = super::settings(&store).unwrap();
     let vault = std::fs::read(&secrets).unwrap();
     let saved = dir.join("saved-config.json"); std::fs::rename(&config, &saved).unwrap(); std::fs::create_dir(&config).unwrap();
@@ -89,6 +90,21 @@ fn routing_terms_config_write_failure_keeps_old_secret_and_restart() {
     let restarted = Store::credential_fixture(config, secrets).unwrap();
     assert_eq!(&*super::privacy::terms(&restarted, &super::settings(&restarted).unwrap().categories[&CategoryType::Codex].privacy).unwrap(), &["original-private-term"]);
     drop(restarted); std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn only_group_changes_request_client_sync() {
+    use super::config::{AffinityMode, CategoryPolicy};
+    let fixture = Fixture::new(Protocol::OpenaiResponses, 200, Duration::ZERO, "unused").await;
+    let category = CategoryType::Codex;
+    let mut policy = CategoryPolicy { affinity: AffinityMode::Session, ..Default::default() };
+    assert!(!super::save_policy(&fixture.store, category, policy.clone(), None, 0).unwrap());
+    policy.groups.push(fixture.group.clone());
+    assert!(super::save_policy(&fixture.store, category, policy.clone(), None, 1).unwrap());
+    policy.affinity = AffinityMode::Off;
+    assert!(!super::save_policy(&fixture.store, category, policy.clone(), None, 2).unwrap());
+    policy.groups.clear();
+    assert!(super::save_policy(&fixture.store, category, policy, None, 3).unwrap());
 }
 
 #[tokio::test]

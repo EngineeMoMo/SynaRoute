@@ -1,220 +1,217 @@
-// 大脑聚合的「运行面板」：Phase1 出计划 → **Phase2a 出预览** → Phase2b 才落盘。
-//
-// # 为什么中间要插一次确认
-//
-// 用户在 Phase1 确认的是**计划文本**，而完整文件内容是 Phase2 才生成的。原实现里
-// 「确认执行」一点就直接写盘 —— 他从未看到将写入的字节，也没有「将改动这 N 个文件」
-// 的清单，而这是整套功能里唯一不可逆的动作。现在中间多一屏：先看清单，再写。
-//
-// # 为什么单独一个文件
-//
-// `BrainPage.tsx` 顶在棘轮上（余量 1 行），而这一屏要新增预览清单。同时这块逻辑
-// 与那一页其余部分（配置编辑）本来就没有耦合，只共享 `category`。
-
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { CheckCircle, FileWarning, Files, FolderOpen, Loader2, Play, Users } from "lucide-react";
 import { ConsultationReport } from "./ConsultationReport";
 import { ConsultationTemplates } from "./ConsultationTemplates";
-import { consultationPrompt, type ConsultationTemplate } from "@/lib/consultation";
+import {
+  canPreview, canWrite, consultationPrompt, pinConsultation,
+  type Consultation, type ConsultationTemplate,
+} from "@/lib/consultation";
+import { prepareConsultation } from "@/lib/brainQuickStart";
 import { api } from "@/lib/bridge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { useT } from "@/lib/useT";
-import type { AggregatePreview, CategoryType, PlannedChange } from "@/types";
-import { Play, CheckCircle, FileWarning } from "lucide-react";
+import type { AggregatePreview, AggregateResult, BrainConfig, PlannedChange, ProviderKey } from "@/types";
 
-/** 面板所处的阶段。三个「进行中」态各自独立 —— 它们的提示语和可点按钮都不同。 */
 type Phase = "idle" | "planning" | "planned" | "previewing" | "preview" | "writing" | "done";
 
-export function BrainRunPanel({ category }: { category: CategoryType }) {
+type Props = {
+  config: BrainConfig;
+  keys: ProviderKey[];
+  dirty: boolean;
+  saving: boolean;
+  onSave: (next: BrainConfig) => Promise<boolean>;
+};
+
+export function BrainRunPanel({ config, keys, dirty, saving, onSave }: Props) {
   const t = useT();
   const [prompt, setPrompt] = useState("");
   const [template, setTemplate] = useState<ConsultationTemplate>("general");
-  const [submittedPrompt, setSubmittedPrompt] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
-  const [plan, setPlan] = useState("");
-  // Phase1 定下的工作目录与开始时刻，后两个阶段原样回传。
-  //
-  // ⚠️ `?? ""` 不能省：`Plan.work_dir` 为 None 时被 serde skip，前端拿到 undefined，
-  // 而后端把 undefined 当成「调用方没给」。空字符串是约定的「Phase1 确认无工作目录」
-  // 哨兵，后端据此不写任何文件。
-  const [planWorkDir, setPlanWorkDir] = useState<string | undefined>(undefined);
-  // 0 = 没有基准 → 后端会跳过「文件在确认期间被改过吗」那道防线。只在 Phase1 成功后有值。
-  const [planStartedMs, setPlanStartedMs] = useState(0);
+  const [session, setSession] = useState<Consultation | null>(null);
+  const [autoPreview, setAutoPreview] = useState(false);
   const [preview, setPreview] = useState<AggregatePreview | null>(null);
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState<AggregateResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const setup = prepareConsultation(config, keys, dirty);
+  const request = consultationPrompt(prompt, template, t);
+  const hasProject = !!(config.workDir?.trim() || config.autoFollowActive);
+  const busy = saving || phase === "planning" || phase === "previewing" || phase === "writing";
+  const current = useRef<{ config: BrainConfig; request: string } | null>(null);
+  useLayoutEffect(() => {
+    current.current = { config, request };
+    return () => { current.current = null; };
+  }, [config, request]);
 
-  const fail = (e: unknown, back: Phase) => {
-    setError(String((e as Error)?.message ?? e));
+  const fail = (reason: unknown, back: Phase) => {
+    setError(String((reason as Error)?.message ?? reason));
     setPhase(back);
   };
 
-  const runPlan = async () => {
-    if (!prompt.trim()) return;
-    setPhase("planning");
-    setError(null);
-    setPlan("");
-    setPreview(null);
-    setResult("");
-    const request = consultationPrompt(prompt, template, t);
-    setSubmittedPrompt(request);
-    try {
-      const res = await api.runAggregatePlan(category, request);
-      if (res.resultType === "plan") {
-        setPlan(res.content);
-        setPlanWorkDir(res.workDir ?? "");
-        setPlanStartedMs(res.planStartedMs ?? 0);
-        setPhase("planned");
-      } else {
-        setResult(res.content);
-        setPhase("done");
-      }
-    } catch (e) {
-      fail(e, "idle");
-    }
-  };
-
-  /** Phase2a：决策者出完整文件内容 + 预览。**不写盘。** */
-  const runPreview = async () => {
+  const runPreview = async (round: Consultation) => {
+    if (!current.current || !canPreview(round, current.current.config, current.current.request)) return;
     setPhase("previewing");
     setError(null);
     try {
-      const res = await api.runAggregatePreview(
-        category,
-        submittedPrompt,
-        plan,
-        planWorkDir,
-        planStartedMs,
+      const response = await api.runAggregatePreview(
+        round.config.categoryId,
+        round.request,
+        round.answer.content,
+        round.workDir,
+        round.planStartedMs,
       );
-      setPreview(res);
+      if (response.workDir !== round.workDir) throw new Error(t("brain.projectMismatch"));
+      setPreview(response);
       setPhase("preview");
-    } catch (e) {
-      fail(e, "planned");
+    } catch (reason) {
+      fail(reason, "planned");
     }
   };
 
-  /** Phase2b：按决策者原文落盘。原文原样回传，服务端重新解析（同一道判定）。 */
+  const runPlan = async () => {
+    if (busy || !prompt.trim() || "error" in setup) return;
+    setPhase("planning");
+    setError(null);
+    setSession(null);
+    setPreview(null);
+    setResult(null);
+    try {
+      if (setup.save && !(await onSave(setup.next))) {
+        setPhase("idle");
+        return;
+      }
+      if (!current.current || current.current.request !== request ||
+          (current.current.config !== config && current.current.config !== setup.next)) {
+        setPhase("idle");
+        return;
+      }
+      const answer = await api.runAggregatePlan(config.categoryId, request);
+      if (answer.resultType !== "plan") throw new Error(answer.content);
+      const round = pinConsultation(setup.next, request, answer);
+      setSession(round);
+      setPhase("planned");
+      if (autoPreview && hasProject) await runPreview(round);
+    } catch (reason) {
+      fail(reason, "idle");
+    }
+  };
+
   const runWrite = async () => {
-    if (!preview) return;
+    if (busy || phase !== "preview" || !session || !preview || !canWrite(session, config, request, preview)) return;
     setPhase("writing");
     setError(null);
     try {
-      const res = await api.runAggregateWrite(
-        category,
+      const response = await api.runAggregateWrite(
+        session.config.categoryId,
         preview.content,
-        planWorkDir,
-        planStartedMs,
+        session.workDir,
+        session.planStartedMs,
       );
-      setResult(res.content);
+      if (response.resultType !== "applied") throw new Error(response.content);
+      setResult(response);
       setPhase("done");
-    } catch (e) {
-      fail(e, "preview");
+    } catch (reason) {
+      fail(reason, "preview");
     }
   };
 
-  const reset = () => {
-    setPhase("idle");
-    setPlan("");
-    setPlanWorkDir(undefined);
-    setPlanStartedMs(0);
-    setPreview(null);
-    setResult("");
-    setError(null);
-  };
-
-  const writable = preview?.changes.filter((c) => !c.rejected) ?? [];
-  const rejected = preview?.changes.filter((c) => c.rejected) ?? [];
-
+  const writable = preview?.changes.filter((change) => !change.rejected) ?? [];
+  const rejected = preview?.changes.filter((change) => change.rejected) ?? [];
+  const stale = session && (session.config !== config || session.request !== request);
+  const progress = phase === "planning" ? "runThinking" : phase === "previewing" ? "runPreviewing" : phase === "writing" ? "runWriting" : null;
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>{t("brain.runTitle")}</CardTitle>
+        <ConsultationTemplates value={template} onChange={setTemplate} disabled={busy} />
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-xs leading-relaxed text-text-secondary">{t("brain.consultIndependent")}</p>
-        <ConsultationTemplates value={template} onChange={setTemplate} disabled={phase !== "idle"} />
-        <label htmlFor={`consultation-prompt-${category}`} className="block text-sm font-medium text-text-primary">{t("brain.consultQuestion")}</label>
-        <textarea
-          id={`consultation-prompt-${category}`}
-          className="w-full rounded-control border border-border bg-background px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-ring"
-          rows={3}
-          placeholder={t(`brain.template.${template}.placeholder`)}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          disabled={phase !== "idle"}
-        />
-        {phase === "idle" && <p className="text-xs leading-relaxed text-text-secondary">{t("brain.consultSavedConfig")}</p>}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {phase === "idle" && (
-            <Button size="sm" onClick={() => void runPlan()} disabled={!prompt.trim()}>
-              <Play size={14} /> {t("brain.runStart")}
-            </Button>
-          )}
-          {phase === "planning" && (
-            <span role="status" className="text-xs text-text-secondary">{t("brain.runThinking")}</span>
-          )}
-          {phase === "planned" && (
-            <>
-              <Button size="sm" variant="outline" onClick={() => void runPreview()}>
-                <CheckCircle size={14} /> {t("brain.runConfirm")}
-              </Button>
-              <Button size="sm" variant="outline" onClick={reset}>
-                {t("brain.runReset")}
-              </Button>
-            </>
-          )}
-          {phase === "previewing" && (
-            <span className="text-xs text-text-muted">{t("brain.runPreviewing")}</span>
-          )}
-          {phase === "preview" && (
-            <>
-              {/* 无可写项时不给写入按钮 —— 点了什么都不会发生，那是个空承诺。 */}
-              {writable.length > 0 && (
-                <Button size="sm" onClick={() => void runWrite()}>
-                  <CheckCircle size={14} />{" "}
-                  {t("brain.runWrite").replace("{n}", String(writable.length))}
-                </Button>
-              )}
-              <Button size="sm" variant="outline" onClick={reset}>
-                {t("common.cancel")}
-              </Button>
-            </>
-          )}
-          {phase === "writing" && (
-            <span className="text-xs text-text-muted">{t("brain.runWriting")}</span>
-          )}
-          {phase === "done" && (
-            <Button size="sm" variant="secondary" onClick={reset}>
-              {t("brain.runReset")}
-            </Button>
-          )}
-        </div>
-
-        {error && <div role="alert" className="text-xs text-danger">{error}</div>}
-
-        {plan && <ConsultationReport key={planStartedMs} content={plan} />}
-
-        {preview && phase === "preview" && (
-          <PreviewList
-            preview={preview}
-            writable={writable}
-            rejected={rejected}
-            noWorkDir={!planWorkDir}
+        <div className="overflow-hidden rounded-control border border-border bg-background focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
+          <textarea
+            aria-label={t("brain.consultQuestion")}
+            className="block min-h-24 w-full resize-y bg-transparent p-3 text-sm leading-relaxed text-text-primary outline-none placeholder:text-text-muted"
+            rows={4}
+            value={prompt}
+            disabled={busy}
+            placeholder={t(`brain.template.${template}.placeholder`)}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing && !event.repeat) {
+                event.preventDefault();
+                void runPlan();
+              }
+            }}
           />
-        )}
-
-        {result && phase === "done" && (
-          <div>
-            <div className="mb-1 text-xs font-medium text-success">
-              {t("brain.runResultTitle")}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3">
+            {hasProject ? (
+              <label className="flex items-center gap-2 text-xs text-text-secondary">
+                <input className="accent-primary" type="checkbox" disabled={busy} checked={autoPreview} onChange={(event) => setAutoPreview(event.target.checked)} />
+                {t("brain.autoPreview")}
+              </label>
+            ) : (
+              <button type="button" className="flex items-center gap-1 text-xs text-text-secondary hover:text-primary" onClick={() => document.getElementById("brain-project")?.scrollIntoView({ block: "start" })}>
+                <FolderOpen size={14} />{t("brain.setProject")}
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-3">
+              <kbd className="hidden text-xs text-text-muted sm:inline">Ctrl / ⌘ ↵</kbd>
+              <Button disabled={busy || !prompt.trim() || "error" in setup} onClick={() => void runPlan()}>
+                {progress ? <Loader2 className="animate-spin" size={14} /> : <Play size={14} />}
+                {t(`brain.${progress ?? ("error" in setup ? "runStart" : setup.action)}`)}
+              </Button>
             </div>
-            <pre className="max-h-64 overflow-auto rounded-control border border-success/30 bg-success/5 p-3 font-mono text-xs leading-relaxed text-text-primary">
-              {result}
-            </pre>
+          </div>
+        </div>
+        {"error" in setup ? <p className="text-xs text-warning">{t(`brain.${setup.error}`)}</p> : (
+          <details key={setup.action} open={setup.action === "configureAndRun"} className="text-xs text-text-secondary">
+            <summary className="cursor-pointer break-words">
+              <Users className="mx-1 inline" size={14} />
+              {t("brain.modelSummary", { n: setup.members.length, decider: setup.decider })}
+            </summary>
+            <div className="mt-2 space-y-1 break-words border-l-2 border-border pl-3 leading-relaxed">
+              {setup.members.map((label, index) => <div key={index}>{label}</div>)}
+              {setup.summarizer && <div>{t("brain.summarizer")} · {setup.summarizer}</div>}
+              {setup.members.length < setup.next.members.length && <p className="text-warning">{t("brain.skippedMembers", { n: setup.next.members.length - setup.members.length })}</p>}
+              <p>{t("brain.consultCost")}</p>
+            </div>
+          </details>
+        )}
+        {session && (
+          <div className="space-y-3 border-t border-border pt-3">
+            <ConsultationReport answer={session.answer} />
+            {result ? (
+              <div className="space-y-2 text-xs">
+                <div role="status" className="flex items-center gap-2 font-medium text-text-primary">
+                  {result.filesModified?.length === writable.length ? <CheckCircle className="text-success" size={15} /> : <FileWarning className="text-warning" size={15} />}
+                  {t("brain.runResultTitle", { n: result.filesModified?.length ?? 0, total: writable.length })}
+                </div>
+                <p className="break-words font-mono text-text-secondary">{result.filesModified?.join(" · ")}</p>
+                <details open={(result.filesModified?.length ?? 0) < writable.length}>
+                  <summary className="cursor-pointer text-text-secondary">{t("brain.writeDetails")}</summary>
+                  <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-text-secondary">{result.content}</pre>
+                </details>
+              </div>
+            ) : stale ? <p role="status" className="text-xs text-warning">{t("brain.stale")}</p>
+              : preview ? (
+                <>
+                  <PreviewList preview={preview} writable={writable} rejected={rejected} />
+                  {phase === "preview" && canWrite(session, config, request, preview) && (
+                    <Button disabled={busy} onClick={() => void runWrite()}>
+                      <CheckCircle size={15} />{t("brain.runWrite", { n: writable.length })}
+                    </Button>
+                  )}
+                </>
+              ) : phase === "planned" && canPreview(session, config, request) ? (
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void runPreview(session)}>
+                  <Files size={15} />{t("brain.runConfirm")}
+                </Button>
+              ) : autoPreview && hasProject && session.answer.source !== "members" && !canPreview(session, config, request) && (
+                <p role="status" className="text-xs text-warning">{t("brain.runNoWorkDir")}</p>
+              )}
           </div>
         )}
+        {error && <p role="alert" className="whitespace-pre-wrap break-words text-xs text-danger">{error}</p>}
       </CardContent>
     </Card>
   );
@@ -225,22 +222,16 @@ function PreviewList({
   preview,
   writable,
   rejected,
-  noWorkDir,
 }: {
   preview: AggregatePreview;
   writable: PlannedChange[];
   rejected: PlannedChange[];
-  noWorkDir: boolean;
 }) {
   const t = useT();
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-text-secondary">{t("brain.runPreviewTitle")}</div>
-      {noWorkDir ? (
-        <div className="rounded-control border border-warning/30 bg-warning/8 p-2 text-xs text-text-secondary">
-          {t("brain.runNoWorkDir")}
-        </div>
-      ) : preview.changes.length === 0 ? (
+      {preview.changes.length === 0 ? (
         <div className="rounded-control border border-border bg-background p-2 text-xs text-text-secondary">
           {t("brain.runNoChanges")}
         </div>
@@ -248,7 +239,7 @@ function PreviewList({
         <>
           <div className="text-xs text-text-muted">{t("brain.runPreviewHint")}</div>
           {preview.workDir && (
-            <div className="font-mono text-xs text-text-muted">{preview.workDir}</div>
+            <div className="break-all font-mono text-xs text-text-muted">{preview.workDir}</div>
           )}
           <ul className="space-y-1">
             {/* key 必须带序号：同一路径**可以**在清单里出现两次（决策者重复输出时，第二条
@@ -266,7 +257,7 @@ function PreviewList({
                 ) : (
                   <Badge variant="success">{t("brain.runCreate")}</Badge>
                 )}
-                <span className="font-mono text-text-primary">{c.path}</span>
+                <span className="break-all font-mono text-text-primary">{c.path}</span>
                 <span className="text-text-muted">{c.bytes} B</span>
                 {c.rejected && (
                   <span className="flex items-center gap-1 text-text-secondary">

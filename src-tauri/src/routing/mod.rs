@@ -74,11 +74,12 @@ pub fn view(store: &Store) -> AppResult<View> {
     Ok(View { revision:settings.revision, scenes:settings.scenes, categories, vault_locked: store.secrets.read().is_locked() })
 }
 
-pub fn save_policy(store: &Store, category: CategoryType, mut policy: CategoryPolicy, terms: Option<Vec<String>>, revision: u64) -> AppResult<()> {
+pub fn save_policy(store: &Store, category: CategoryType, mut policy: CategoryPolicy, terms: Option<Vec<String>>, revision: u64) -> AppResult<bool> {
     let _edit = store.routing_runtime.edit.lock();
     let current = settings(store)?;
     if current.revision != revision { return Err(config::invalid("路由策略已变化，请刷新后重试")); }
     let previous = current.categories.get(&category).cloned().unwrap_or_default();
+    let groups_changed = policy.groups != previous.groups;
     policy.privacy.terms_secret = previous.privacy.terms_secret.clone();
     policy.privacy.term_count = previous.privacy.term_count;
     let mut new_secret = None;
@@ -100,9 +101,10 @@ pub fn save_policy(store: &Store, category: CategoryType, mut policy: CategoryPo
     }
     let result = (|| {
         policy.validate()?;
-        let keys = store.list_keys(category);
-        let issues = policy.issues(&keys);
-        if !issues.is_empty() && policy.groups != previous.groups { return Err(config::invalid(&issues.join("；"))); }
+        if groups_changed {
+            let issues = policy.issues(&store.list_keys(category));
+            if !issues.is_empty() { return Err(config::invalid(&issues.join("；"))); }
+        }
         store.mutate_and_persist(|cfg| {
             let mut settings = cfg.routing.settings()?.clone();
             if settings.revision != revision { return Err(config::invalid("路由策略已变化，请刷新后重试")); }
@@ -120,7 +122,7 @@ pub fn save_policy(store: &Store, category: CategoryType, mut policy: CategoryPo
         }
         store.routing_runtime.reset(category);
     }
-    result
+    result.map(|()| groups_changed)
 }
 
 #[tauri::command]
@@ -136,8 +138,12 @@ pub async fn save_routing_policy(app: tauri::AppHandle, state: tauri::State<'_, 
     let store = state.store.clone(); let proxy = state.proxy.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let _edit = store.routing_runtime.edit.lock();
-        save_policy(&store, category_id, policy, terms, revision)?;
-        let sync = crate::tools::scene_config::sync_current(&store, &proxy, &[category_id]);
+        let groups_changed = save_policy(&store, category_id, policy, terms, revision)?;
+        let sync = if groups_changed {
+            crate::tools::scene_config::sync_current(&store, &proxy, &[category_id])
+        } else {
+            Vec::new()
+        };
         Ok::<_, crate::error::AppError>(SaveResult { view: view(&store)?, sync })
     }).await.map_err(|_| "保存路由策略失败".to_owned())?.map_err(|e| e.to_string())?;
     let _ = crate::rebuild_tray(&app);

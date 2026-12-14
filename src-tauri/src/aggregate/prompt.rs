@@ -48,13 +48,20 @@
 use super::fence::Fence;
 use super::retrieval;
 
-/// Shared by desktop and MCP; no external decision service is needed.
-pub(super) const CONSULTATION_REPORT: &str = "请用用户问题的语言回答，并按顺序使用以下四个二级标题（中文或对应英文）：\n\
-    ## 推荐结论 / Recommendation：直接回答问题，说明推荐方案及适用条件。\n\
-    ## 依据与共识 / Evidence and agreement：引用顾问标签及具体依据，区分观察事实与推测。多数意见不等于事实，不得虚构共识或来源。\n\
-    ## 分歧与待确认 / Disagreements and unknowns：列明谁在什么问题上有分歧、各自依据及尚缺的信息；没有明确分歧则如实说明，不制造冲突。\n\
-    ## 验证与下一步 / Verification and next steps：给出可执行的验证步骤、预期观察和必要时的修改计划；未执行的检查必须标为待验证。\n\
-    每个标题只用中文或英文其中一种，不要同时输出双语标题；不要添加报告前言。单一意见不得描述为多模型共识。";
+fn question(prompt: &str, language_hint: Option<&str>, file_context: &str) -> String {
+    let language = match language_hint.map(str::trim).filter(|hint| !hint.is_empty()) {
+        Some(hint) => format!("回答语言为 {hint}。"),
+        None => "按用户指定的语言回答，未指定时沿用问题的语言。".into(),
+    };
+    let mut text = format!(
+        "{language}遵循用户要求的格式和详略。区分事实和推测，如实说明未执行的检查或修改。\n\n## 用户问题\n{prompt}"
+    );
+    if !file_context.is_empty() {
+        text.push_str("\n\n## 相关文件\n");
+        text.push_str(file_context);
+    }
+    text
+}
 
 /// 把检索到的文件拼成「参考数据」段。空列表返回空串（调用方据此省掉整个小节）。
 ///
@@ -90,41 +97,48 @@ pub(super) fn format_file_context(
 /// 而它恰好是「关了自动检索、只开工具」这个完全正常的配置。
 pub(super) fn build_member_prompt(
     prompt: &str,
+    language_hint: Option<&str>,
     file_context: &str,
     tool_fence: Option<&Fence>,
 ) -> String {
-    let file_section = if file_context.is_empty() {
-        // 没有文件段可挂 → 说明只能自己起一段（只列 tool_result，file 这一轮不会出现）。
-        match tool_fence {
-            Some(f) => format!("\n\n{}", f.preamble(&["tool_result"])),
-            None => String::new(),
+    let task = question(prompt, language_hint, file_context);
+    let mut text = format!("请独立分析，给出结论和关键依据。{task}");
+    if file_context.is_empty() {
+        if let Some(fence) = tool_fence {
+            text.push_str("\n\n");
+            text.push_str(&fence.preamble(&["tool_result"]));
         }
-    } else {
-        format!("\n\n## 相关文件（只读）\n{file_context}")
-    };
+    }
+    text
+}
+
+pub(super) fn build_decider_prompt(
+    prompt: &str,
+    language_hint: Option<&str>,
+    file_context: &str,
+    opinions: &str,
+) -> String {
+    let task = question(prompt, language_hint, file_context);
+    if opinions.is_empty() {
+        return format!("本轮没有顾问意见，请独立作答。{task}");
+    }
     format!(
-        "你是一位专家顾问，正在与其他专家并行会诊同一个问题。请针对下面的问题给出你独立、专业的分析和见解。\n\
-         - 若是技术/代码问题：指出关键点、风险与改进建议，涉及文件时说明是哪些文件、为什么（提供了文件时结合文件内容作答）。\n\
-         - 若是信息查询、方案设计、技术选型、决策分析或其他问题：直接给出你的分析、依据和结论。\n\
-         - 区分已观察到的事实、假设与待验证项；说明最关键的不确定性，以及什么证据会推翻你的判断。不要假装已运行检查。\n\
-         - 你只负责分析与建议，不执行任何修改或写入。\n\n\
-         ## 问题\n{prompt}{file_section}"
+        "请直接回答用户问题。把顾问意见作为参考，按证据取舍，保留影响结论的分歧，不虚构共识。{task}\n\n## 顾问意见\n{opinions}"
     )
 }
 
-/// 无任何成功参与者时，决策者「独立作答」用的 prompt。
-///
-/// 必须把已检索到的 `file_context` 一并带上——否则检索已花的开销白费，且决策者在缺文件
-/// 上下文下盲答，质量明显下降。正常聚合路径（decider_prompt / plan_prompt）都会拼
-/// `## 相关文件`，降级路径若只发原始 prompt 就丢了这段上下文，此处补齐保持一致。
-pub(super) fn build_solo_decider_prompt(prompt: &str, file_context: &str) -> String {
-    if file_context.is_empty() {
-        return prompt.to_string();
+pub(super) fn build_preview_prompt(prompt: &str, answer: &str, file_context: &str) -> String {
+    let mut text = format!(
+        "为用户生成文件修改预览。只列出需求涉及的文件，无需修改时说明原因。\n\
+         每个文件用以下格式提供完整新内容，外层围栏至少四个反引号，且比正文最长的围栏更长。\n\
+         ````file:相对路径\n完整文件内容\n````\n\n\
+         ## 用户需求\n{prompt}\n\n## 会诊结果\n{answer}"
+    );
+    if !file_context.is_empty() {
+        text.push_str("\n\n## 当前文件内容\n");
+        text.push_str(file_context);
     }
-    format!(
-        "{prompt}\n\n## 相关文件\n{file_context}\n\n\
-         请结合以上相关文件，给出清晰、可执行、直接回应用户问题的答案。"
-    )
+    text
 }
 
 #[cfg(test)]
@@ -202,7 +216,7 @@ mod tests {
     #[test]
     fn tools_without_files_still_get_the_preamble() {
         let f = Fence::new();
-        let out = build_member_prompt("问题X", "", Some(&f));
+        let out = build_member_prompt("问题X", None, "", Some(&f));
         assert!(out.contains("只读参考数据"), "说明必须在");
         assert!(out.contains(&format!("`<tool_result id=\"{}\">`", f.id())));
         assert!(
@@ -211,7 +225,7 @@ mod tests {
         );
 
         // 对照：没有工具也没有文件时，不该凭空多出一段说明。
-        let bare = build_member_prompt("问题X", "", None);
+        let bare = build_member_prompt("问题X", None, "", None);
         assert!(!bare.contains("只读参考数据"));
     }
 

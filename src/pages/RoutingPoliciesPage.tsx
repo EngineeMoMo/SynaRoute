@@ -12,7 +12,7 @@ import { RoutingSyncResults } from "@/components/routing/RoutingFields";
 import { useRoutingPolicies } from "@/lib/useRoutingPolicies";
 import { useT } from "@/lib/useT";
 import { api } from "@/lib/bridge";
-import { activityKey, parseSensitiveTerms, samePolicy, type CategoryPolicy, type RoutingSyncResult } from "@/lib/routingPolicies";
+import { activityKey, parseSensitiveTerms, policyImpact, samePolicy, type CategoryPolicy, type RoutingSyncResult } from "@/lib/routingPolicies";
 import type { CategoryType } from "@/types";
 
 export function RoutingPoliciesPage() {
@@ -33,6 +33,12 @@ export function RoutingPoliciesPage() {
   const policy = draft?.policy ?? row?.policy;
   const dirty = !!row && ((!!draft && !samePolicy(draft.policy, row.policy)) || terms !== null);
   const stale = !!draft && !!data && draft.revision !== data.revision;
+  const impact = row && policy && policyImpact(row.policy, policy, terms);
+  const notices = [
+    impact?.sync && t("routing.saveSync"),
+    impact?.privacy && policy && t("routing.savePrivacy", { mode: t(`routing.privacy.${policy.privacy.mode}`) }),
+    impact?.terms && t("routing.saveTerms", { n: parseSensitiveTerms(terms ?? "").length }),
+  ].filter(Boolean);
   const onError = (error: unknown) => setError(String(error));
   const run = async (work: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -41,6 +47,15 @@ export function RoutingPoliciesPage() {
   };
   const result = (message: string, results: RoutingSyncResult[]) => { setNote(message); setSync(results); };
   const change = (policy: CategoryPolicy) => { if (data) setDraft({ policy, revision: draft?.revision ?? data.revision }); };
+  const savePolicy = async () => {
+    if (!policy || !data || stale || failed || !dirty) return;
+    const saved = await api.saveRoutingPolicy(category, policy, terms === null ? null : parseSensitiveTerms(terms), draft?.revision ?? data.revision);
+    accept(saved.view);
+    setDraft(null);
+    setTerms(null);
+    setConfirm(null);
+    result(t("routing.saved"), saved.sync);
+  };
   const discard = () => { setDraft(null); setTerms(null); setError(""); if (nextCategory) { setCategory(nextCategory); setSync([]); setNote(""); } setNextCategory(null); setConfirm(null); void refresh(); };
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } };
@@ -60,7 +75,10 @@ export function RoutingPoliciesPage() {
         <div hidden={tab === "scenes"} className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" aria-label={t("routing.category")}>{data.categories.map((item) => <Button size="sm" key={item.categoryId} variant={category === item.categoryId ? "primary" : "outline"} disabled={busy} onClick={() => { if (item.categoryId === category) return; if (dirty) { setNextCategory(item.categoryId); setConfirm("discard"); } else { setCategory(item.categoryId); setDraft(null); setTerms(null); setSync([]); setNote(""); setError(""); } }}>{t(`nav.${item.categoryId}`)}</Button>)}</div>
-            <div className="flex gap-2"><Button size="sm" disabled={busy || failed || !dirty || stale} onClick={() => setConfirm("save")}>{t("routing.save")}</Button><Button size="sm" variant="ghost" disabled={busy || (!draft && terms === null)} onClick={() => setConfirm("discard")}>{t("routing.discard")}</Button></div>
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy || failed || !dirty || stale} onClick={() => notices.length ? setConfirm("save") : void run(savePolicy)}>{t("routing.save")}</Button>
+              <Button size="sm" variant="ghost" disabled={busy || (!draft && terms === null)} onClick={() => dirty ? setConfirm("discard") : discard()}>{t("routing.discard")}</Button>
+            </div>
           </div>
           {dirty && <p className="text-xs text-warning">{t("routing.dirty")}</p>}
           {stale && <InlineAlert tone="warning">{t("routing.changed")}</InlineAlert>}
@@ -69,7 +87,7 @@ export function RoutingPoliciesPage() {
           {row?.issues.map((issue) => <InlineAlert key={issue} tone="warning">{issue}</InlineAlert>)}
           {row && policy && <>
             <div hidden={tab !== "affinity"}><SessionAffinityPanel value={policy.affinity} onChange={(affinity) => change({ ...policy, affinity })} busy={busy} onClear={() => run(async () => { await api.clearRoutingSessions(category); setNote(t("routing.affinity.cleared")); void refresh(); })} /></div>
-            <div hidden={tab !== "intent"}><IntentRoutingPanel row={row} groups={policy.groups} onChange={(groups) => change({ ...policy, groups })} busy={busy} onError={onError} /></div>
+            <div hidden={tab !== "intent"}><IntentRoutingPanel key={category} row={row} groups={policy.groups} onChange={(groups) => change({ ...policy, groups })} busy={busy} onError={onError} /></div>
             <div hidden={tab !== "privacy"}><SensitiveContentPanel key={category} category={category} value={policy.privacy} onChange={(privacy) => change({ ...policy, privacy })} terms={terms} onTermsChange={(next) => { change(policy); setTerms(next); }} locked={data.vaultLocked} busy={busy} onError={onError} /></div>
           </>}
           <div className="space-y-2 border-t border-border pt-4"><Button variant="outline" size="sm" disabled={busy || dirty} onClick={() => setConfirm("sync")}>{t("routing.sync")}</Button><p className="text-xs leading-5 text-text-secondary">{t("routing.syncNote")}</p></div>
@@ -77,6 +95,17 @@ export function RoutingPoliciesPage() {
         </div>
       </>}
     </div>
-    {confirm && <ConfirmDialog tone={confirm === "discard" ? "danger" : "primary"} title={t(`routing.${confirm === "discard" ? "discardConfirm" : confirm === "sync" ? "syncConfirm" : "saveConfirm"}`)} description={t(`routing.${confirm === "discard" ? "discardBody" : confirm === "sync" ? "syncConfirmBody" : "saveConfirmBody"}`)} confirmLabel={t("common.confirm")} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => { setConfirm(null); setNextCategory(null); }} onConfirm={() => { if (confirm === "discard") discard(); else void run(async () => { if (confirm === "sync") setSync(await api.syncRoutingClients([category])); else if (policy && data) { const saved = await api.saveRoutingPolicy(category, policy, terms === null ? null : parseSensitiveTerms(terms), draft?.revision ?? data.revision); accept(saved.view); setDraft(null); setTerms(null); result(t("routing.saved"), saved.sync); } setConfirm(null); }); }} />}
+    {confirm && <ConfirmDialog
+      tone={confirm === "discard" ? "danger" : "primary"}
+      title={t(`routing.${confirm}Confirm`)}
+      description={confirm === "save" ? notices.map((notice, index) => <span key={index} className="block">{notice}</span>) : t(confirm === "discard" ? "routing.discardBody" : "routing.syncConfirmBody")}
+      confirmLabel={t(confirm === "save" ? "routing.save" : "common.confirm")} cancelLabel={t("common.cancel")} busy={busy}
+      onCancel={() => { setConfirm(null); setNextCategory(null); }}
+      onConfirm={() => {
+        if (confirm === "discard") discard();
+        else if (confirm === "save") void run(savePolicy);
+        else void run(async () => { setSync(await api.syncRoutingClients([category])); setConfirm(null); });
+      }}
+    />}
   </div>;
 }
