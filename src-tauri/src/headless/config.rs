@@ -160,6 +160,7 @@ pub(super) fn load(store: &Store, path: &Path, secrets: &Path) -> AppResult<Zero
                 category_id: CategoryType::Codex,
                 vendor: provider.vendor,
                 protocol,
+                credential_ref: None,
                 base_url,
                 models,
                 priority: index as i32,
