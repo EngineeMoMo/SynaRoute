@@ -1,6 +1,6 @@
 import { usePolling } from "@/lib/usePolling";
 import { useBackendEvent, FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore } from "@/store";
 import { useProxyStates } from "@/lib/proxyStates";
 import { KeyCard } from "@/components/KeyCard";
@@ -19,7 +19,7 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 鼠标拖放排序的状态机（Pointer Events）。抽成 hook 而不是写在本页里：它是一台
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
-import type { EventLogEntry, ProviderKey } from "@/types";
+import type { CategoryType, EventLogEntry, ProviderKey } from "@/types";
 import { AlertTriangle, Plus, RefreshCw, X, type LucideIcon } from "lucide-react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { EnvConflictBanner } from "@/components/EnvConflictBanner";
@@ -35,17 +35,37 @@ function CategoryHeroIcon({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 /** 分类主页：代理状态条 + 模型映射兜底提示 + Key 卡片列表 */
-export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }: {
+interface CategoryPageProps {
   onAddKey: () => void;
   onEditKey: (k: ProviderKey) => void;
   /** 复制一条 Key 的配置（打开预填好的编辑器，密钥留空）。 */
   onDuplicateKey: (k: ProviderKey) => void;
   /** 跳转到运行日志页（「最近失败原因」横幅的「查看详情」用）。 */
   onOpenLogs: () => void;
+}
+
+export function CategoryPage(props: CategoryPageProps) {
+  const activeCategory = useStore((state) => state.activeCategory);
+  const [vaultLocked, setVaultLocked] = useState(false);
+  const vaultRead = useRef(0);
+  const refreshVault = () => {
+    const request = ++vaultRead.current;
+    void api.getMasterPasswordState().then((state) => {
+      if (request === vaultRead.current) setVaultLocked(state.enabled && state.locked);
+    }).catch(() => {});
+  };
+  useBackendEvent(["vault"], refreshVault);
+  usePolling(refreshVault, FALLBACK_POLL_MS);
+
+  return <ClientPage key={activeCategory} activeCategory={activeCategory} vaultLocked={vaultLocked} {...props} />;
+}
+
+function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplicateKey, onOpenLogs }: CategoryPageProps & {
+  activeCategory: CategoryType;
+  vaultLocked: boolean;
 }) {
   // 细粒度订阅（勿改回整店解构 `useStore()`）：整店订阅会让本页在 LogsPage 每 2s
   // 刷新 events 时也全量重渲染——连同它下面的全部 KeyCard。
-  const activeCategory = useStore((s) => s.activeCategory);
   const keys = useStore((s) => s.keys);
   const proxy = useProxyStates((states) => states[activeCategory] ?? null);
   const loading = useStore((s) => s.loading);
@@ -53,12 +73,6 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   const refreshCategory = useStore((s) => s.refreshCategory);
   const t = useT();
   const [gapDialogOpen, setGapDialogOpen] = useState(false);
-
-  // 兜底轮询（UX#5）。真正的实时性由 App 层的 useBackendEvents 承担：代理启停、
-  // 配置落盘、健康态翻转会被后端主动推过来、界面即时跟随。这里退成 30s 只为兜住
-  // 「推送队列满被丢」与「监听注册前的窗口」两种漏网情况。
-  // 窗口不可见时自动停表（见 usePolling）。挂载时 usePolling 自己会立即执行一次。
-  usePolling(() => void refreshCategory(), FALLBACK_POLL_MS);
 
   // 排序：按优先级
   const sorted = useMemo(
@@ -93,41 +107,10 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
     [keys]
   );
 
-  /**
-   * 分类切换时作废「所有在途异步结果」的代际号。
-   *
-   * 为什么必须有：本页在三个分类间切换时**不会卸载**（App.tsx 对三个分类渲染的是同一个
-   * `<CategoryPage>`、没给 `key`，切换只改 store 里的 activeCategory），所以：
-   *
-   * 1. 切换前发出的 IPC 请求会在切换**之后**才 resolve，然后把上一个分类的数据
-   *    `setState` 进来——于是「Codex 刚刚转发失败」那条红色横幅会挂在 Claude CLI 页上，
-   *    「桌面端被 cc-switch 接管」的警告会出现在根本没有这回事的 Codex 页上；
-   * 2. 各条状态本身也不会因为换了分类而自动清空。
-   *
-   * 尤其阴险的是 takeover 那条：它的轮询只在「桌面端或 Codex」分类下开启，切到不查的分类后
-   * 定时器就停了，**没有下一次轮询来纠正它**，那条假警告会一直挂到用户再切回为止。
-   *
-   * 故：切换分类时 ① 递增代际号，在途结果回来时代际对不上就丢弃；② 立即清空这些
-   * 跨分类不通用的状态，不等下一次轮询（等的话最坏要顶着错误信息 5 秒）。
-   */
-  const genRef = useRef(0);
+  const warningRead = useRef(0);
+  const failureRead = useRef(0);
   const [takeover, setTakeover] = useState<string | null>(null);
-  const [vaultLocked, setVaultLocked] = useState(false);
   const [recentFailure, setRecentFailure] = useState<EventLogEntry | null>(null);
-  useEffect(() => {
-    genRef.current += 1;
-    setTakeover(null);
-    setRecentFailure(null);
-    // vaultLocked 刻意**不清**：密钥库锁没锁与分类无关，是全局状态，清了反而会闪一下。
-    // 清空后**立即补查一次**新分类的失败横幅：它的两个数据源都不会因切分类触发
-    // （usePolling 的 deps 不含分类、useBackendEvent 只在新日志时来），不补查的话
-    // 新分类 5 分钟内的失败横幅最长要等 30s 兜底轮询才出现 —— 用户刚看到的失败提示
-    // 来回切页后凭空消失，误以为问题已解决。gen 校验在函数内部，串台无虞。
-    refreshRecentFailure();
-    // refreshRecentFailure 每次渲染都是新引用，放进 deps 会让本 effect 每帧重跑；
-    // 它内部只读 genRef 与 activeCategory（后者已在 deps 里），语义等价。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCategory]);
 
   // 桌面端接入是否已被其他工具接管（cc-switch 重写 _meta.json）。
   //
@@ -150,11 +133,11 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
   usePolling(
     () => {
       if (!warnCategory) return;
-      const gen = genRef.current;
+      const request = ++warningRead.current;
       void api
         .getToolConfigPreview(warnCategory)
         .then((p) => {
-          if (gen === genRef.current) setTakeover(p.takeoverWarning ?? null);
+          if (request === warningRead.current) setTakeover(p.takeoverWarning ?? null);
         })
         .catch(() => {
           // 预览读不出来（路径不存在等）不影响主界面，静默即可
@@ -162,25 +145,8 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
     },
     FALLBACK_POLL_MS,
     warnCategory !== null,
+    proxy?.status,
   );
-
-  // 密钥库是否锁着（主口令模式尚未解锁）。锁着时**每一次转发都会失败**，
-  // 而失败原因藏在运行日志里 —— 必须在最显眼的位置常驻提示，否则用户会以为 Key 配错了。
-  // 这条与分类无关（全局密钥库），故不参与代际作废。
-  //
-  // 锁/解锁由后端 `vault` 主题即时推送（在设置页点「立即锁定」后切回本页应已是最新），
-  // 30s 轮询只作兜底。刻意留在本页而不搬进 App 层 hub：状态就在这里用，
-  // 提到全局反而多一层传递。
-  const refreshVault = () => {
-    void api
-      .getMasterPasswordState()
-      .then((s) => setVaultLocked(s.enabled && s.locked))
-      .catch(() => {
-        // 读不到就不提示（宁可漏提示，也不要因一次 IPC 抖动弹个假警告）
-      });
-  };
-  useBackendEvent(["vault"], refreshVault);
-  usePolling(refreshVault, FALLBACK_POLL_MS);
 
   /**
    * 最近一次转发失败（UX#11）。
@@ -193,18 +159,14 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
    * **为什么走后端 `recentFailure` 而不在前端遍历 `events`**：分类刷新不读取事件日志。
    * events 仅由运行日志页按需增量同步，分类页不能依赖它判断最新失败。
    * 后端这个命令只返回**一条**已剥离 trace 的事件，代价可忽略。
-   *
-   * 结果要过 `genRef` 代际校验：切分类时本页不卸载，上一个分类的在途结果若直接写进来，
-   * 就会把「Codex 刚失败」的红条挂到 Claude CLI 页上（详见 genRef 的注释）。
    */
   const FRESH_MS = 5 * 60 * 1000; // 5 分钟内的失败才算「最近」
   const refreshRecentFailure = () => {
-    const gen = genRef.current;
-    const cat = activeCategory;
+    const request = ++failureRead.current;
     void api
-      .recentFailure(cat, FRESH_MS)
+      .recentFailure(activeCategory, FRESH_MS)
       .then((ev) => {
-        if (gen === genRef.current) setRecentFailure(ev);
+        if (request === failureRead.current) setRecentFailure(ev);
       })
       .catch(() => {
         // 读不到就不提示（宁可漏提示，也不要因一次 IPC 抖动弹个假警告）
@@ -330,7 +292,7 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
       {/* `drag.scrollRef` 必须挂在**这个**滚动容器上：拖到视口外时靠它自动滚动，
           不挂的话长列表里「把末尾那条拖到首位」根本走不到（首位那张卡在视口外）。 */}
       <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-24">
-        {isAgentCategory(activeCategory) && <AgentConfigPanel key={activeCategory} category={activeCategory} port={proxy?.port ?? null} />}
+        {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
         <div className="sr-category-list__heading">
           <div>
             <p className="sr-section-label">{t("overview.signalHubHint")}</p>
@@ -340,7 +302,7 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
             {enabledKeys.length > 1 ? t("proxy.failoverMode", { n: enabledKeys.length }) : t("proxy.directMode")}
           </span>
         </div>
-        <ActiveRequestsPanel key={activeCategory} category={activeCategory} />
+        <ActiveRequestsPanel category={activeCategory} />
         {loading && sorted.length > 0 && (
           <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-control border border-primary/15 bg-primary/8 px-3 py-2 text-xs text-primary">
             <RefreshCw size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -365,31 +327,30 @@ export function CategoryPage({ onAddKey, onEditKey, onDuplicateKey, onOpenLogs }
           />
         )}
 
-        {!loading &&
-          sorted.map((k, i) => (
-            // 错峰进场：延迟由内联 `--i`（行序号）算，见 styles.css 的 .sr-enter。
-            // 只在**挂载**时播一次 —— key 稳定，5s 轮询刷新数据不会让它重播。
-            // fill-mode 是 backwards 而非 both：播完不留终态 transform，
-            // 否则卡片会永久成为定位包含块，把拖拽指示线的绝对定位锚点挪走。
-            <div
-              key={k.id}
-              ref={(el) => drag.registerCard(k.id, el)}
-              className="sr-enter"
-              style={{ "--i": i } as React.CSSProperties}
-            >
-              <KeyCard
-                k={k}
-                onEdit={onEditKey}
-                onDuplicate={onDuplicateKey}
-                isFirst={i === 0}
-                isLast={i === sorted.length - 1}
-                isRoutingPrimary={k.id === routingPrimaryId}
-                onDragHandleDown={drag.onHandleDown}
-                dragging={drag.draggingId === k.id}
-                dropBefore={drag.anchorId === k.id}
-              />
-            </div>
-          ))}
+        {sorted.map((k, i) => (
+          // 错峰进场：延迟由内联 `--i`（行序号）算，见 styles.css 的 .sr-enter。
+          // 只在**挂载**时播一次 —— key 稳定，5s 轮询刷新数据不会让它重播。
+          // fill-mode 是 backwards 而非 both：播完不留终态 transform，
+          // 否则卡片会永久成为定位包含块，把拖拽指示线的绝对定位锚点挪走。
+          <div
+            key={k.id}
+            ref={(el) => drag.registerCard(k.id, el)}
+            className="sr-enter"
+            style={{ "--i": i } as React.CSSProperties}
+          >
+            <KeyCard
+              k={k}
+              onEdit={onEditKey}
+              onDuplicate={onDuplicateKey}
+              isFirst={i === 0}
+              isLast={i === sorted.length - 1}
+              isRoutingPrimary={k.id === routingPrimaryId}
+              onDragHandleDown={drag.onHandleDown}
+              dragging={drag.draggingId === k.id}
+              dropBefore={drag.anchorId === k.id}
+            />
+          </div>
+        ))}
         {/* 拖到列表末尾时的指示线（锚点为 null = 放最后）。没有它，「拖到最后」这个
             完全正常的意图在界面上没有任何反馈，用户会以为拖出范围了。 */}
         {drag.draggingId && drag.anchorId === null && (

@@ -57,6 +57,9 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [probe, setProbe] = useState<FirstRequestProbe | null>(null);
+  const startSequence = useRef(0);
+  const keyCount = keys.filter((key) => key.categoryId === cat).length;
+  const running = proxy?.status === "running";
 
   /**
    * 第④步的时间基准：**进入该步的那一刻**。
@@ -64,18 +67,14 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
    * 必须是「进入第④步」而不是「向导打开」——用户可能在第②步试过连通性、留下了
    * route 事件，那样一进第④步就直接打勾，用户根本没接入客户端却被告知成功了。
    */
-  const sinceRef = useRef<number | null>(null);
-
-  const hasKey = keys.length > 0;
-  const running = proxy?.status === "running";
-
-  // 第④步轮询探针。只在该步激活时跑，离开即停。
   useEffect(() => {
     if (step !== 4 || !cat) return;
-    if (sinceRef.current === null) sinceRef.current = Date.now();
-    const since = sinceRef.current;
+    const since = Date.now();
     let alive = true;
+    let checking = false;
     const tick = () => {
+      if (checking) return;
+      checking = true;
       void api
         .firstRequestSince(cat, since)
         .then((p) => {
@@ -84,7 +83,8 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
         .catch(() => {
           // 探针读不到就当作「还没收到」，不弹错误：这一步本来就是等待态，
           // 一次 IPC 抖动不该变成一条吓人的报错。
-        });
+        })
+        .finally(() => { checking = false; });
     };
     tick();
     const id = setInterval(tick, 2000);
@@ -96,19 +96,29 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
 
   const pickClient = (c: CategoryType) => {
     setCat(c);
+    setStartError(null);
     onPickCategory(c as NavKey); // 同时切侧栏高亮与 activeCategory，否则后续操作作用在别的分类上
     setStep(2);
   };
 
   const doStart = async () => {
-    if (!cat) return;
+    if (!cat || starting) return;
+    const request = ++startSequence.current;
     setStarting(true);
     setStartError(null);
+    setProbe(null);
     // announce: false —— 本步骤自己就在说明写了什么配置，再弹一个「已写入」对话框会盖住向导
     const ok = await startProxy({ category: cat, announce: false });
+    if (request !== startSequence.current) return;
     setStarting(false);
     if (ok) setStep(4);
     else setStartError(t("onboarding.startFailed"));
+  };
+
+  const goBack = () => {
+    ++startSequence.current;
+    setStarting(false);
+    setStep((current) => current - 1);
   };
 
   const finish = () => void dismissOnboarding();
@@ -218,10 +228,10 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
                     </span>
                   </button>
                 </div>
-                {hasKey && (
+                {keyCount > 0 && (
                   <div className="flex items-center gap-2 rounded-control border border-success/30 bg-success/8 px-3 py-2 text-xs text-success">
                     <Check size={14} className="shrink-0" />
-                    <span className="flex-1">{t("onboarding.s2Done", { n: keys.length })}</span>
+                    <span className="flex-1">{t("onboarding.s2Done", { n: keyCount })}</span>
                   </div>
                 )}
               </div>
@@ -300,13 +310,13 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
           {/* 底部操作条 */}
           <div className="flex items-center gap-2 border-t border-border/80 px-5 py-3">
             {step > 1 && (
-              <Button size="sm" variant="outline" onClick={() => setStep((s) => s - 1)}>
+              <Button size="sm" variant="outline" onClick={goBack}>
                 {t("onboarding.back")}
               </Button>
             )}
             <div className="flex-1" />
             {step === 2 && (
-              <Button size="sm" disabled={!hasKey} onClick={() => setStep(3)}>
+              <Button size="sm" disabled={!keyCount} onClick={() => setStep(3)}>
                 {t("onboarding.next")} <ArrowRight size={14} />
               </Button>
             )}
@@ -327,8 +337,9 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
 
       {/* 复用既有组件，不重写。KeyEditor 保存成功后直接推进到第③步：
           用户刚填完表单，不该再要求他点一次「下一步」。 */}
-      {editorOpen && (
+      {editorOpen && cat && (
         <KeyEditor
+          category={cat}
           initial={null}
           onClose={() => setEditorOpen(false)}
           onSaved={() => setStep(3)}

@@ -81,7 +81,6 @@ interface Props {
 export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Props) {
   const t = useT();
   const showToast = useStore((s) => s.showToast);
-  const loadCategory = useStore((s) => s.loadCategory);
   const setPrimaryKey = useStore((s) => s.setPrimaryKey);
   const startProxy = useStore((s) => s.startProxy);
   const stopProxy = useStore((s) => s.stopProxy);
@@ -172,12 +171,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
             ...models.map((m) => ({ label: t("palette.fieldModel"), value: m })),
             ...outward.map((m) => ({ label: t("palette.fieldOutward"), value: m })),
           ],
-          run: async () => {
-            // 严格「先切分类、再开编辑器」：反过来的话 KeyEditor 挂载时拿到的是旧分类。
-            onNavigate(cat as NavKey);
-            await loadCategory(cat);
-            onEditKey(k);
-          },
+          run: () => onEditKey(k),
         });
 
         // 切主 Key：只对**启用**的 Key 提供（禁用的不进候选池，设为主毫无意义）
@@ -258,7 +252,6 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     onNavigate,
     onEditKey,
     onAddKey,
-    loadCategory,
     setPrimaryKey,
     startProxy,
     stopProxy,

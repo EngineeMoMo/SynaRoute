@@ -51,16 +51,16 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
    * `usePolling` 在窗口不可见时停表，故代价只有「用户正看着这一格时每 5s 读一次本地文件」。
    */
   const [codexModel, setCodexModel] = React.useState<string | null>(null);
+  const modelRead = React.useRef(0);
   const refreshCodexModel = React.useCallback(() => {
-    if (activeCategory !== "codex") {
-      setCodexModel(null);
-      return;
-    }
+    if (activeCategory !== "codex") return;
+    const request = ++modelRead.current;
     // 失败即当「读不到」：这是纯展示，弹错会为一格回显打扰用户。
-    void api.getCodexConfigModel().then(setCodexModel).catch(() => setCodexModel(null));
+    void api.getCodexConfigModel().catch(() => null).then((model) => {
+      if (request === modelRead.current) setCodexModel(model);
+    });
   }, [activeCategory]);
-  React.useEffect(refreshCodexModel, [refreshCodexModel, proxy?.status]);
-  usePolling(refreshCodexModel, 5000, activeCategory === "codex");
+  usePolling(refreshCodexModel, 5000, activeCategory === "codex", proxy?.status);
 
   /**
    * Codex 自己在用的模型与应用内那个兜底**不一致** —— 也就是「下拉里那个不生效」。

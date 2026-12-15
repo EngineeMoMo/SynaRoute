@@ -5,7 +5,7 @@ Grok Build、Hermes Agent、Pi、MiniMax Code 等客户端都和 Codex、Claude 
 1. 直接在侧栏选择客户端，例如 **Grok Build**。在这个端添加并启用至少一个带有对外模型名的 Key。
 2. 点击 **启动**。以本页显示的实际端口为准；即使已开启局域网共享，这八个端仍只监听本机。启动监听（包括托盘启动和应用恢复）不会改原生文件。
 3. 在同页的客户端配置区核对文件、模型和地址，点击 **写入客户端配置** 并确认。也可以只复制片段，手动合并到项目配置或其他 profile。不要用片段覆盖整份配置。
-4. 重开该客户端，选择模型并发送一条消息，在运行日志中按该端核对请求。端口或模型清单变化后，刷新预览并重新确认写入。**停止**只断开这个端；要撤销原生文件的改动，请另点 **撤回接入改动**。
+4. 重开该客户端，选择模型并发送一条消息，在运行日志中按该端核对请求。端口或模型清单变化后，核对更新后的预览并重新确认写入。若在外部修改了客户端文件，请手动刷新预览。**停止**只断开这个端，仍可点 **撤回接入改动** 来还原原生文件。
 
 ### 真实客户端验收
 
@@ -35,7 +35,7 @@ node scripts/agent-client-acceptance.mjs --client grok -- grok --version
 | Hermes Agent | `~/.hermes/config.yaml`；Windows 为 `%LOCALAPPDATA%\hermes\config.yaml`，支持 `HERMES_HOME` | 在 `custom_providers` 添加 `synaroute`，同时提供 `model` 和 `models`。不覆盖顶层默认模型；重开后用 `/model` 选择。 |
 | Pi | `~/.pi/agent/models.json`，支持 `PI_CODING_AGENT_DIR` | 在 `providers.synaroute` 登记模型，重开后用 `/model` 选择。不修改 `auth.json`、`settings.json`。 |
 | MiniMax Code | `~/.minimax/config.yaml`，支持 `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR` | 在单数的 `custom_provider.synaroute` 添加 provider，TUI 或桌面端重开后用模型选择器选用。不改 `defaultModel`。 |
-| OpenCode 2.x / 1.x | `~/.config/opencode/opencode.json(c)` | 默认从已有文件自动识别 `providers` 或 `provider` 格式，也可以手动选择。2.x 使用 `providers`、`package`、`settings`；1.x 使用 `provider`、`npm`、`options`。重开后用 `/models`。 |
+| OpenCode 2.x / 1.x | `~/.config/opencode/opencode.json(c)` | 「自动识别」按已有文件选择格式，仅有 `provider` 对象时使用 1.x，其余情况默认 2.x。首次配置 1.x 时选「指定 1.x」。2.x 使用 `providers`、`package`、`settings`，1.x 使用 `provider`、`npm`、`options`。重开后用 `/models`。 |
 | OpenClaw | `~/.openclaw/openclaw.json` | 增加 `models.providers.synaroute`，选择 `synaroute/模型名`。如设置了模型白名单，自行加入需要的条目；不自动放宽权限。 |
 | Oh My Pi | `~/.omp/agent/models.yml` 或已有的 `models.yaml` | 在 `providers` 中添加模型，不动登录、默认模型和旧版迁移文件。自定义 profile 以客户端实际路径为准。 |
 | Kimi Code | `~/.kimi-code/config.toml`，支持 `KIMI_CODE_HOME` | 增加 `[providers.synaroute]` 和关联模型，只在未设置 `default_model` 时给出初始选择，之后可用 `/model` 切换。不是旧 Python Kimi CLI 的 `~/.kimi`。 |

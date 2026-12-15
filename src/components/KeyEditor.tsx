@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
@@ -18,6 +18,7 @@ import { KeyCredentialInput, type CredentialDraft } from "@/components/KeyCreden
 import type {
   BalanceQuery,
   BalanceResult,
+  CategoryType,
   ModelInfo,
   ModelMapping,
   ProviderKey,
@@ -33,6 +34,7 @@ import { balanceFingerprint, formatBalanceAmount } from "@/lib/balance";
 import { X, RefreshCw, Plus, Download, AlertTriangle, Wallet, ChevronRight } from "lucide-react";
 
 interface KeyEditorProps {
+  category: CategoryType;
   initial: ProviderKey | null; // null = 新增
   onClose: () => void;
   /** 保存成功时回调（带后端回填 uuid 的那条 Key）。与 onClose 分开，因为 onClose 在取消时也会触发 */
@@ -126,9 +128,13 @@ function defaultBalanceQuery(): BalanceQuery {
 }
 
 /** 新增/编辑 Key 抽屉面板（FR-002/004/005/006） */
-export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
-  const activeCategory = useStore((s) => s.activeCategory);
-  const keyCategory = initial?.categoryId ?? activeCategory;
+export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProps) {
+  const keyCategory = initial?.categoryId ?? category;
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const loadCategory = useStore((s) => s.loadCategory);
   const storeCheckHealth = useStore((s) => s.checkHealth);
   const vendors = useStore((s) => s.vendors);
@@ -145,9 +151,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
    * 本次编辑会话中**已落盘的真实 id**。
    *
    * 挂载时取 initial.id（编辑已有 Key）或空串（新建）；`probeBalance` 先保存拿到后端
-   * 回填的 uuid 后更新它。`buildDraftKey` 读它而**不是** `initial?.id` ——
-   * 这样无论调用方是否通过 onSaved 回填 initial prop（App.tsx 回填了，
-   * OnboardingWizard 只推进步骤不回填），后续「保存」都走 update 而不是再 insert 一条。
+   * 回填的 uuid 后更新它。`buildDraftKey` 读它，后续「保存」会更新同一条记录。
    *
    * 真机复现过的事故形态（2026-08-16）：首启向导里「测试查询 → 保存」插出两条相同 Key，
    * 因为向导的 initial 恒为 null，第二次 upsert 仍带空 id。修调用方只能修一处，
@@ -431,9 +435,6 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
         // 算出的指纹，一致才不再重发一样的请求。用 draft 在新建时差一个 id、白发两个请求。
         setBalanceResult(keyId, balanceFingerprint(saved), result);
       }
-      // 新建的 Key 已经落盘了，把编辑器的「初始态」对齐过去。否则用户接着点「保存」
-      // 会因为 draft.id 仍是空串而**再插一条**，表现为「测了一次余额就多出一条 Key」。
-      onSaved?.(saved);
     } catch (e) {
       setBalanceProbe({
         ok: false,
@@ -442,6 +443,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       });
     } finally {
       setProbing(false);
+      void loadCategory(keyCategory);
     }
   };
 
@@ -580,22 +582,17 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
         // 看着像「换了密钥没生效」。清缓存后卡片下次渲染会用新密钥重查。（本轮审查确认）
         clearBalance(saved.id);
       }
-      await loadCategory(activeCategory);
-      // 保存成功的专用回调。**不能用 onClose 代替**：onClose 在「保存成功」与「点取消」
-      // 两条路径上都会被调用，调用方无法区分。首启向导需要拿到后端回填了 uuid 的那条 Key
-      // 才能接着自动启用它。App.tsx 现有用法不传该 prop，行为不变。
-      onSaved?.(saved);
-      onClose(); // 落盘即关闭：健康探测移出关键路径，避免等上游往返「像卡住」
+      await loadCategory(keyCategory);
+      if (mounted.current) {
+        onSaved?.(saved);
+        onClose();
+      }
       // Codex 分类的 Key 改动可能变更可服务模型集 → 托盘「Codex 模型」子菜单候选需同步重建
       // （托盘菜单静态构建，不自动跟数据变）。仅 Codex 需要，其余分类无此子菜单。
-      if (activeCategory === "codex") {
+      if (keyCategory === "codex") {
         void api.rebuildTrayMenu().catch((e) => console.error("rebuildTrayMenu failed", e));
       }
       // 保存成功后后台跑一次可用性检查并回写 health（不阻塞关窗；探测失败仅标记 health=down）。
-      // **必须走 store.checkHealth 而非自己 await loadCategory(activeCategory)**：后者的
-      // activeCategory 是本组件挂载期冻结的旧值，健康探测可能耗时数秒，期间用户切了分类，
-      // 探测返回后 loadCategory(旧分类) 会把当前分类页整表覆盖成另一分类的 Key（切分类串台）。
-      // store.checkHealth 用 get().activeCategory（实时）且只替换目标那一条 Key，正为此设计。
       void storeCheckHealth(saved.id);
     } catch (e) {
       // 失败时保留抽屉并显示错误，避免"报错后窗口卡住、列表不刷新"。
@@ -603,7 +600,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
       // 故不再套 "保存失败：{err}" 前缀——那会把首行挤在前缀后面、破坏排版。
       const raw = e instanceof Error ? e.message : String(e);
       setError(raw.includes("\n") ? raw : t("editor.errSave", { err: raw }));
-      await loadCategory(activeCategory); // 刷新以反映可能的部分写入
+      await loadCategory(keyCategory); // 刷新以反映可能的部分写入
       setSaving(false);
     }
   };
@@ -1151,7 +1148,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
                         size="sm"
                         variant="secondary"
                         onClick={() => void probeBalance()}
-                        disabled={probing}
+                        disabled={probing || saving}
                       >
                         <RefreshCw size={13} className={probing ? "animate-spin" : ""} />
                         {probing ? t("balance.probing") : t("balance.probe")}
@@ -1222,7 +1219,7 @@ export function KeyEditor({ initial, onClose, onSaved }: KeyEditorProps) {
         {/* 底部操作 */}
         <div className="flex items-center justify-end gap-2 border-t border-border/80 bg-surface/60 px-5 py-3">
           <Button variant="ghost" onClick={onClose} disabled={saving}>{t("common.cancel")}</Button>
-          <Button onClick={save} disabled={saving}>{saving ? t("common.saving") : t("common.save")}</Button>
+          <Button onClick={save} disabled={saving || (probing && !persistedId)}>{saving ? t("common.saving") : t("common.save")}</Button>
         </div>
       </div>
 

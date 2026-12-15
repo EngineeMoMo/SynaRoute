@@ -161,13 +161,15 @@ export default function App() {
    * 不支持 / 用户要求减少动态效果 / 已有过渡在跑时，`startViewTransition` 直接
    * 同步执行回调，导航照常生效 —— 动效是附加层，不是功能的前置条件。
    */
-  const handleNav = (key: NavKey) => {
+  const handleNav = (key: NavKey, edit?: ProviderKey) => {
     startViewTransition(() => {
+      setEditorOpen(false);
       setNav(key);
       if (isCategory(key)) {
         setActiveCategory(key);
+        if (edit) openEdit(edit);
       }
-    });
+    }, { animate: !isCategory(key) });
   };
 
   // useCallback 包住（PERF-2）：这两个回调会一路传到 KeyCard 的 props 上，
@@ -256,17 +258,9 @@ export default function App() {
         <React.Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/80">{t("common.loading")}</div>}>
         <KeyEditor
           key={`${editingKey?.id ?? "new"}-${editorSeq}`}
+          category={activeCategory}
           initial={editingKey}
           onClose={() => setEditorOpen(false)}
-          onSaved={() => {
-            // ⚠️ 这里**不能** setEditingKey(saved)：新建路径下那会让上面的 key prop 从
-            // "new" 变成后端 uuid → KeyEditor 整个重挂载 → 「测试查询」的结果与所有
-            // 未提交草稿在同一帧被清空（用户看到按钮转完什么都不出现）。
-            // 防「测完再保存插重复 Key」由 KeyEditor 内部的 persistedId 机制负责
-            // （probeBalance/save 落盘后保活真实 uuid），不再依赖重挂载。
-            // 这里只刷新列表，让新 Key 立即出现在分类页（不等 5s 轮询）。
-            void loadCategory(activeCategory);
-          }}
         />
         </React.Suspense>
         </ErrorBoundary>
@@ -275,20 +269,9 @@ export default function App() {
       {paletteOpen && (
         <CommandPalette
           onClose={() => setPaletteOpen(false)}
-          // 每个动作都先关掉编辑器：面板可以跨分类跳转，而开着的编辑器属于旧分类，
-          // 留着它会让用户在 A 分类的页面上对着 B 分类的 Key 表单。
-          onNavigate={(k) => {
-            setEditorOpen(false);
-            handleNav(k);
-          }}
-          onEditKey={(k) => {
-            setEditorOpen(false);
-            openEdit(k);
-          }}
-          onAddKey={() => {
-            setEditorOpen(false);
-            openAdd();
-          }}
+          onNavigate={handleNav}
+          onEditKey={(key) => handleNav(key.categoryId, key)}
+          onAddKey={openAdd}
         />
       )}
 

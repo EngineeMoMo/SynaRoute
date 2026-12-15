@@ -1,5 +1,7 @@
+import { createRefreshQueue } from "./refreshQueue";
+
 export const AGENT_CLIENTS = [
-  { id: "opencode", name: "OpenCode 2.x", format: "JSONC" },
+  { id: "opencode", name: "OpenCode", format: "JSONC" },
   { id: "grok", name: "Grok Build", format: "TOML" },
   { id: "hermes", name: "Hermes Agent", format: "YAML" },
   { id: "pi", name: "Pi", format: "JSON" },
@@ -25,4 +27,18 @@ export interface AgentConfigView {
   current: boolean;
   issue: string | null;
   changes: AgentConfigChange[];
+}
+
+export function createAgentPreview(
+  read: () => Promise<AgentConfigView>,
+  accept: (view: AgentConfigView) => void,
+) {
+  const refresh = createRefreshQueue(
+    async (after: Promise<AgentConfigView> | null) => {
+      if (after) await after.catch(() => {});
+      return read();
+    },
+    (view) => accept(view),
+  );
+  return (after: Promise<AgentConfigView> | null = null) => refresh(after);
 }

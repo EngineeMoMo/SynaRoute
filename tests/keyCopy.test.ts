@@ -105,6 +105,16 @@ function production(rel: string): string {
 }
 
 describe("复制功能的接线", () => {
+  it("测试查询拿到新 Key 编号后才允许再次保存，只有当前编辑器能推进向导和关窗", () => {
+    const editor = production("../src/components/KeyEditor.tsx");
+    const probe = editor.slice(editor.indexOf("const probeBalance ="), editor.indexOf("const save ="));
+    expect(probe).toContain("setPersistedId(saved.id)");
+    expect(probe).not.toContain("onSaved?.");
+    expect(editor).toContain("disabled={saving || (probing && !persistedId)}");
+    expect(editor).toMatch(/if \(mounted\.current\) \{\s*onSaved\?\.\(saved\);\s*onClose\(\);/);
+    expect(production("../src/components/OnboardingWizard.tsx")).toContain("category={cat}");
+  });
+
   /**
    * 🔴 上面全是直接调 `makeKeyCopy` —— 把按钮从卡片上摘掉、或忘了把回调接下去，
    * 它们照样全绿，而那就是「功能做了、用户点不到」这个缺陷本身。本仓已 14 次撞同一类盲区。

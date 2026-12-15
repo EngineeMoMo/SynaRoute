@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
@@ -13,41 +13,42 @@ import { FileCode2, RefreshCw, X, Copy, FolderOpen } from "lucide-react";
  * 三端严格分离：Claude CLI = settings.json；Codex = config.toml+auth.json；桌面 = claude_desktop_config。
  * 不做自由编辑（阶段 4 未做）；token 已在后端脱敏。
  */
-export function ToolConfigPreviewPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ToolConfigPreviewPanel({ onClose }: { onClose: () => void }) {
   const activeCategory = useStore((s) => s.activeCategory);
   const t = useT();
   const [data, setData] = useState<Preview | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const sequence = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++sequence.current;
     setLoading(true);
     setErr(null);
     try {
       const p = await api.getToolConfigPreview(activeCategory);
-      setData(p);
+      if (request === sequence.current) setData(p);
     } catch (e) {
+      if (request !== sequence.current) return;
       setErr(e instanceof Error ? e.message : String(e));
       setData(null);
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
   }, [activeCategory]);
 
   useEffect(() => {
-    if (open) void load();
-  }, [open, load]);
+    void load();
+    return () => { sequence.current++; };
+  }, [load]);
 
   useEffect(() => {
-    if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [onClose]);
 
   return createPortal(
     <div
@@ -137,7 +138,7 @@ export function ToolConfigPreviewButton() {
       <Button size="sm" variant="outline" onClick={() => setOpen(true)} title={t("toolConfig.title")}>
         <FolderOpen size={14} /> {t("toolConfig.button")}
       </Button>
-      <ToolConfigPreviewPanel open={open} onClose={() => setOpen(false)} />
+      {open && <ToolConfigPreviewPanel onClose={() => setOpen(false)} />}
     </>
   );
 }

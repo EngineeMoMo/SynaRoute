@@ -47,26 +47,33 @@ function supportsViewTransition(): boolean {
  * `mutate` 里放**同步的状态更新**（React 的 setState 在 React 18 下会被
  * `startViewTransition` 的回调同步 flush，这正是它能工作的前提）。
  *
- * 三种情况下直接同步调用 `mutate()`、完全不开过渡：
- * ① API 不存在（老内核）；
- * ② 用户要求减少动态效果；
- * ③ 已经有一场过渡在跑 —— 连点导航时第二次调用会中止第一场，表现是画面
- *    「闪回再重放」，比没有过渡更糟。
- *
  * 🔴 **任何情况下 `mutate` 都必须被调用一次**：它承载的是真实的业务状态变更
  * （切页、切分类），不是装饰。早期一版在不支持时直接 return，结果点导航没反应。
  */
-let transitionInFlight = false;
+let pendingCommit: (() => void) | null = null;
 
-export function startViewTransition(mutate: () => void): void {
-  if (!supportsViewTransition() || prefersReducedMotion() || transitionInFlight) {
+export function startViewTransition(mutate: () => void, { animate = true } = {}): void {
+  if (pendingCommit || !animate || !supportsViewTransition() || prefersReducedMotion()) {
+    pendingCommit?.();
     mutate();
     return;
   }
-  transitionInFlight = true;
-  const transition = document.startViewTransition(() => {
+  let committed = false;
+  const commit = () => {
+    if (committed) return;
+    committed = true;
     mutate();
-  });
+  };
+  pendingCommit = commit;
+  let transition: ViewTransition;
+  try {
+    transition = document.startViewTransition(commit);
+  } catch (error) {
+    pendingCommit = null;
+    if (committed) throw error;
+    commit();
+    return;
+  }
   /**
    * 🔴 **三个 promise 都要接住，不只 `finished`。**
    *
@@ -81,6 +88,6 @@ export function startViewTransition(mutate: () => void): void {
   transition.ready.catch(() => {});
   transition.updateCallbackDone.catch(() => {});
   void transition.finished.catch(() => {}).finally(() => {
-    transitionInFlight = false;
+    pendingCommit = null;
   });
 }

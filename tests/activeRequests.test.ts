@@ -37,14 +37,23 @@ describe("active proxy requests", () => {
     await feed.refresh(() => Promise.resolve([]), () => applied.push("recovered"), () => {});
     expect(applied).toEqual(["offline", "recovered"]);
   });
-  it("wires commands, category-scoped mounting, confirmation and stopping state", () => {
+  it("resets the preview, banners, configuration and requests together on client changes", () => {
+    const page = read("src/pages/CategoryPage.tsx");
+    expect(page).toContain("<ClientPage key={activeCategory}");
+    const panels = page.slice(page.indexOf("function ClientPage("), page.indexOf('{loading && sorted.length > 0'));
+    expect(panels).not.toContain("key={activeCategory}");
+    expect(panels).toContain("<ProxyStatusBar ");
+    expect(panels).toContain("<EnvConflictBanner ");
+    expect(panels).toMatch(/isAgentCategory\(activeCategory\) && <AgentConfigPanel [^>]*category=\{activeCategory\}/);
+    expect(panels).toMatch(/<ActiveRequestsPanel [^>]*category=\{activeCategory\}/);
+  });
+  it("wires commands, confirmation and stopping state", () => {
     const bridge = read("src/lib/bridge.ts"); const registered = read("src-tauri/src/lib.rs");
     for (const command of ["list_active_requests", "stop_active_request"]) {
       expect(bridge).toContain(`"${command}"`);
       expect(registered.slice(registered.indexOf("generate_handler!["))).toContain(`active_requests::${command}`);
     }
     const component = read("src/components/ActiveRequestsPanel.tsx");
-    expect(read("src/pages/CategoryPage.tsx")).toContain("<ActiveRequestsPanel key={activeCategory} category={activeCategory}");
     expect(component).toContain("usePolling(() => void refresh(), 1000)");
     expect(component).toContain("feed.current.invalidate()");
     expect(component).toContain("api.listActiveRequests(category)");

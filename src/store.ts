@@ -20,10 +20,13 @@ import type { UserPrefs } from "@/lib/prefs";
 import { persistPreferences } from "@/lib/prefsWriter";
 // 与后端 key_order::reorder_before / mockData.reorderKey 同语义的顺序变换（三处共用一份判据）
 import { reorderIds } from "@/lib/keyOrdering";
+import { probeKeyHealth } from "@/lib/keyHealth";
 import { createCategoryRefresh } from "@/lib/categoryRefresh";
 import { runProxyAction } from "@/lib/proxyStates";
 import { createRefreshQueue } from "@/lib/refreshQueue";
 import { mergeEventDelta, type EventCursor } from "@/lib/eventFeed";
+
+let activeCategoryRevision = 0;
 
 /**
  * 一条余额缓存：查询结果 + **产出它的那份配置的指纹**。
@@ -214,7 +217,10 @@ interface AppState {
 export const useStore = create<AppState>((set, get) => ({
   activeCategory: "claude-cli",
   setActiveCategory: (c) => {
-    if (get().activeCategory !== c) set({ activeCategory: c, keys: [], brain: null, keyLoadError: null, loading: true });
+    if (get().activeCategory !== c) {
+      activeCategoryRevision += 1;
+      set({ activeCategory: c, keys: [], brain: null, keyLoadError: null, loading: true });
+    }
     void get().loadCategory(c);
   },
 
@@ -454,18 +460,26 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   async toggleKey(keyId, enabled) {
+    const category = get().activeCategory;
+    const original = get().keys.find((key) => key.id === keyId);
+    if (!original || original.enabled === enabled) return;
+    const toggled = { ...original, enabled };
     // 乐观更新：立即翻转开关，让 UI 有即时反馈
-    set({ keys: get().keys.map((k) => (k.id === keyId ? { ...k, enabled } : k)) });
+    set({ keys: get().keys.map((key) => key === original ? toggled : key) });
     try {
       await api.toggleKey(keyId, enabled);
     } catch (e) {
       // 落盘失败必须可见：回滚开关状态 + 弹错误提示，禁止静默吞掉
-      set({ keys: get().keys.map((k) => (k.id === keyId ? { ...k, enabled: !enabled } : k)) });
+      if (get().keys.includes(toggled)) {
+        set({ keys: get().keys.map((key) => key === toggled ? original : key) });
+      } else {
+        await get().loadCategory(category);
+      }
       console.error("toggleKey failed", e);
       get().showToast("error", String((e as Error)?.message ?? e));
       return;
     }
-    await get().loadCategory(get().activeCategory);
+    await get().loadCategory(category);
   },
 
   // 调整故障转移优先级：与相邻 Key 交换位置，并把整列重编号为连续 0,1,2…
@@ -512,6 +526,7 @@ export const useStore = create<AppState>((set, get) => ({
     const ordered = [...get().keys]
       .filter((k) => k.categoryId === cat)
       .sort((a, b) => a.priority - b.priority);
+    if (!ordered.some((key) => key.id === keyId)) return;
     const nextIds = reorderIds(ordered.map((k) => k.id), keyId, beforeKeyId);
     // 乐观更新：先按新顺序连续重编号（后端用同一套规则，随后 reload 对齐）。
     const rank = new Map(nextIds.map((id, i) => [id, i]));
@@ -565,6 +580,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   async deleteKey(keyId) {
+    const category = get().activeCategory;
     try {
       await api.deleteKey(keyId);
       const request = balanceRequests.get(keyId);
@@ -582,40 +598,18 @@ export const useStore = create<AppState>((set, get) => ({
       delete next[keyId];
       return { balances: next };
     });
-    await get().loadCategory(get().activeCategory);
+    await get().loadCategory(category);
   },
 
   async checkHealth(keyId) {
-    // 乐观：先置为 checking
-    set({
-      keys: get().keys.map((k) =>
-        k.id === keyId ? { ...k, health: { ...k.health, status: "checking" } } : k
-      ),
-    });
+    const key = get().keys.find((item) => item.id === keyId);
+    const categoryRevision = activeCategoryRevision;
     try {
-      await api.checkHealth(keyId);
-    } catch (e) {
-      console.error("checkHealth failed", e);
-    }
-    // 探测完只回写这一条 Key，不走 loadCategory（后者会 set loading=true 并重拉
-    // keys/proxy/brain/events 四样，导致整列表闪烁）。拉最新 keys 后只替换目标那条，
-    // 其余引用不变，不动 loading/proxy/brain/events。
-    try {
-      const latest = await api.listKeys(get().activeCategory);
-      const updated = latest.find((k) => k.id === keyId);
-      set({
-        keys: get().keys.map((k) => (k.id === keyId && updated ? updated : k)),
-      });
-    } catch (e) {
-      console.error("checkHealth refresh failed", e);
-      // 拉取失败：至少把该 Key 从 checking 解除，避免永久卡在"检测中"
-      set({
-        keys: get().keys.map((k) =>
-          k.id === keyId && k.health.status === "checking"
-            ? { ...k, health: { ...k.health, status: "unknown" } }
-            : k
-        ),
-      });
+      if (!key) return await api.checkHealth(keyId);
+      await probeKeyHealth(key, () => activeCategoryRevision === categoryRevision && get().activeCategory === key.categoryId,
+        (change) => set((state) => ({ keys: change(state.keys) })));
+    } catch (error) {
+      console.error("checkHealth failed", error);
     }
   },
 

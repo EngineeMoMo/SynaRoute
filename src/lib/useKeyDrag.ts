@@ -85,6 +85,7 @@ export function useKeyDrag(orderedIds: string[]): KeyDragState {
   const scrollElRef = useRef<HTMLElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const pointerYRef = useRef(0);
+  const cleanupRef = useRef<(() => void) | null>(null);
 
   const registerCard = useCallback((keyId: string, el: HTMLElement | null) => {
     if (el) cardsRef.current.set(keyId, el);
@@ -115,7 +116,7 @@ export function useKeyDrag(orderedIds: string[]): KeyDragState {
   const onHandleDown = useCallback(
     (keyId: string, e: React.PointerEvent) => {
       // 只响应鼠标左键 / 触摸主指针。右键与中键不该起拖（右键要留给上下文菜单）。
-      if (e.button !== 0) return;
+      if (e.button !== 0 || cleanupRef.current) return;
       e.preventDefault();
       const handle = e.currentTarget as HTMLElement;
       // `setPointerCapture`：指针移出把手（必然发生，卡片会被拖离原位）之后仍然收得到
@@ -208,6 +209,7 @@ export function useKeyDrag(orderedIds: string[]): KeyDragState {
       };
 
       function cleanup() {
+        cleanupRef.current = null;
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
@@ -220,6 +222,7 @@ export function useKeyDrag(orderedIds: string[]): KeyDragState {
         }
       }
 
+      cleanupRef.current = cleanup;
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onCancel);
@@ -239,7 +242,10 @@ export function useKeyDrag(orderedIds: string[]): KeyDragState {
 
   // 组件卸载时兜底停掉 rAF：切页面/切分类可能在拖动进行中发生，
   // 而那时 pointerup 永远不会到（DOM 已经没了）。
-  useEffect(() => stopAutoScroll, [stopAutoScroll]);
+  useEffect(() => () => {
+    cleanupRef.current?.();
+    stopAutoScroll();
+  }, [stopAutoScroll]);
 
   return { draggingId, anchorId, onHandleDown, registerCard, scrollRef };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeQuickFill, prepareConsultation, usableAggregateKeys } from "@/lib/brainQuickStart";
+import { computeQuickFill, hasBrainMember, prepareConsultation, usableAggregateKeys } from "@/lib/brainQuickStart";
 import type { BrainConfig, ProviderKey } from "@/types";
 
 function key(over: Partial<ProviderKey> & { id: string }): ProviderKey {
@@ -34,6 +34,13 @@ function cfg(over: Partial<BrainConfig> = {}): BrainConfig {
 }
 
 describe("usableAggregateKeys", () => {
+  it("手动输入与已选成员按同一条 Key 和去空格后的模型名匹配", () => {
+    const members = [{ id: "existing", keyId: "a", modelName: "opus-4-8" }];
+    expect(hasBrainMember(members, "a", "  opus-4-8  ")).toBe(true);
+    expect(hasBrainMember(members, "b", "opus-4-8")).toBe(false);
+    expect(hasBrainMember(members, "a", "opus-4-7")).toBe(false);
+  });
+
   it("含 allowInAggregate 的禁用 Key，排除无模型的 Key", () => {
     const keys = [
       key({ id: "on" }), // 启用 + 有模型 → 可用
@@ -81,6 +88,21 @@ describe("prepareConsultation", () => {
 });
 
 describe("computeQuickFill", () => {
+  it("跳过空白模型名，选第一条有效模型", () => {
+    const empty = { realName: " ", source: "manual" as const };
+    const keys = [key({ id: "a", models: [empty] }), key({ id: "b", models: [empty, { realName: "valid", source: "manual" }] })];
+    expect(computeQuickFill(cfg(), keys)).toMatchObject({ deciderRef: "b::valid", members: [{ keyId: "b", modelName: "valid" }] });
+  });
+
+  it("对同一 Key 的模型名去掉首尾空白后去重，保留不同 Key 上的同名模型", () => {
+    const existing = { id: "existing", keyId: "a", modelName: "opus-4-8" };
+    const keys = ["a", "b"].map((id) => key({ id, models: [{ realName: "  opus-4-8  ", source: "manual" }] }));
+    expect(computeQuickFill(cfg({ members: [existing] }), keys)).toEqual({
+      enabled: true, deciderRef: "a::opus-4-8",
+      members: [existing, { id: "bm_b_opus-4-8", keyId: "b", modelName: "opus-4-8" }],
+    });
+  });
+
   it("没有可用 Key 时返回 null（而不是写一份空配置）", () => {
     expect(computeQuickFill(cfg(), [key({ id: "off", enabled: false })])).toBeNull();
     expect(computeQuickFill(cfg(), [])).toBeNull();

@@ -13,7 +13,7 @@ import { useEffect, useRef } from "react";
  * @param intervalMs 周期。传 0 或负数 = 停用（用于「用户把某项设成关」的场景）。
  * @param enabled 额外开关，false 时不轮询（如页面内某个折叠区未展开）。
  */
-export function usePolling(fn: () => void, intervalMs: number, enabled = true) {
+export function usePolling(fn: () => void, intervalMs: number, enabled = true, refreshKey?: string) {
   // 用 ref 持有回调：调用方几乎都会传内联闭包，若直接进依赖数组会每次渲染都重建定时器。
   const fnRef = useRef(fn);
   fnRef.current = fn;
@@ -48,5 +48,5 @@ export function usePolling(fn: () => void, intervalMs: number, enabled = true) {
       document.removeEventListener("visibilitychange", onVisibility);
       stop();
     };
-  }, [intervalMs, enabled]);
+  }, [intervalMs, enabled, refreshKey]);
 }

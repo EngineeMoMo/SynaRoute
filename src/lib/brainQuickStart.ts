@@ -11,7 +11,12 @@ function available(key: ProviderKey) {
  * 只认 `enabled` 会把这类明明可用的 Key 判成「没有可用的 Key」。
  */
 export function usableAggregateKeys(keys: ProviderKey[]): ProviderKey[] {
-  return keys.filter((key) => available(key) && key.models.length > 0);
+  return keys.filter((key) => available(key) && key.models.some((model) => model.realName.trim()));
+}
+
+export function hasBrainMember(members: readonly BrainMember[], keyId: string, model: string) {
+  const name = model.trim();
+  return members.some((member) => member.keyId === keyId && member.modelName.trim() === name);
 }
 
 /**
@@ -30,17 +35,16 @@ export function computeQuickFill(
   const usable = usableAggregateKeys(keys);
   if (usable.length === 0) return null;
 
-  const existing = new Set(config.members.map((m) => `${m.keyId}::${m.modelName}`));
   const members: BrainMember[] = [...config.members];
-  for (const k of usable) {
-    const model = k.models[0].realName;
-    const ref = `${k.id}::${model}`;
-    if (!existing.has(ref)) {
-      members.push({ id: `bm_${k.id}_${model}`, keyId: k.id, modelName: model });
-      existing.add(ref);
+  let deciderRef = config.deciderRef?.trim();
+  for (const key of usable) {
+    const model = key.models.find((item) => item.realName.trim())?.realName.trim();
+    if (!model) continue;
+    deciderRef ||= `${key.id}::${model}`;
+    if (!hasBrainMember(members, key.id, model)) {
+      members.push({ id: `bm_${key.id}_${model}`, keyId: key.id, modelName: model });
     }
   }
-  const deciderRef = config.deciderRef?.trim() || `${usable[0].id}::${usable[0].models[0].realName}`;
   return { members, deciderRef, enabled: true };
 }
 

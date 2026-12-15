@@ -13,7 +13,8 @@ import { BrandIcon } from "@/components/BrandIcon";
 import { DecisionPanel } from "@/components/DecisionPanel";
 import { NativeEffortPanel } from "@/components/NativeEffortPanel";
 import { BrainRunPanel } from "@/components/BrainRunPanel";
-import { computeQuickFill } from "@/lib/brainQuickStart";
+import { computeQuickFill, hasBrainMember } from "@/lib/brainQuickStart";
+import { probeKeyHealth } from "@/lib/keyHealth";
 import { CodegraphPanel } from "@/components/CodegraphPanel";
 import { useT } from "@/lib/useT";
 import { formatRelativeTime } from "@/lib/utils";
@@ -48,7 +49,6 @@ export function BrainPage() {
   configRef.current = config;
   const dirty = config !== savedConfig;
 
-  const [checkingId, setCheckingId] = useState<string | null>(null);
   // 本分类是否已把 synaroute MCP 写进对应客户端配置（Codex config.toml / CLI ~/.claude.json）。
   // 与聚合配置分开：聚合配好只是「有内容」，还得接入客户端，客户端才能调 synaroute_ai。
   const [mcpRegistered, setMcpRegistered] = useState<boolean | null>(null);
@@ -119,24 +119,13 @@ export function BrainPage() {
     }
   };
 
-  // 对单个 Key 触发健康检测并就地刷新（本页维护独立 keys 状态，不走全局 store）
-  //
-  // 用 `categoryRef` 而不是闭包里的 `category`：健康探测要打真实上游，可能耗时数秒
-  // （开启 health_probe_real_completion 时更久）。期间用户可能切了分类，而这个回调捕获的是
-  // **发起那一刻**的 category —— 用它去 `listKeys` 会把当前分类页的列表整表覆盖成旧分类的
-  // Key（切分类串台）。加代际门：探测返回时若分类已变，只清 checking 标记、不写列表。
-  const checkKeyHealth = async (keyId: string) => {
-    const startedAt = categoryRef.current;
-    setCheckingId(keyId);
-    setKeys((ks) => ks.map((k) => (k.id === keyId ? { ...k, health: { ...k.health, status: "checking" } } : k)));
+  const checkKeyHealth = async (key: ProviderKey) => {
+    const generation = loadGenRef.current;
+    const isCurrent = () => generation === loadGenRef.current && key.categoryId === categoryRef.current;
     try {
-      await api.checkHealth(keyId);
-    } finally {
-      if (categoryRef.current === startedAt) {
-        const fresh = await api.listKeys(startedAt);
-        if (categoryRef.current === startedAt) setKeys(fresh);
-      }
-      setCheckingId(null);
+      await probeKeyHealth(key, isCurrent, setKeys);
+    } catch (error) {
+      if (isCurrent()) showToast("error", String((error as Error)?.message ?? error));
     }
   };
 
@@ -169,13 +158,13 @@ export function BrainPage() {
   };
 
   const memberChecked = (keyId: string, model: string) =>
-    !!config?.members.some((m) => m.keyId === keyId && m.modelName === model);
+    !!config && hasBrainMember(config.members, keyId, model);
 
-  const addMember = (keyId: string, model: string) => {
-    if (!config || !model.trim()) return;
-    if (memberChecked(keyId, model)) return;
+  const addMember = (keyId: string, input: string) => {
+    const model = input.trim();
+    if (!config || !model || memberChecked(keyId, model)) return;
     update({
-      members: [...config.members, { id: `bm_${keyId}_${model}`, keyId, modelName: model.trim() }],
+      members: [...config.members, { id: `bm_${keyId}_${model}`, keyId, modelName: model }],
     });
   };
 
@@ -199,8 +188,7 @@ export function BrainPage() {
   const updateMemberModel = (memberId: string, newModel: string) => {
     if (!config || !newModel.trim()) return;
     const target = config.members.find((m) => m.id === memberId);
-    if (!target) return;
-    if (config.members.some((m) => m.id !== memberId && m.keyId === target.keyId && m.modelName === newModel)) return;
+    if (!target || memberChecked(target.keyId, newModel)) return;
     const model = newModel.trim();
     update({
       // **id 必须随模型同步重算**（`bm_${keyId}_${model}` 是确定性 id）：只改 modelName
@@ -374,7 +362,6 @@ export function BrainPage() {
                 <MemberPicker
                   t={t}
                   keys={keys}
-                  checkingId={checkingId}
                   onCheckHealth={checkKeyHealth}
                   isChecked={memberChecked}
                   onAdd={addMember}
@@ -628,21 +615,20 @@ function BrainHeader({
 function MemberPicker({
   t,
   keys,
-  checkingId,
   onCheckHealth,
   isChecked,
   onAdd,
 }: {
   t: TFunc;
   keys: ProviderKey[];
-  checkingId: string | null;
-  onCheckHealth: (keyId: string) => void;
+  onCheckHealth: (key: ProviderKey) => void;
   isChecked: (keyId: string, model: string) => boolean;
   onAdd: (keyId: string, model: string) => void;
 }) {
   const [selKey, setSelKey] = useState("");
   const [manual, setManual] = useState("");
   const k = keys.find((x) => x.id === selKey);
+  const canJoin = !!k && !!manual.trim() && !isChecked(k.id, manual);
 
   return (
     <div className="space-y-2 rounded-control border border-dashed border-border-strong/70 bg-surface/40 p-2.5">
@@ -652,7 +638,7 @@ function MemberPicker({
         <div className="relative flex-1">
           <select
             value={selKey}
-            onChange={(e) => setSelKey(e.target.value)}
+            onChange={(e) => { setSelKey(e.target.value); setManual(""); }}
             className="h-9 w-full appearance-none rounded-control border border-border bg-surface pl-3 pr-8 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
           >
             <option value="">{t("brain.pickKeyPlaceholder")}</option>
@@ -673,11 +659,11 @@ function MemberPicker({
             <Button
               size="sm"
               variant="secondary"
-              disabled={checkingId === k.id}
-              onClick={() => onCheckHealth(k.id)}
+              disabled={k.health.status === "checking"}
+              onClick={() => onCheckHealth(k)}
               title={t("brain.checkKeyHealth")}
             >
-              <Activity size={13} className={checkingId === k.id ? "animate-pulse" : ""} />
+              <Activity size={13} className={k.health.status === "checking" ? "animate-pulse" : ""} />
               {t("brain.checkKeyHealth")}
             </Button>
           </>
@@ -719,7 +705,7 @@ function MemberPicker({
               value={manual}
               onChange={(e) => setManual(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && manual.trim()) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && canJoin) {
                   e.preventDefault();
                   onAdd(k.id, manual);
                   setManual("");
@@ -729,7 +715,7 @@ function MemberPicker({
             <Button
               size="sm"
               variant="secondary"
-              disabled={!manual.trim()}
+              disabled={!canJoin}
               onClick={() => {
                 onAdd(k.id, manual);
                 setManual("");
