@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { ActiveRequestFeed, requestBytes, requestDuration, type ActiveRequest } from "../src/lib/activeRequests";
+import { ActiveRequestFeed, sameActiveRequests, requestBytes, requestDuration, type ActiveRequest } from "../src/lib/activeRequests";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const deferred = <T>() => { let resolve!: (value: T) => void; let reject!: (error: unknown) => void; const promise = new Promise<T>((ok, no) => { resolve = ok; reject = no; }); return { promise, resolve, reject }; };
 
@@ -37,6 +37,18 @@ describe("active proxy requests", () => {
     await feed.refresh(() => Promise.resolve([]), () => applied.push("recovered"), () => {});
     expect(applied).toEqual(["offline", "recovered"]);
   });
+  it("reuses unchanged request snapshots and notices every field", () => {
+    const row: ActiveRequest = {
+      requestId: "r1", categoryId: "claude-cli", streaming: true, phase: "receiving",
+      requestedModel: "m", realModel: null, keyId: null, keyName: null, attempts: 0,
+      elapsedMs: 1000, attemptMs: 1000, bytesReceived: 0, lastReadMs: null,
+    };
+    expect(sameActiveRequests([row], [{ ...row }])).toBe(true);
+    expect(sameActiveRequests([row], [{ ...row, elapsedMs: 1001 }])).toBe(false);
+    expect(sameActiveRequests([row], [{ ...row, bytesReceived: 1 }])).toBe(false);
+    expect(sameActiveRequests([row], [])).toBe(false);
+    expect(sameActiveRequests([], [])).toBe(true);
+  });
   it("resets the preview, banners, configuration and requests together on client changes", () => {
     const page = read("src/pages/CategoryPage.tsx");
     expect(page).toContain("<ClientPage key={activeCategory}");
@@ -54,7 +66,11 @@ describe("active proxy requests", () => {
       expect(registered.slice(registered.indexOf("generate_handler!["))).toContain(`active_requests::${command}`);
     }
     const component = read("src/components/ActiveRequestsPanel.tsx");
-    expect(component).toContain("usePolling(() => void refresh(), 1000)");
+    expect(component).toContain("ACTIVE_REQUESTS_POLL_MS");
+    expect(component).toContain("ACTIVE_REQUESTS_IDLE_POLL_MS");
+    expect(component).toContain("const isExpanded = expanded ?? rows.length > 0;");
+    expect(component).toContain("isExpanded || rows.length > 0 ? ACTIVE_REQUESTS_POLL_MS : ACTIVE_REQUESTS_IDLE_POLL_MS;");
+    expect(component).not.toContain("setExpanded((previous) => previous ??");
     expect(component).toContain("feed.current.invalidate()");
     expect(component).toContain("api.listActiveRequests(category)");
     expect(component).toContain("<ConfirmDialog");
@@ -64,6 +80,13 @@ describe("active proxy requests", () => {
     expect(component).toContain('row.phase === "stopping" || requested.has(row.requestId)');
     expect(component).toContain("loaded && !error && rows.length === 0");
     expect(component).toContain("if (!alive.current) return");
+  });
+  it("changing the poll interval only reschedules the timer", () => {
+    const polling = read("src/lib/usePolling.ts");
+    expect(polling).toContain("}, [active, refreshKey]);");
+    expect(polling).toContain("}, [intervalMs]);");
+    expect(polling).not.toContain("[intervalMs, enabled, refreshKey]");
+    expect(polling).toContain("if (timerRef.current === undefined) return;");
   });
   it("keeps the snapshot privacy-safe and preserves the command parser's visibility support", () => {
     const rust = read("src-tauri/src/proxy/active_requests.rs");

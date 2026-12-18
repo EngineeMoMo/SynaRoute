@@ -76,6 +76,10 @@ const GROUP_OF: Record<EventLogEntry["type"], LogGroup> = {
 
 const GROUP_ORDER: LogGroup[] = ["system", "brain", "route", "failover", "error"];
 
+/** 首屏/每次「显示更多」渲染的条数。500 条一次性挂载会产生约 1.2 万 DOM 节点，
+ *  首屏只渲染 80 条即可把插入与布局成本压到原来的六分之一左右。 */
+const LOG_PAGE_SIZE = 80;
+
 const GROUP_META: Record<LogGroup, { tKey: string; icon: LucideIcon; dot: string }> = {
   system: { tKey: "logs.group.system", icon: Settings2, dot: "bg-info" },
   brain: { tKey: "logs.group.brain", icon: Brain, dot: "bg-primary" },
@@ -100,6 +104,14 @@ export function LogsPage() {
   // 搜索词（UX#10）：此前 500 条日志只能靠「类型分组 + 来源分类」两维筛选肉眼扫，
   // 排障时找一条具体记录（某个 Key、某个模型、某条错误）非常费劲。
   const [query, setQuery] = useState("");
+  // 增量渲染：筛选/搜索条件变化时自动回到第一页（用 key 比较在渲染期重置，
+  // 不走 effect，避免先闪一帧旧页数）。重置必须落到 state：只在 shownCount 里兜底的话，
+  // 切到 B 再切回 A 时 page.key 仍是 A，旧页数会被错误恢复。
+  // 新事件到达而筛选 key 不变时保留已展开的页数。
+  const pageKey = `${filter ?? ""}:${catFilter ?? ""}:${query}`;
+  const [page, setPage] = useState({ key: pageKey, count: LOG_PAGE_SIZE });
+  if (page.key !== pageKey) setPage({ key: pageKey, count: LOG_PAGE_SIZE });
+  const shownCount = page.key === pageKey ? page.count : LOG_PAGE_SIZE;
 
   // 实时刷新（UX#5）：改由后端在**有新事件写入时**推送，日志页收到即拉。
   // 这是全应用最密的轮询（原 2s），也是最值得改成推送的一处：空闲时降到 30s 兜底，
@@ -148,6 +160,7 @@ export function LogsPage() {
     visible.reverse(); // 最新在前（就地反转，省一次数组拷贝）
     return { counts, catCounts, allByGroup, allByCat, visible };
   }, [events, filter, catFilter, query]);
+  const shown = visible.slice(0, shownCount);
 
   return (
     <div className="flex h-full flex-col">
@@ -232,9 +245,20 @@ export function LogsPage() {
           </div>
         ) : (
           <div className="space-y-1.5">
-            {visible.map((e) => (
+            {shown.map((e) => (
               <LogRow key={e.id} entry={e} lang={lang} />
             ))}
+            {visible.length > shownCount && (
+              <div className="flex justify-center pt-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage({ key: pageKey, count: shownCount + LOG_PAGE_SIZE })}
+                >
+                  {t("logs.showMore", { n: Math.min(LOG_PAGE_SIZE, visible.length - shownCount) })}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -290,10 +314,11 @@ function fmtTokens(n: number): string {
  * 同样**依赖 store 侧的 `reuseUnchanged`**：IPC 每次返回全新对象，不复用未变对象的话
  * `prevProps.entry === nextProps.entry` 恒为 false、这个 memo 就是白加的。
  *
- * 没有上虚拟滚动是**权衡后的决定**，不是遗漏：500 条封顶实测插入+布局 27ms、滚动重排 1ms，
+ * 没有上虚拟滚动是**权衡后的决定**，不是遗漏：列表已按 LOG_PAGE_SIZE 增量渲染
+ * （首屏只挂 80 条，点「显示更多」再追加），500 条封顶全量插入+布局实测约 27ms，
  * 而本行支持展开（展开后高度从 ~40px 变到数百 px，且高度取决于异步拉回的 trace 正文长度），
  * 变高虚拟滚动要接测量回调、易出现跳动与滚动位置漂移。为 27ms 的一次性开销引入这份复杂度
- * 与一个新依赖不划算 —— memo 消掉的是每 2s 复发的那份成本，收益更大且零依赖。
+ * 与一个新依赖不划算 —— memo 消掉的是每 2s 复发的那份成本，增量渲染削掉的是首屏那份，收益更大且零依赖。
  */
 const LogRow = React.memo(function LogRow({ entry, lang }: { entry: EventLogEntry; lang: string }) {
   const t = useT();

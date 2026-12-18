@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Square } from "lucide-react";
 import type { CategoryType } from "@/types";
 import { api } from "@/lib/bridge";
-import { ActiveRequestFeed, requestBytes, requestDuration, type ActiveRequest } from "@/lib/activeRequests";
+import { ACTIVE_REQUESTS_IDLE_POLL_MS, ACTIVE_REQUESTS_POLL_MS, ActiveRequestFeed, requestBytes, requestDuration, sameActiveRequests, type ActiveRequest } from "@/lib/activeRequests";
 import { usePolling } from "@/lib/usePolling";
 import { useT } from "@/lib/useT";
 import { Button } from "./ui/Button";
@@ -15,7 +15,7 @@ export function ActiveRequestsPanel({ category }: { category: CategoryType }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<ActiveRequest | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [requested, setRequested] = useState<Set<string>>(new Set());
@@ -29,12 +29,24 @@ export function ActiveRequestsPanel({ category }: { category: CategoryType }) {
   const refresh = () => feed.current.refresh(
     () => api.listActiveRequests(category),
     (next) => {
-      setRows(next); setLoaded(true); setError("");
-      setRequested((previous) => new Set([...previous].filter((id) => next.some((row) => row.requestId === id))));
+      setRows((previous) => sameActiveRequests(previous, next) ? previous : next);
+      setLoaded(true); setError("");
+      setRequested((previous) => {
+        const activeIds = new Set(next.map((row) => row.requestId));
+        const remaining = [...previous].filter((id) => activeIds.has(id));
+        return remaining.length === previous.size ? previous : new Set(remaining);
+      });
     },
     (reason) => { setLoaded(true); setError(String(reason)); },
   );
-  usePolling(() => void refresh(), 1000);
+  // `expanded === null` 表示用户还没手动选择，展开状态跟随数据：出现活动请求自动展开，清空后自动收起。
+  // 用户点过按钮后以显式选择为准，不再被轮询结果改写。
+  const isExpanded = expanded ?? rows.length > 0;
+  // 展开或有活动请求时 1 秒；空闲（折叠且无活动请求）时降到 5 秒一次 IPC。
+  // 展开状态是派生值而非写死的 state：请求结束后能随 rows 归零自动回到空闲档。
+  const pollMs =
+    isExpanded || rows.length > 0 ? ACTIVE_REQUESTS_POLL_MS : ACTIVE_REQUESTS_IDLE_POLL_MS;
+  usePolling(() => void refresh(), pollMs);
 
   const stop = async () => {
     if (!confirm || actionPending.current) return;
@@ -58,14 +70,14 @@ export function ActiveRequestsPanel({ category }: { category: CategoryType }) {
 
   return (
     <section className="rounded-card border border-border bg-surface" aria-label={t("active.title")} data-active-requests>
-      <button type="button" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}
+      <button type="button" onClick={() => setExpanded((value) => !(value ?? rows.length > 0))} aria-expanded={isExpanded}
         className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-        {t("active.title")} <span className="text-xs tabular-nums text-text-muted">{loaded && !error ? rows.length : "—"}</span>
+        {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        {t("active.title")} <span className={`rounded-pill px-2 text-xs tabular-nums ${rows.length ? "bg-primary/10 text-primary" : "bg-surface-hover text-text-secondary"}`}>{loaded && !error ? rows.length : "—"}</span>
       </button>
-      {expanded && <div className="border-t border-border px-4 pb-3">
+      {error && <p role="alert" className="break-words px-4 pb-3 text-xs text-danger">{t("active.error", { error })}</p>}
+      {isExpanded && <div className="border-t border-border px-4 pb-3">
         <p className="py-2 text-xs leading-relaxed text-text-muted">{t("active.scope")}</p>
-        {error && <p role="alert" className="mb-2 break-words text-xs text-danger">{t("active.error", { error })}</p>}
         {note && <p role="status" className="mb-2 text-xs text-text-secondary">{note}</p>}
         {!loaded && !error && <p className="py-2 text-xs text-text-muted">{t("active.loading")}</p>}
         {loaded && !error && rows.length === 0 && <p className="py-2 text-xs text-text-muted">{t("active.empty")}</p>}

@@ -3,9 +3,8 @@ type Dict = Record<string, string>;
 export const overviewZh: Dict = {
   "nav.overview": "路由总览",
   "overview.description": "按客户端查看代理配置、启用的 Key 和最近一次路由请求。",
-  "overview.signalEyebrow": "当前链路",
+  "overview.manageHint": "点击客户端管理线路",
   "overview.signalTitle": "路由中枢",
-  "overview.signalDescription": "查看代理监听、客户端配置与最近请求。",
   "overview.signalHub": "SynaRoute 网关",
   "overview.signalHubHint": "本地路由服务",
   "category.keyLoadFailed": "无法读取此分类的 Key。",
@@ -94,9 +93,8 @@ export const overviewZh: Dict = {
 export const overviewEn: Dict = {
   "nav.overview": "Routing overview",
   "overview.description": "Compare each client's proxy configuration, enabled keys and latest route attempt.",
-  "overview.signalEyebrow": "Route signal",
+  "overview.manageHint": "Select a client to manage its routes",
   "overview.signalTitle": "Routing hub",
-  "overview.signalDescription": "Proxy listeners, client configuration and recent requests.",
   "overview.signalHub": "SynaRoute gateway",
   "overview.signalHubHint": "Local routing service",
   "category.keyLoadFailed": "Could not load keys for this client.",

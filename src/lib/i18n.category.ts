@@ -5,7 +5,7 @@ const agentNames = {
 
 export const categoryZh = {
   ...agentNames,
-  "agents.title": "{name} 客户端配置",
+  "agents.configTitle": "{name} 客户端配置",
   "agents.version": "配置格式",
   "agents.formatAuto": "自动识别",
   "agents.formatV1": "指定 1.x",
@@ -44,7 +44,7 @@ export const categoryZh = {
 
 export const categoryEn = {
   ...agentNames,
-  "agents.title": "{name} client configuration",
+  "agents.configTitle": "{name} client configuration",
   "agents.version": "Config format",
   "agents.formatAuto": "Auto-detect",
   "agents.formatV1": "Use 1.x",

@@ -1,7 +1,9 @@
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
-import { SidebarProxyStatus } from "@/components/SidebarProxyStatus";
-import { ROUTING_CATEGORIES } from "@/lib/routingPolicies";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { isCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
+import { proxyStatus, useProxyStates } from "@/lib/proxyStates";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
 import {
@@ -13,7 +15,8 @@ import {
   Gauge,
   ShieldCheck,
   History,
-  Waypoints,
+  LayoutDashboard,
+  Workflow,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -41,9 +44,9 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { key: "overview", tKey: "nav.overview", icon: Waypoints, group: "category" },
+  { key: "overview", tKey: "nav.overview", icon: LayoutDashboard, group: "feature" },
   ...ROUTING_CATEGORIES.map((key): NavItem => ({ key, tKey: `nav.${key}`, icon: CATEGORY_ICONS[key], group: "category" })),
-  { key: "policies", tKey: "nav.policies", icon: ShieldCheck, group: "feature" },
+  { key: "policies", tKey: "nav.policies", icon: Workflow, group: "feature" },
   { key: "brain", tKey: "nav.brain", icon: Brain, group: "feature" },
   { key: "skills", tKey: "nav.skills", icon: Sparkles, group: "feature" },
   // Codex 专属：本地历史对话（每条自带 provider，与当前不一致时打开会走错上游）
@@ -59,32 +62,56 @@ const NAV: NavItem[] = [
 interface SidebarProps {
   active: NavKey;
   onSelect: (key: NavKey) => void;
+  collapsed?: boolean;
 }
 
-export function Sidebar({ active, onSelect }: SidebarProps) {
+const indicator = {
+  running: "bg-success", stopped: "bg-text-muted", error: "bg-danger", unknown: "border border-text-muted", stale: "bg-warning", restorePending: "bg-warning",
+};
+
+export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
   const t = useT();
+  const states = useProxyStates();
+  const clientsRef = useRef<HTMLDivElement>(null);
   const updateCheck = useStore((s) => s.updateCheck);
   const hasUpdate = updateCheck?.status === "available";
   const updateVer = updateCheck?.version;
 
-  const renderGroup = (group: NavItem["group"], title?: string) => (
-    <div className="mb-3 last:mb-0">
-      {title && (
-        <div className="sr-section-label px-3 pb-1.5">{title}</div>
-      )}
-      {NAV.filter((n) => n.group === group).map((item) => {
-        const Icon = item.icon;
-        const isActive = active === item.key;
-        const showDot = item.key === "settings" && hasUpdate;
-        return (
+  useEffect(() => {
+    const reveal = () => clientsRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [active, collapsed]);
+
+  const renderGroup = (group: NavItem["group"]) =>
+    NAV.filter((item) => item.group === group).map((item) => {
+      const Icon = item.icon;
+      const isActive = active === item.key;
+      const showDot = item.key === "settings" && hasUpdate;
+      const client = isCategory(item.key) ? item.key : null;
+      const proxy = client ? states[client] : undefined;
+      const status = proxyStatus(proxy);
+      const port = status === "running" ? proxy?.port : null;
+      const label = t(item.tKey);
+      const description = client
+        ? `${t(`sidebar.proxy.${status}`)}${port != null ? ` · 127.0.0.1:${port}` : ""}`
+        : showDot ? t("settings.updateBadge") : undefined;
+      const hint = description ? `${label} · ${description}` : label;
+      return (
+        <Tooltip key={item.key} side="right" content={hint} disabled={!collapsed} delayMs={120}>
           <button
-            key={item.key}
+            type="button"
+            aria-label={label}
+            aria-description={description}
+            aria-current={isActive ? "page" : undefined}
+            title={!collapsed && description ? hint : undefined}
             onClick={() => onSelect(item.key)}
             className={cn(
-              "relative flex min-h-9 w-full items-center gap-2 rounded-control px-2.5 py-1 text-sm transition-[background-color,box-shadow,color] duration-150 active:opacity-80",
+              "sr-nav-item relative flex w-full items-center rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50",
               isActive
-                ? "bg-primary/8 font-medium text-text-primary ring-1 ring-primary/15"
-                : "text-text-secondary hover:bg-surface-hover/75 hover:text-text-primary"
+                ? "bg-primary/10 font-semibold text-primary-deep dark:text-primary"
+                : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
             )}
           >
             {/* 选中态的背景条是一个**独立元素**，只在选中项上渲染，并带
@@ -102,8 +129,9 @@ export function Sidebar({ active, onSelect }: SidebarProps) {
                 style={{ viewTransitionName: "nav-pill" }}
               />
             )}
-            <span className={cn("relative flex h-6 w-6 shrink-0 items-center justify-center rounded-control transition-colors", isActive ? "bg-primary/12 text-primary" : "bg-surface-hover/70 text-text-secondary")}>
-              <Icon size={16} />
+            <span className="relative grid h-6 w-6 shrink-0 place-items-center">
+              <Icon size={17} aria-hidden />
+              {client && <span aria-hidden className={cn("sr-nav-indicator", indicator[status])} />}
               {showDot && (
                 <span
                    className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-surface"
@@ -111,42 +139,35 @@ export function Sidebar({ active, onSelect }: SidebarProps) {
                 />
               )}
             </span>
-            <span className="relative truncate">{t(item.tKey)}</span>
-            {showDot && (
+            <span className="sr-nav-label truncate">{label}</span>
+            {!collapsed && port != null && <span className="ml-auto shrink-0 font-mono text-[11px] font-normal">:{port}</span>}
+            {!collapsed && showDot && (
               <span className="ml-auto shrink-0 rounded-full border border-primary/20 bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                 {updateVer ? `v${updateVer}` : t("settings.updateBadge")}
               </span>
             )}
           </button>
-        );
-      })}
-    </div>
-  );
+        </Tooltip>
+      );
+    });
 
   return (
-    <aside className="sr-sidebar flex h-full shrink-0 flex-col">
+    <aside id="workspace-sidebar" data-collapsed={collapsed} className="sr-sidebar flex h-full shrink-0 flex-col">
       <div className="sr-brand-card">
-        {/*
-          这里原先挂着一个「有新版本」角标（ArrowUpCircle）。已移除：它与 Logo 图形挤在同一个
-          32px 方块里，实测用户看不见。更新提示改由顶部整宽横幅承担（见 UpdateBanner），
-          常驻入口仍保留在下方「设置」导航项的圆点 + 版本徽章上。
-        */}
-        <div className="sr-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-primary text-primary-foreground">
-          <Waypoints size={18} />
-        </div>
-        <div className="min-w-0 leading-tight">
-          <div className="text-[15px] font-semibold tracking-[-0.02em] text-text-primary">SynaRoute</div>
-          <div className="mt-0.5 truncate text-[11px] text-text-secondary">{t("app.tagline")}</div>
-        </div>
+        <img src="/app-icon.png" alt="" width={32} height={32} className="shrink-0" />
+        <span className="sr-nav-label text-base font-semibold tracking-tight">SynaRoute</span>
       </div>
-
-      <nav className="flex-1 overflow-y-auto px-2 py-2">
-        {renderGroup("category", t("sidebar.groupTools"))}
-        {renderGroup("feature", t("sidebar.groupFeature"))}
-        {renderGroup("system", t("sidebar.groupSystem"))}
+      <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div role="group" aria-label={t("sidebar.groupFeature")} className="sr-nav-group">{renderGroup("feature")}</div>
+        <div role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients flex flex-1 flex-col">
+          <div className="sr-nav-caption sr-section-label" aria-hidden>
+            <span>{t("sidebar.groupTools")}</span>
+            <span className="tabular-nums">{ROUTING_CATEGORIES.length}</span>
+          </div>
+          <div ref={clientsRef} className="sr-nav-group min-h-0 overflow-y-auto">{renderGroup("category")}</div>
+        </div>
+        <div role="group" aria-label={t("sidebar.groupSystem")} className="sr-nav-group">{renderGroup("system")}</div>
       </nav>
-
-      <SidebarProxyStatus />
     </aside>
   );
 }

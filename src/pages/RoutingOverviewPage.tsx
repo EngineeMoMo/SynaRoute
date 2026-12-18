@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
+import { ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
 import { useRoutingOverview } from "@/lib/useRoutingOverview";
@@ -59,7 +60,7 @@ function ClientRow({ row, onManage }: { row: CategoryOverview; onManage: (catego
       </div>
       <Button size="sm" variant="outline" onClick={() => onManage(row.categoryId)} aria-label={`${t("overview.manage")} · ${t(`nav.${row.categoryId}`)}`}>{t("overview.manage")}</Button>
     </header>
-    <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:divide-x lg:divide-y-0">
+    <div className="sr-client-details">
       <section className="min-w-0 px-5 py-4" aria-label={t("overview.configTitle")}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t("overview.configTitle")}</h3><span className="text-xs tabular-nums text-text-secondary">{t("overview.keys", { enabled: row.enabledCount, total: row.keyCount })}</span></div>
         <div className={`mb-4 rounded-control px-3 py-2.5 ${warning ? "bg-warning/8" : "bg-surface-hover"}`}>
@@ -94,12 +95,12 @@ export function RoutingOverviewPage({ onManage, onOpenLogs, onOpenReliability, o
     <PageHeader icon={Waypoints} title={t("nav.overview")} description={t("overview.description")} actions={
       <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}><RefreshCw size={14} className={loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden />{t("overview.refresh")}</Button>
     } />
-    <div className="sr-overview-content sr-page-body mx-auto max-w-7xl space-y-3">
+    <div className="sr-page-body mx-auto max-w-7xl space-y-3">
       {failed && <InlineAlert tone="warning" className="text-text-primary" role="alert">{t(data ? "overview.stale" : "overview.error")}</InlineAlert>}
       {data?.vaultLocked && <InlineAlert tone="warning" className="text-text-primary" icon={LockKeyhole}>{t("overview.vaultLocked")}</InlineAlert>}
       {!data && !failed && <OverviewSkeleton label={t("common.loading")} />}
       {data && <>
-        <RoutePulse categories={data.categories} vaultLocked={data.vaultLocked} activeRoutes={activeRoutes} refreshing={loading} actions={<>
+        <RoutePulse categories={data.categories} vaultLocked={data.vaultLocked} activeRoutes={activeRoutes} refreshing={loading} onManage={onManage} actions={<>
           <p className="min-w-0 flex-1 basis-60 text-xs leading-5 text-text-secondary">{t("overview.readOnly")}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={onOpenPolicies}>{t("routing.manage")}</Button>
@@ -120,18 +121,26 @@ export function RoutingOverviewPage({ onManage, onOpenLogs, onOpenReliability, o
 function OverviewSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-label={label} className="space-y-4">
-      <div className="route-pulse-shell route-pulse-skeleton rounded-card border border-border bg-surface p-5">
-        <div className="h-3 w-24 rounded bg-surface-hover" />
-        <div className="mt-3 h-5 w-48 rounded bg-surface-hover" />
-        <div className="mt-2 h-3 w-80 max-w-full rounded bg-surface-hover" />
-        <div className="mt-6">
-          <div className="mx-auto h-20 w-60 max-w-full rounded-control bg-surface-hover" />
-          <div className="route-pulse-clients mt-8">
-            {Array.from({ length: 3 }, (_, index) => <div key={index} className="h-20 rounded-control bg-surface-hover" />)}
+      <div className="route-pulse-shell route-pulse-skeleton">
+        <div className="route-pulse-metrics">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="route-pulse-metric">
+              <div className="h-5 w-2/3 rounded bg-surface-hover" />
+              <div className="h-8 w-1/3 rounded bg-surface-hover" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 rounded-card border border-border bg-surface">
+          <div className="flex items-center justify-between px-4 py-3">
+            <div className="h-5 w-40 rounded bg-surface-hover" />
+            <div className="h-8 w-28 rounded-pill bg-surface-hover" />
           </div>
-          <div className="route-pulse-metrics mt-5 gap-4 border-0 pt-4">
-            {Array.from({ length: 4 }, (_, index) => <div key={index} className="h-16 rounded-control bg-surface-hover" />)}
+          <div className="route-pulse-diagram border-y border-border p-4" data-many>
+            <div className="route-pulse-clients">
+              {ROUTING_CATEGORIES.map((category) => <div key={category} className="h-[62px] rounded-control bg-surface-hover" />)}
+            </div>
           </div>
+          <div className="my-3 ml-auto mr-4 h-8 w-48 rounded-control bg-surface-hover" />
         </div>
       </div>
       {Array.from({ length: 3 }, (_, index) => <div key={index} className="h-52 rounded-card border border-border bg-surface" />)}

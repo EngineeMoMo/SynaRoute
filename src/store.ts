@@ -689,7 +689,9 @@ let eventCursor: EventCursor | null = null;
 const refreshEventData = createRefreshQueue(
   async (_requested: boolean) => api.listEventDelta(eventCursor),
   (delta) => {
-    useStore.setState((state) => ({ events: mergeEventDelta(state.events, delta) }));
+    const state = useStore.getState();
+    const events = mergeEventDelta(state.events, delta);
+    if (events !== state.events) useStore.setState({ events });
     eventCursor = delta.cursor;
   },
 );

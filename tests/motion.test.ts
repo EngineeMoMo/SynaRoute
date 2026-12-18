@@ -17,14 +17,16 @@ describe("navigation during a view transition", () => {
 
   it("commits each navigation once in click order even when the first callback starts late", () => {
     let runFirst!: () => void;
+    const skipTransition = vi.fn();
     const start = vi.fn((update: () => void) => {
       runFirst = update;
-      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() };
+      return { skipTransition, ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() };
     });
     vi.stubGlobal("document", { startViewTransition: start });
     const visited: string[] = [];
     startViewTransition(() => visited.push("hermes"));
     startViewTransition(() => visited.push("mcode"));
+    expect(skipTransition).toHaveBeenCalledOnce();
     startViewTransition(() => visited.push("codex"), { animate: false });
     runFirst();
     expect(visited).toEqual(["hermes", "mcode", "codex"]);

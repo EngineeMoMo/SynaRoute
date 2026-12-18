@@ -8,7 +8,7 @@
 // 就是本仓最忌的那种假警 ——「指错方向的提示比没有提示更糟」。notice 只进诊断报告。
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ChevronDown } from "lucide-react";
 import { api } from "@/lib/bridge";
 import { useT } from "@/lib/useT";
 import type { CategoryType, EnvFinding } from "@/types";
@@ -117,12 +117,15 @@ export function EnvConflictBanner({ category }: { category: CategoryType }) {
   };
 
   return (
-    <div className="mx-6 mb-2 rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-xs text-warning shadow-sm">
+    <div className="rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-xs text-text-primary [overflow-wrap:anywhere]">
       {found.length > 0 && (
-        <div className="flex items-start gap-2">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <div className="flex-1 leading-relaxed">
-            <p className="font-medium">{t("env.title", { n: found.length })}</p>
+        <details open className="group" onToggle={(event) => { if (!event.currentTarget.open) setConfirming(false); }}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm font-medium focus-visible:outline-primary">
+            <AlertTriangle size={14} className="shrink-0 text-warning" aria-hidden />
+            {t("env.title", { n: found.length })}
+            <ChevronDown size={15} className="ml-auto shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+          </summary>
+          <div className="mt-2 pl-5 leading-relaxed">
             <ul className="mt-1 space-y-1">
               {found.map((f) => (
                 <li key={`${f.source}:${f.name}`}>
@@ -185,7 +188,7 @@ export function EnvConflictBanner({ category }: { category: CategoryType }) {
               </div>
             )}
           </div>
-        </div>
+        </details>
       )}
       {note && <p className="mt-1 leading-relaxed opacity-90">{note}</p>}
     </div>

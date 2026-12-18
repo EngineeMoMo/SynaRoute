@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
@@ -141,6 +141,7 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
   const setBalanceResult = useStore((s) => s.setBalanceResult);
   const clearBalance = useStore((s) => s.clearBalance);
   const t = useT();
+  const titleId = useId();
   /**
    * 这条 Key 还没落盘 —— 决定标题、新建提示条、以及「拉模型前必须先填密钥」那道校验。
    * 🔴 判据是 `!initial?.id` 而**不是** `!initial`，理由与代价见 `lib/keyCopy.ts`（复制路径）。
@@ -613,11 +614,16 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full w-[min(560px,100vw)] flex-col border-l border-border-strong/60 bg-surface-elevated shadow-elevated">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex h-full w-[min(560px,100vw)] flex-col border-l border-border-strong/60 bg-surface-elevated shadow-elevated"
+      >
 
         {/* 头 */}
         <div className="flex items-center justify-between border-b border-border/80 px-5 py-4">
-          <h2 className="text-base font-semibold text-text-primary">
+          <h2 id={titleId} className="text-base font-semibold text-text-primary">
             {isNew ? t("editor.titleNew") : t("editor.titleEdit")}
           </h2>
           <IconButton variant="ghost" label={t("common.close")} onClick={onClose} className="h-8 w-8" icon={<X size={18} />} />

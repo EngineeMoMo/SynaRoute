@@ -1,4 +1,4 @@
-import { Activity, KeyRound, LockKeyhole, Radio, ShieldCheck, Waypoints } from "lucide-react";
+import { Activity, ArrowUpRight, KeyRound, LockKeyhole, Radio, ShieldCheck, Waypoints } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -27,14 +27,12 @@ function Metric({
   return (
     <div className="route-pulse-metric">
       <dt className="flex items-center gap-2 text-xs leading-5 text-text-secondary">
-        <Icon
-          size={14}
-          className={`shrink-0 ${tone === "warning" ? "text-warning" : tone === "primary" ? "text-primary" : "text-text-secondary"}`}
-          aria-hidden="true"
-        />
+        <span className={`sr-metric-icon grid h-8 w-8 place-items-center rounded-control ${tone === "warning" ? "bg-warning/10 text-warning" : tone === "primary" ? "bg-primary/10 text-primary" : "bg-surface-hover text-text-secondary"}`}>
+          <Icon size={17} aria-hidden />
+        </span>
         <span>{label}</span>
       </dt>
-      <dd className="mt-1.5 text-xl font-semibold tracking-tight text-text-primary tabular-nums">{value}</dd>
+      <dd className="text-2xl font-semibold tracking-tight text-text-primary tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -45,12 +43,14 @@ export function RoutePulse({
   activeRoutes,
   refreshing = false,
   actions,
+  onManage,
 }: {
   categories: CategoryOverview[];
   vaultLocked: boolean;
   activeRoutes: ReadonlySet<CategoryType>;
   refreshing?: boolean;
   actions?: ReactNode;
+  onManage?: (category: CategoryType) => void;
 }) {
   const t = useT();
   const total = categories.length;
@@ -87,80 +87,91 @@ export function RoutePulse({
           : live ? "overview.signalLive" : "overview.signalIdle";
 
   return (
-    <section className="route-pulse-shell overflow-hidden rounded-card border border-border bg-surface shadow-card" data-testid="route-pulse" aria-label={t("overview.signalTitle")}>
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/80 px-5 py-4">
-        <div className="min-w-0">
-          <p className="sr-section-label">{t("overview.signalEyebrow")}</p>
-          <h2 className="mt-1 text-base font-semibold tracking-tight text-text-primary">{t("overview.signalTitle")}</h2>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-text-secondary">{t("overview.signalDescription")}</p>
-        </div>
-        <span
-          className={`route-pulse-status inline-flex shrink-0 items-center gap-2 rounded-pill border px-3 py-1.5 text-xs font-medium ${
-            live && !failed
-              ? "border-primary/25 bg-primary/8 text-text-primary"
-              : failed || vaultLocked
-                ? "border-warning/30 bg-warning/8 text-text-primary"
-                : "border-border bg-surface-hover text-text-secondary"
-          }`}
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              live && !failed ? "bg-primary" : failed || vaultLocked ? "bg-warning" : "bg-text-secondary"
-            }`}
-            aria-hidden="true"
-          />
-          {t(statusKey)}
-        </span>
-      </div>
-
-      <div className="route-pulse-visual">
-        <div className="route-pulse-diagram" data-many={total > 4 || undefined} style={{ "--route-count": Math.max(total, 1) } as CSSProperties}>
-          <div className={`route-pulse-hub${live ? " is-live" : ""}${hasActivity ? " is-active" : ""}`}>
-            <span className={`route-pulse-icon route-pulse-icon--hub${hasActivity ? " status-pulse" : ""}`} aria-hidden="true"><Waypoints size={22} strokeWidth={1.75} /></span>
-            <div className="route-pulse-copy">
-              <h3 className="route-pulse-name">{t("overview.signalHub")}</h3>
-              <p className="route-pulse-detail">{t("overview.signalHubHint")}</p>
-            </div>
-          </div>
-          {total > 0 && <svg className="route-pulse-connectors" viewBox="0 0 1000 48" preserveAspectRatio="none" aria-hidden="true">
-            {segments.map(({ id, path, isConfigured, isActive }) => (
-              <path key={id} d={path} vectorEffect="non-scaling-stroke" className={`route-pulse__path${isConfigured ? " is-configured" : ""}${isActive ? " is-active" : ""}`} />
-            ))}
-            {segments.filter(({ isActive }) => isActive).map(({ id, path }) => (
-              <path key={`flow-${id}`} d={path} vectorEffect="non-scaling-stroke" className="route-pulse__path route-pulse__flow" />
-            ))}
-          </svg>}
-          <ul className="route-pulse-clients">
-            {routes.map(({ category, isLive, isActive }, index) => {
-              const Icon = CATEGORY_ICONS[category.categoryId];
-              const isLocked = category.running && vaultLocked;
-              return (
-                <li key={category.categoryId} className={`route-pulse-client${isActive ? " is-active" : ""}`}>
-                  {index <= lastActiveIndex && <span className={`route-pulse-spine-flow${index === lastActiveIndex ? " is-end" : ""}`} aria-hidden="true" />}
-                  <span className={`route-pulse-icon${isActive ? " status-pulse" : ""}`} aria-hidden="true"><Icon size={19} strokeWidth={1.75} /></span>
-                  <div className="route-pulse-copy">
-                    <h3 className="route-pulse-name">{t(`nav.${category.categoryId}`)}</h3>
-                    <p className="route-pulse-detail flex items-center gap-1.5">
-                      <span className={`route-pulse-dot ${isLocked ? "is-locked" : isLive ? "is-live" : ""}`} aria-hidden="true" />
-                      <span>{t(isLocked ? "overview.signalLocked" : isActive ? "overview.signalTraffic" : isLive ? "overview.running" : "overview.stopped")}</span>
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </div>
-
+    <section className="route-pulse-shell" data-testid="route-pulse" aria-label={t("overview.signalTitle")}>
       <dl className="route-pulse-metrics">
         <Metric icon={Radio} value={`${running}/${total}`} label={t("overview.signalListening")} tone={running > 0 ? "primary" : "default"} />
         <Metric icon={ShieldCheck} value={`${configured}/${total}`} label={t("overview.signalConfigured")} tone={configured === total && total > 0 ? "primary" : "default"} />
         <Metric icon={KeyRound} value={enabledKeys} label={t("overview.signalKeys")} tone={enabledKeys > 0 ? "primary" : "default"} />
         <Metric icon={vaultLocked ? LockKeyhole : Activity} value={observed} label={t("overview.signalObserved")} tone={failed > 0 || vaultLocked ? "warning" : "default"} />
       </dl>
-      {actions && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 px-5 py-3">{actions}</div>}
+      <div className="mt-3 overflow-hidden rounded-card border border-border bg-surface shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-4 py-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            {total > 4 && (
+              <span className={hasActivity ? "status-pulse inline-flex text-primary" : "inline-flex text-primary"} aria-hidden="true">
+                <Waypoints size={19} aria-hidden="true" />
+              </span>
+            )}
+            <h2 className="text-base font-semibold tracking-tight text-text-primary">{t("overview.signalTitle")}</h2>
+            {onManage && <p className="text-xs text-text-secondary">{t("overview.manageHint")}</p>}
+          </div>
+          <span
+            className={`route-pulse-status inline-flex shrink-0 items-center gap-2 rounded-pill border px-3 py-1.5 text-xs font-medium ${
+              live && !failed
+                ? "border-primary/25 bg-primary/8 text-text-primary"
+                : failed || vaultLocked
+                  ? "border-warning/30 bg-warning/8 text-text-primary"
+                  : "border-border bg-surface-hover text-text-secondary"
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                live && !failed ? "bg-primary" : failed || vaultLocked ? "bg-warning" : "bg-text-secondary"
+              }`}
+              aria-hidden="true"
+            />
+            {t(statusKey)}
+          </span>
+        </div>
+
+        <div className="route-pulse-visual">
+          <div className="route-pulse-diagram" data-many={total > 4 || undefined} style={{ "--route-count": Math.max(total, 1) } as CSSProperties}>
+            {total <= 4 && <div className={`route-pulse-hub${live ? " is-live" : ""}${hasActivity ? " is-active" : ""}`}>
+              <span className={`route-pulse-icon route-pulse-icon--hub${hasActivity ? " status-pulse" : ""}`} aria-hidden="true"><Waypoints size={22} strokeWidth={1.75} /></span>
+              <div className="route-pulse-copy">
+                <h3 className="route-pulse-name">{t("overview.signalHub")}</h3>
+                <p className="route-pulse-detail">{t("overview.signalHubHint")}</p>
+              </div>
+            </div>}
+            {total > 0 && total <= 4 && <svg className="route-pulse-connectors" viewBox="0 0 1000 48" preserveAspectRatio="none" aria-hidden="true">
+              {segments.map(({ id, path, isConfigured, isActive }) => (
+                <path key={id} d={path} vectorEffect="non-scaling-stroke" className={`route-pulse__path${isConfigured ? " is-configured" : ""}${isActive ? " is-active" : ""}`} />
+              ))}
+              {segments.filter(({ isActive }) => isActive).map(({ id, path }) => (
+                <path key={`flow-${id}`} d={path} vectorEffect="non-scaling-stroke" className="route-pulse__path route-pulse__flow" />
+              ))}
+            </svg>}
+            <ul className="route-pulse-clients">
+              {routes.map(({ category, isLive, isActive }, index) => {
+                const Icon = CATEGORY_ICONS[category.categoryId];
+                const isLocked = category.running && vaultLocked;
+                const name = t(`nav.${category.categoryId}`);
+                return (
+                  <li key={category.categoryId} className={`route-pulse-client${isActive ? " is-active" : ""}`}>
+                    {index <= lastActiveIndex && <span className={`route-pulse-spine-flow${index === lastActiveIndex ? " is-end" : ""}`} aria-hidden="true" />}
+                    <span className={`route-pulse-icon${isActive ? " status-pulse" : ""}`} aria-hidden="true"><Icon size={19} strokeWidth={1.75} /></span>
+                    <div className="route-pulse-copy" data-listening={isLive || undefined}>
+                      <h3 className="route-pulse-name">{onManage ? (
+                        <button type="button" className="route-pulse-link" onClick={() => onManage(category.categoryId)} aria-label={`${name} · ${t("overview.manage")}`}>
+                          {name}<ArrowUpRight size={14} aria-hidden />
+                        </button>
+                      ) : name}</h3>
+                      <p className="route-pulse-detail flex items-center gap-1.5">
+                        <span className={`route-pulse-dot ${isLocked ? "is-locked" : isLive ? "is-live" : ""}`} aria-hidden="true" />
+                        <span>{t(isLocked ? "overview.signalLocked" : isActive ? "overview.signalTraffic" : isLive ? "overview.running" : "overview.stopped")}</span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+
+        {actions && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 px-4 py-3">{actions}</div>}
+      </div>
     </section>
   );
 }

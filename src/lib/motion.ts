@@ -64,8 +64,11 @@ export function startViewTransition(mutate: () => void, { animate = true } = {})
     committed = true;
     mutate();
   };
-  pendingCommit = commit;
-  let transition: ViewTransition;
+  let transition: ViewTransition | undefined;
+  pendingCommit = () => {
+    transition?.skipTransition?.();
+    commit();
+  };
   try {
     transition = document.startViewTransition(commit);
   } catch (error) {

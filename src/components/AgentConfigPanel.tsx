@@ -16,7 +16,7 @@ export function AgentConfigPanel({ category, port }: { category: AgentCategory; 
   const agent = category === "opencode" && legacy ? "opencode-v1" : category;
   return <section className="space-y-2 rounded-card border border-border bg-surface p-3">
     <div className="flex flex-wrap items-center gap-2">
-      <h2 className="mr-auto text-sm font-semibold">{t("agents.title", { name: t(`nav.${category}`) })}</h2>
+      <h2 className="mr-auto text-sm font-semibold">{t("agents.configTitle", { name: t(`nav.${category}`) })}</h2>
       {category === "opencode" && <div role="group" aria-label={t("agents.version")} className="flex items-center gap-1">
         <span className="mr-1 text-xs text-text-secondary">{t("agents.version")}</span>
         <Button size="sm" aria-pressed={!legacy} variant={legacy ? "outline" : "primary"} onClick={() => setLegacy(false)}>{t("agents.formatAuto")}</Button>

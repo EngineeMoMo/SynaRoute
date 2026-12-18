@@ -8,6 +8,22 @@ import { Sidebar } from "@/components/Sidebar";
 import { DEFAULT_PORTS, isAgentCategory, isCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 
 describe("native agent access", () => {
+  it("keeps all destinations named and the current client marked in compact navigation", () => {
+    const sidebar = renderToStaticMarkup(<Sidebar active="kimi" onSelect={vi.fn()} collapsed />);
+    expect(sidebar.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(sidebar).toMatch(/<button[^>]*aria-label="Kimi Code"[^>]*aria-current="page"/);
+    for (const key of [...ROUTING_CATEGORIES, "overview", "sessions", "logs", "settings"]) {
+      expect(sidebar).toContain(`aria-label="${translate("zh", `nav.${key}`)}"`);
+    }
+  });
+
+  it("uses distinct titles for local sessions and individual client configuration", () => {
+    for (const lang of ["zh", "en"] as const) {
+      expect(translate(lang, "agents.title")).not.toContain("{name}");
+      expect(translate(lang, "agents.configTitle", { name: "OpenCode" })).toContain("OpenCode");
+    }
+  });
+
   it("coalesces model changes during a preview and publishes only the final result", async () => {
     let release!: (value: AgentConfigView) => void;
     const old = new Promise<AgentConfigView>((resolve) => { release = resolve; });

@@ -142,7 +142,9 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
           editorOpen ? "z-40" : "z-[80]"
         }`}
       >
-        <div className="sr-dialog flex max-h-[86vh] w-[min(560px,94vw)] flex-col overflow-hidden">
+        {/* KeyEditor 打开时向导退为背景层：不能再自称 aria-modal，否则读屏会把它当作
+            唯一 modal，同级的编辑器内容不可达。 */}
+        <div role="dialog" aria-modal={editorOpen ? undefined : true} aria-label={t("onboarding.title")} className="sr-dialog flex max-h-[90vh] w-[min(560px,94vw)] flex-col overflow-hidden">
           {/* 头部：进度指示 */}
           <div className="border-b border-border/80 px-5 py-4">
             <div className="flex items-center gap-2">
@@ -155,7 +157,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
               </div>
               <button
                 onClick={finish}
-                className="shrink-0 text-xs text-text-muted underline underline-offset-2 hover:text-text-secondary"
+                className="shrink-0 rounded-control px-2 py-1.5 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-primary"
               >
                 {t("onboarding.skip")}
               </button>
@@ -191,20 +193,20 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div key={step} className="sr-step-content min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {/* ── 第①步：选客户端 ── */}
             {step === 1 && (
-              <div className="space-y-2">
-                <p className="text-xs leading-relaxed text-text-secondary">{t("onboarding.s1Desc")}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <p className="col-span-full mb-1 text-xs leading-relaxed text-text-secondary">{t("onboarding.s1Desc")}</p>
                 {CLIENTS.map(({ cat: c, icon: Icon }) => (
                   <button
                     key={c}
                     onClick={() => pickClient(c)}
-                    className="sr-control flex w-full items-center gap-3 px-3.5 py-3 text-left hover:border-route hover:bg-route/8"
+                    className="sr-control group flex w-full items-center gap-3 px-3 py-2.5 text-left hover:border-route hover:bg-route/8 focus-visible:outline-primary"
                   >
-                    <Icon size={18} className="shrink-0 text-text-secondary" />
+                    <Icon size={18} className="shrink-0 text-text-secondary group-hover:text-primary" />
                     <span className="flex-1 text-sm text-text-primary">{t(`nav.${c}`)}</span>
-                    <ArrowRight size={15} className="shrink-0 text-text-muted" />
+                    <ArrowRight size={15} className="shrink-0 text-text-muted group-hover:text-primary motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
                   </button>
                 ))}
               </div>
@@ -240,7 +242,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {/* ── 第③步：一键启动并接入 ── */}
             {step === 3 && (
               <div className="space-y-3">
-                <p className="text-xs leading-relaxed text-text-secondary">{t(explicit ? "agents.title" : "onboarding.s3Desc", { name: cat ? t(`nav.${cat}`) : "" })}</p>
+                <p className="text-xs leading-relaxed text-text-secondary">{t(explicit ? "agents.configTitle" : "onboarding.s3Desc", { name: cat ? t(`nav.${cat}`) : "" })}</p>
                 <div className="rounded-control border border-border bg-surface-hover px-3.5 py-3 text-[11px] leading-relaxed text-text-secondary">
                   {t(explicit ? "agents.startHint" : "onboarding.s3What")}
                 </div>
@@ -308,12 +310,10 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
           </div>
 
           {/* 底部操作条 */}
-          <div className="flex items-center gap-2 border-t border-border/80 px-5 py-3">
-            {step > 1 && (
-              <Button size="sm" variant="outline" onClick={goBack}>
-                {t("onboarding.back")}
-              </Button>
-            )}
+          {step > 1 && <div className="flex items-center gap-2 border-t border-border/80 px-5 py-3">
+            <Button size="sm" variant="outline" onClick={goBack}>
+              {t("onboarding.back")}
+            </Button>
             <div className="flex-1" />
             {step === 2 && (
               <Button size="sm" disabled={!keyCount} onClick={() => setStep(3)}>
@@ -331,7 +331,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
                 <Check size={14} /> {t("onboarding.finish")}
               </Button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 

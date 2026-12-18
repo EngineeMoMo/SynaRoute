@@ -296,154 +296,188 @@
 
 @layer components {
   .sr-app-frame {
-    background: rgb(var(--background));
+    --workspace-inset: clamp(1rem, 2vw, 1.75rem);
+    --chrome-height: 54px;
+    --workspace-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sr-sidebar {
-    width: 232px;
-    border: 1px solid rgb(var(--border) / 0.86);
-    border-radius: 20px;
-    background: rgb(var(--surface) / 0.78);
-    box-shadow: 0 12px 32px rgb(var(--shadow-rgb) / 0.04);
-    backdrop-filter: blur(18px);
+    --nav-height: clamp(32px, 4.7vh, 38px);
+    width: clamp(208px, 20vw, 240px);
+    overflow: hidden;
+    border-right: 1px solid rgb(var(--border));
+    background: rgb(var(--surface));
+    transition: width 220ms var(--workspace-ease);
+  }
+
+  .sr-sidebar[data-collapsed="true"] {
+    width: 64px;
   }
 
   .sr-brand-card {
     display: flex;
+    overflow: hidden;
+    height: var(--chrome-height);
+    flex-shrink: 0;
     align-items: center;
-    gap: 0.75rem;
-    margin: 0.5rem;
-    padding: 0.625rem;
-    border: 1px solid rgb(var(--border) / 0.78);
-    border-radius: 16px;
-    background: rgb(var(--surface) / 0.8);
-    box-shadow: var(--shadow-card);
+    gap: 10px;
+    padding-inline: 16px;
   }
 
-  .sr-brand-mark {
-    box-shadow: 0 8px 18px rgb(var(--primary) / 0.2);
+  .sr-nav-group {
+    padding: 6px 9px;
+    flex-shrink: 0;
+  }
+
+  .sr-nav-clients {
+    min-height: calc(3 * var(--nav-height) + 32px);
+    border-block: 1px solid rgb(var(--border));
+  }
+
+  .sr-nav-clients .sr-nav-group {
+    flex: 1;
+    padding-block: 0 4px;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--border-strong)) transparent;
+    overscroll-behavior: contain;
+  }
+
+  .sr-nav-caption {
+    display: flex;
+    overflow: hidden;
+    height: 32px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 20px;
+  }
+
+  .sr-nav-item {
+    height: var(--nav-height);
+    gap: 8px;
+    padding-inline: 11px;
+    font-size: 13px;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .sr-nav-label {
+    white-space: nowrap;
+    transition: opacity 120ms ease;
+  }
+
+  .sr-sidebar[data-collapsed="true"] .sr-nav-label {
+    opacity: 0;
+  }
+
+  .sr-sidebar[data-collapsed="true"] .sr-nav-caption {
+    visibility: hidden;
+    height: 8px;
+  }
+
+  .sr-nav-indicator {
+    position: absolute;
+    right: -1px;
+    bottom: 1px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px rgb(var(--surface));
   }
 
   .sr-workspace-panel {
-    border: 1px solid rgb(var(--border) / 0.86);
-    border-radius: 20px;
-    background: rgb(var(--surface) / 0.84);
-    box-shadow: 0 16px 44px rgb(var(--shadow-rgb) / 0.06);
-    backdrop-filter: blur(18px);
+    background: rgb(var(--background));
   }
 
   .sr-workspace-chrome {
     display: flex;
-    min-height: 56px;
+    height: var(--chrome-height);
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0 1.5rem;
-    border-bottom: 1px solid rgb(var(--border) / 0.78);
-    background: rgb(var(--surface) / 0.7);
-    backdrop-filter: blur(16px);
-  }
-
-  .sr-workspace-mark {
-    display: inline-flex;
-    height: 32px;
-    width: 32px;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgb(var(--primary) / 0.16);
-    border-radius: 10px;
-    background: rgb(var(--primary) / 0.08);
-    color: rgb(var(--primary));
-  }
-
-  .sr-command-button kbd {
-    margin-left: 0.25rem;
+    gap: 12px;
+    padding-inline: calc(var(--workspace-inset) - 6px);
+    border-bottom: 1px solid rgb(var(--border));
+    background: rgb(var(--surface));
   }
 
   .sr-proxy-chip {
     display: inline-flex;
-    min-height: 34px;
+    min-height: 32px;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0 0.7rem;
-    border: 1px solid rgb(var(--border));
-    border-radius: 999px;
-    background: rgb(var(--surface) / 0.8);
-    color: rgb(var(--text-secondary));
+    gap: 6px;
+    padding-inline: 8px;
+    border-radius: var(--radius-control);
     font-size: 0.75rem;
-    font-weight: 600;
+    font-weight: 500;
+    transition: background-color 140ms ease;
   }
 
-  .sr-proxy-chip--running {
-    border-color: rgb(var(--success) / 0.28);
-    background: rgb(var(--success) / 0.08);
-    color: rgb(var(--success));
+  .sr-proxy-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgb(var(--text-muted));
   }
 
-  .sr-proxy-chip--error {
-    border-color: rgb(var(--danger) / 0.28);
-    background: rgb(var(--danger) / 0.08);
-    color: rgb(var(--danger));
+  .sr-proxy-chip--running .sr-proxy-dot {
+    background: rgb(var(--success));
+    box-shadow: 0 0 0 3px rgb(var(--success) / 0.12);
   }
 
-  .sr-sidebar-status {
-    background: rgb(var(--surface) / 0.86);
+  .sr-proxy-chip--error .sr-proxy-dot {
+    background: rgb(var(--danger));
+  }
+
+  .sr-proxy-chip--stale .sr-proxy-dot,
+  .sr-proxy-chip--restorePending .sr-proxy-dot {
+    background: rgb(var(--warning));
   }
 
   .sr-page-header {
-    padding: 1rem 1.25rem;
-    border-bottom: 1px solid rgb(var(--border) / 0.62);
-    background: rgb(var(--surface) / 0.54);
-    backdrop-filter: blur(16px);
+    padding: 0.875rem var(--workspace-inset);
+    border-bottom: 1px solid rgb(var(--border));
+    background: rgb(var(--surface));
   }
 
   .sr-page-body {
-    padding: 1.25rem;
-  }
-
-  .sr-overview-content {
-    padding-top: 0.25rem;
+    padding: var(--workspace-inset);
   }
 
   .sr-client-grid {
     display: grid;
     gap: 1rem;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
   }
 
-  .sr-client-grid > article:last-child {
+  .sr-client-grid > article {
+    container: client-card / inline-size;
+  }
+
+  .sr-client-grid > article:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 
+  .sr-client-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sr-client-details > section + section {
+    border-top: 1px solid rgb(var(--border));
+  }
+
+  @container client-card (min-width: 40rem) {
+    .sr-client-details {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
+
+    .sr-client-details > section + section {
+      border-top: 0;
+      border-left: 1px solid rgb(var(--border));
+    }
+  }
+
   @media (max-width: 1200px) {
-    .sr-sidebar {
-      width: 208px;
-    }
-
-    .sr-command-button > span,
-    .sr-command-button > kbd {
-      display: none;
-    }
-
-    .sr-workspace-chrome {
-      padding: 0 1rem;
-    }
-
     .sr-page-header {
-      padding: 0.875rem 1rem;
-    }
-
-    .sr-page-body {
-      padding: 1rem;
-    }
-
-    .sr-client-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .sr-client-grid > article:last-child {
-      grid-column: auto;
+      padding-block: 0.75rem;
     }
   }
 
@@ -492,7 +526,7 @@
     position: relative;
     z-index: 1;
     flex-shrink: 0;
-    margin: 0.65rem 1.5rem 0;
+    margin: 0.875rem var(--workspace-inset) 0;
     padding: 0.85rem 1rem;
     border: 1px solid rgb(var(--border));
     border-radius: 14px;
@@ -549,13 +583,20 @@
     font-size: 0.75rem;
   }
 
+  .sr-category-notices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
   .sr-category-list {
-    padding-top: 1rem;
+    padding-top: 0.65rem;
+    padding-inline: var(--workspace-inset);
   }
 
   .sr-category-list__heading {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
     gap: 1rem;
     padding: 0.1rem 0.15rem 0.35rem;
@@ -605,10 +646,6 @@
     min-width: 6.5rem;
   }
 
-  @media (max-width: 900px) {
-    .sr-category-hero { margin-left: 1.25rem; margin-right: 1.25rem; }
-  }
-
   @container category-content (max-width: 680px) {
     .sr-proxy-bar { grid-template-columns: minmax(0, 1fr); }
     .sr-proxy-bar__actions { grid-column: 1; grid-row: 3; }
@@ -621,18 +658,8 @@
 
   @media (max-width: 640px) {
     .sr-category-hero {
-      margin-left: 1rem;
-      margin-right: 1rem;
-    }
-
-    .sr-category-hero {
       padding-left: 0.85rem;
       padding-right: 0.85rem;
-    }
-
-    .sr-category-list {
-      padding-left: 1rem;
-      padding-right: 1rem;
     }
 
     .sr-category-list__heading {
@@ -693,6 +720,21 @@
    * 文字会跟着变灰、可读性下降。这里只让**光晕**呼吸，文字始终保持满对比度。
    */
   .status-pulse {
+    position: relative;
+  }
+  /* 光晕交给伪元素，只动 transform/opacity（合成属性，不触发布局）。
+     此前直接给宿主动 box-shadow：每帧都要改绘制属性并触发样式重算 ——
+     实测空转 6 秒 1081 次 RecalcStyle、主线程忙 0.67s；改后同类页面约 26~52 次、0.03s。
+     宿主自身不再有动画，文字对比度不变；伪元素默认 opacity:0，减少动效时只关闭动画，
+     光晕不显示（与旧版一致）。 */
+  .status-pulse::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 3px currentColor;
+    opacity: 0;
+    pointer-events: none;
+    content: "";
     animation: synaroute-status-pulse 1.6s ease-in-out infinite;
   }
   /* 故障抖动：只播一次（不 infinite）。持续抖动会变成噪音，而且用户滚动到它
@@ -707,9 +749,6 @@
    * 延迟从调用点的内联 `--i`（行序号）算，**不生成 N 个类名** ——
    * 那会让 Tailwind 产出一堆 `delay-[28ms]` 之类的任意值类，且上限写死。
    * 调用点只多一个 style 属性，零逻辑。
-   *
-   * 上限 12 档（`min()`）：再往后人眼已分辨不出先后，而长列表最后几行会等上
-   * 好几百毫秒才出现，看着像卡了。
    */
   /**
    * ⚠️ fill-mode 是 `backwards` 而**不是** `both`。
@@ -722,9 +761,14 @@
    * `backwards` 只补**延迟期间**的初始帧（避免错峰等待时先闪一下完整卡片），
    * 播完即完全交还给原样式，不留任何残留。
    */
+  .sr-category-hero,
+  .sr-step-content,
   .sr-enter {
-    animation: synaroute-fade-slide-up 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-    animation-delay: calc(min(var(--i, 0), 12) * 28ms);
+    animation: synaroute-content-in 210ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .sr-enter {
+    animation-delay: calc(min(var(--i, 0), 4) * 18ms);
   }
 
   /**
@@ -734,17 +778,25 @@
    * 它回答的是一个用户真的会问的问题（「它还在转吗」），不是装饰。
    * 代理停止时调用点不渲染它，于是界面回到完全静止。
    *
-   * 动的是 `background-position`（合成属性），不触发布局。
+   * 光条是 ::after，只动 transform（合成属性），不再动 background-position ——
+   * 后者看似便宜，实测仍逐帧触发样式重算。
    */
   .sr-flow {
+    overflow: hidden;
+  }
+  .sr-flow::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 38%;
+    content: "";
     background-image: linear-gradient(
       90deg,
       transparent,
       rgb(var(--primary) / 0.65),
       transparent
     );
-    background-repeat: no-repeat;
-    background-size: 38% 100%;
     animation: synaroute-flow 2.6s linear infinite;
   }
 
@@ -756,12 +808,11 @@
   .route-pulse-visual {
     --route-flow-fill: rgb(var(--primary));
     --route-flow-track: rgb(var(--primary) / 0.28);
-    padding: 24px;
-    background: rgb(var(--surface-hover) / 0.4);
+    padding: 16px;
+    background: radial-gradient(rgb(var(--primary) / 0.1) 0.8px, transparent 1px) 0 0 / 14px 14px, rgb(var(--background));
   }
 
   .route-pulse-diagram {
-    max-width: 56rem;
     margin-inline: auto;
   }
 
@@ -769,13 +820,13 @@
   .route-pulse-client {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
-    padding: 14px 16px;
-    border: 1px solid rgb(var(--border-strong));
+    padding: 10px 12px;
+    border: 1px solid rgb(var(--border));
     border-radius: 10px;
     background: rgb(var(--surface));
-    transition: border-color 180ms ease, background-color 180ms ease;
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 160ms var(--workspace-ease);
   }
 
   .route-pulse-hub {
@@ -832,7 +883,7 @@
   }
 
   .route-pulse-detail {
-    margin-top: 4px;
+    margin-top: 2px;
     color: rgb(var(--text-secondary));
     font-size: 12px;
     line-height: 18px;
@@ -847,7 +898,7 @@
   }
 
   .route-pulse-dot.is-live {
-    background: rgb(var(--primary));
+    background: rgb(var(--success));
   }
 
   .route-pulse-dot.is-locked {
@@ -894,41 +945,111 @@
   }
 
   .route-pulse-client {
-    padding-inline: 12px;
+    position: relative;
+    box-shadow: var(--shadow-card);
+  }
+
+  .route-pulse-client:has([data-listening]) {
+    border-color: rgb(var(--primary) / 0.35);
+  }
+
+  .route-pulse-client:has([data-listening]) .route-pulse-icon {
+    background: rgb(var(--primary) / 0.1);
+    color: rgb(var(--primary));
+  }
+
+  .route-pulse-link {
+    text-align: left;
+    outline: none;
+  }
+
+  .route-pulse-link::after {
+    position: absolute;
+    inset: 0;
+    border-radius: 9px;
+    content: "";
+  }
+
+  .route-pulse-link:focus-visible::after {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 2px;
+  }
+
+  .route-pulse-link svg {
+    position: absolute;
+    right: 8px;
+    bottom: 10px;
+    color: rgb(var(--primary));
+    opacity: 0;
+    transform: translate(-3px, 3px);
+    transition: opacity 150ms ease, transform 150ms var(--workspace-ease);
+  }
+
+  .route-pulse-client:has(.route-pulse-link:is(:hover, :focus-visible)) {
+    border-color: rgb(var(--primary) / 0.65);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-2px);
+  }
+
+  .route-pulse-link:is(:hover, :focus-visible) svg {
+    opacity: 1;
+    transform: none;
   }
 
   @container route-pulse (min-width: 36.01rem) {
-    .route-pulse-diagram[data-many] .route-pulse-connectors { display: none; }
     .route-pulse-diagram[data-many] .route-pulse-clients {
-      margin-top: 16px;
-      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+      gap: 10px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container route-pulse (min-width: 46rem) {
+    .route-pulse-diagram[data-many] .route-pulse-clients {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @container route-pulse (min-width: 68.25rem) {
+    .route-pulse-diagram[data-many] .route-pulse-clients {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
   }
 
   .route-pulse-metrics {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 1px solid rgb(var(--border));
+    gap: 12px;
   }
 
   .route-pulse-metric {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 16px 20px;
+    gap: 2px;
+    padding: 12px 16px;
+    border: 1px solid rgb(var(--border));
+    border-radius: var(--radius-card);
+    background: rgb(var(--surface));
+    box-shadow: var(--shadow-card);
   }
 
   .route-pulse-metric dt {
     flex: 1;
     align-items: flex-start;
+    padding-right: 34px;
   }
 
-  .route-pulse-metric dt svg {
-    margin-top: 3px;
+  .sr-metric-icon {
+    position: absolute;
+    right: 14px;
+    top: calc(50% - 16px);
   }
 
-  .route-pulse-metric + .route-pulse-metric {
-    border-left: 1px solid rgb(var(--border));
+  @container route-pulse (max-width: 48rem) {
+    .route-pulse-metric { padding: 10px 12px; }
+    .route-pulse-metric dt { padding: 0; }
+    .sr-metric-icon { display: none; }
   }
 
   @container route-pulse (max-width: 36rem) {
@@ -950,10 +1071,6 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 12px;
       margin-left: 32px;
-    }
-
-    .route-pulse-client {
-      position: relative;
     }
 
     .route-pulse-client::before {
@@ -1010,13 +1127,6 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .route-pulse-metric:nth-child(odd) {
-      border-left: 0;
-    }
-
-    .route-pulse-metric:nth-child(n + 3) {
-      border-top: 1px solid rgb(var(--border));
-    }
   }
 
   .route-pulse-skeleton {
@@ -1092,14 +1202,12 @@
  * 控制点在 (1,1)，意味着**到结尾还在加速**，于是旧页在 130ms 内被硬甩掉；而入场要 260ms
  * 才落位，中间那 130ms 是「旧的已经没了、新的还没到」的空档，整体读作「啪」地一顿。
  *
- * 改法：出场用**减速**曲线（standard ease，收尾放缓）并拉到 220ms，与 360ms 的入场
- * 大幅交叠 —— 旧页还在淡出时新页已经在淡入，眼睛看到的是一次平滑的交叉溶解，不是两段拼接。
  * 仍然刻意不等长（出场略短），等长会在正中间糊成两层半透明叠影。 */
 ::view-transition-old(page-main) {
-  animation: synaroute-vt-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: synaroute-vt-out 155ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 ::view-transition-new(page-main) {
-  animation: synaroute-vt-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: synaroute-vt-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* 页头图标与标题是**共享元素**：不声明动画，让浏览器做默认的形变补间 ——
@@ -1107,13 +1215,13 @@
    `nav-pill` 同理：侧栏那块选中背景会自己滑到新的导航项上，
    不需要 JS 算坐标、不需要 FLIP 库。
 
-   🔴 时长必须与主区入场（360ms）**一致**：共享元素若先于主区内容停下，会先「啪」地
+   🔴 时长必须与主区入场**一致**：共享元素若先于主区内容停下，会先「啪」地
    定位、再等内容淡入，那一顿正是生硬感的另一半来源。同一条减速曲线让整场编排同步收尾。 */
 ::view-transition-group(page-title),
 ::view-transition-group(page-icon),
 ::view-transition-group(nav-pill) {
-  animation-duration: 360ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 图标/标题在形变期间同时交叉淡化，遮住文字重排那一下的锯齿 */
@@ -1121,7 +1229,7 @@
 ::view-transition-new(page-title),
 ::view-transition-old(page-icon),
 ::view-transition-new(page-icon) {
-  animation-duration: 360ms;
+  animation-duration: 240ms;
 }
 
 /**
@@ -1138,9 +1246,9 @@
  * 这里再补一道 CSS —— 万一将来有人绕过那个函数，至少动画是 0。
  */
 @media (prefers-reduced-motion: reduce) {
-  .status-pulse,
+  .status-pulse::after,
   .status-shake,
-  .sr-flow,
+  .sr-flow::after,
   .route-pulse__flow,
   .route-pulse-spine-flow,
   .route-pulse-client.is-active::after,
@@ -1155,18 +1263,40 @@
   .route-pulse-client.is-active::after {
     background: var(--route-flow-fill);
   }
-  .animate-in,
+  .sr-category-hero,
+  .sr-step-content,
   .sr-enter {
+    animation: none;
+  }
+  .animate-in {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
+  .sr-sidebar,
+  .sr-nav-label,
+  .sr-nav-item,
+  .sr-key-card,
+  .route-pulse-client,
+  .route-pulse-link svg,
   .sr-dialog {
     transition: none;
+  }
+  .route-pulse-client:has(.route-pulse-link:is(:hover, :focus-visible)),
+  .sr-key-card:hover,
+  .route-pulse-link svg {
+    transform: none;
   }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+}
+
+@keyframes synaroute-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
   }
 }
 
@@ -1216,14 +1346,14 @@
   }
 }
 
-/* 链路流动：从左侧外面扫到右侧外面。用 background-position 而非 transform，
-   因为要动的是元素**内部**的那道光，元素自身必须留在原位。 */
+/* 链路流动：光条（宽 38%）从左侧外面扫到右侧外面。动的是 ::after 自己的
+   transform，只动合成属性，不触发布局。 */
 @keyframes synaroute-flow {
   from {
-    background-position: -38% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: 138% 0;
+    transform: translateX(263%);
   }
 }
 
@@ -1251,15 +1381,17 @@
   }
 }
 
-/* 检测中：光晕呼吸。用 box-shadow 而非 opacity，文字对比度不受影响。
+/* 检测中：光晕呼吸。只动伪元素的 opacity/transform，宿主与文字对比度不受影响。
    currentColor 让它自动跟随徽标的语义色（info 蓝），不必为每种色写一遍。 */
 @keyframes synaroute-status-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 currentColor;
+    opacity: 0;
+    transform: scale(0.88);
   }
   50% {
-    box-shadow: 0 0 0 3px currentColor;
+    opacity: 0.55;
+    transform: scale(1.15);
   }
 }
 

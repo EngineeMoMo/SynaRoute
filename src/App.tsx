@@ -15,7 +15,7 @@ import { makeKeyCopy } from "@/lib/keyCopy";
 // 切页动效统一走这里，不许裸调 document.startViewTransition（有硬规则盯着，
 // 理由见 lib/motion.ts：那个 API 绕过 CSS 的 prefers-reduced-motion 兜底）。
 import { startViewTransition } from "@/lib/motion";
-import { api, isTauri } from "@/lib/bridge";
+import { api } from "@/lib/bridge";
 import { requestNotificationPermission } from "@/lib/notifications";
 import { useT } from "@/lib/useT";
 import type { ProviderKey } from "@/types";
@@ -75,6 +75,7 @@ export default function App() {
    */
   const [editorSeq, setEditorSeq] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // 初次加载
   useEffect(() => {
@@ -108,9 +109,18 @@ export default function App() {
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.defaultPrevented || e.repeat) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const isB = e.code === "KeyB" || e.key?.toLowerCase() === "b";
+      if (isB && !e.shiftKey) {
+        if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return;
+        if (document.querySelector('[aria-modal="true"], .sr-overlay')) return;
+        e.preventDefault();
+        setSidebarCollapsed((collapsed) => !collapsed);
+        return;
+      }
       const isK = e.code === "KeyK" || e.key?.toLowerCase() === "k";
-      if (isK && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (isK) {
         e.preventDefault();
         setPaletteOpen((v) => !v); // 再按一次关闭
       }
@@ -169,7 +179,7 @@ export default function App() {
         setActiveCategory(key);
         if (edit) openEdit(edit);
       }
-    }, { animate: !isCategory(key) });
+    }, { animate: key !== nav && !isCategory(key) });
   };
 
   // useCallback 包住（PERF-2）：这两个回调会一路传到 KeyCard 的 props 上，
@@ -227,11 +237,17 @@ export default function App() {
       {/* 更新横幅：整宽置顶、跨所有页面。原先只有侧栏 Logo 右上角一个小角标，不显眼。 */}
       <UpdateBanner onOpenSettings={() => handleNav("settings")} />
 
-      <div className="flex min-h-0 flex-1 gap-3 p-3 pt-2">
-        <Sidebar active={nav} onSelect={handleNav} />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar active={nav} onSelect={handleNav} collapsed={sidebarCollapsed} />
 
         <div className="sr-workspace-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-        <WorkspaceChrome active={nav} onOpenPalette={() => setPaletteOpen(true)} />
+        <WorkspaceChrome
+          active={nav}
+          onSelect={handleNav}
+          onOpenPalette={() => setPaletteOpen(true)}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((collapsed) => !collapsed)}
+        />
         {/* 页面级错误边界：任何一个页面 render 抛异常时，此前会**整窗口白屏**
             （React 卸载整棵树，连侧栏都没了）—— 真机反馈的「用量统计整页空白」就是
             这个形态。套上边界后异常收敛成一张可读的错误卡片，侧栏与导航照常可用，
@@ -303,13 +319,6 @@ export default function App() {
         />
         </React.Suspense>
         </ErrorBoundary>
-      )}
-
-      {/* 浏览器预览模式提示（Tauri 环境不显示） */}
-      {!isTauri() && (
-        <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-warning/90 px-3 py-1 text-[11px] font-medium text-white shadow-lg">
-          {t("app.browserPreview")}
-        </div>
       )}
     </div>
   );

@@ -10,6 +10,7 @@ import { attemptLabel, connectionReason, createOverviewRefresher, type RoutingOv
 import { overviewEn, overviewZh } from "@/lib/i18n.overview";
 import { categoryZh } from "@/lib/i18n.category";
 import { useStore } from "@/store";
+import { ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { translate, type TFunc } from "@/lib/i18n";
 import type { CategoryType } from "@/types";
 
@@ -32,13 +33,25 @@ function fixture(): RoutingOverview {
   };
 }
 function render() {
-  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn() }));
+  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn(), onOpenPolicies: vi.fn() }));
 }
 
 beforeEach(() => { state.data = fixture(); state.failed = false; state.loading = false; state.activeRoutes.clear(); useStore.setState({ lang: "zh" }); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("routing overview", () => {
+  it("provides one localized management shortcut per client in the full grid", () => {
+    const categories = ROUTING_CATEGORIES.map((categoryId) => ({ ...fixture().categories[1], categoryId }));
+    for (const lang of ["zh", "en"] as const) {
+      useStore.setState({ lang });
+      const html = renderToStaticMarkup(createElement(RoutePulse, { categories, vaultLocked: false, activeRoutes: new Set(), onManage: vi.fn() }));
+      expect(html.match(/<button /g)).toHaveLength(categories.length);
+      for (const { categoryId } of categories) {
+        expect(html).toContain(`aria-label="${translate(lang, `nav.${categoryId}`)} · ${translate(lang, "overview.manage")}"`);
+      }
+    }
+  });
+
   it("keeps the empty route state visual and actionable", () => {
     const html = renderToStaticMarkup(
       createElement(RouteEmptyState, {

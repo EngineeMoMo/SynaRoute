@@ -23,6 +23,23 @@ export interface RouteActivity {
   idleInMs: number | null;
 }
 
+export const ACTIVE_REQUESTS_POLL_MS = 1000;
+export const ACTIVE_REQUESTS_IDLE_POLL_MS = 5000;
+
+export function sameActiveRequests(left: ActiveRequest[], right: ActiveRequest[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (a.requestId !== b.requestId || a.categoryId !== b.categoryId || a.streaming !== b.streaming ||
+      a.phase !== b.phase || a.requestedModel !== b.requestedModel || a.realModel !== b.realModel ||
+      a.keyId !== b.keyId || a.keyName !== b.keyName || a.attempts !== b.attempts || a.elapsedMs !== b.elapsedMs ||
+      a.attemptMs !== b.attemptMs || a.bytesReceived !== b.bytesReceived || a.lastReadMs !== b.lastReadMs) return false;
+  }
+  return true;
+}
+
 /** Serial snapshots; changing category/unmount invalidates all pending IPC results.
  * A failed refresh must never be presented as an authoritative empty list. */
 export class ActiveRequestFeed {

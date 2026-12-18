@@ -49,12 +49,16 @@ export function createCategoryRefresh(
     ([keys, brain], request) => {
       const state = get();
       if (state.activeCategory !== request.category) return;
-      set({
-        keys: keys.status === "fulfilled" ? reuseUnchanged(state.keys, mergeHealthFromCurrent(state.keys, keys.value)) : state.keys,
-        keyLoadError: keys.status === "rejected" ? String(keys.reason) : null,
-        brain: brain.status === "fulfilled" && brain.value !== undefined ? brain.value : state.brain,
-        ...(request.full ? { loading: false } : {}),
-      });
+      const patch: Partial<CategoryState> = {};
+      const nextKeys = keys.status === "fulfilled"
+        ? reuseUnchanged(state.keys, mergeHealthFromCurrent(state.keys, keys.value))
+        : state.keys;
+      if (nextKeys !== state.keys) patch.keys = nextKeys;
+      const nextError = keys.status === "rejected" ? String(keys.reason) : null;
+      if (nextError !== state.keyLoadError) patch.keyLoadError = nextError;
+      if (brain.status === "fulfilled" && brain.value !== undefined && brain.value !== state.brain) patch.brain = brain.value;
+      if (request.full && state.loading) patch.loading = false;
+      if (Object.keys(patch).length > 0) set(patch);
     },
     (previous, next) => ({ ...next, full: next.full || (previous.category === next.category && previous.full) }),
   );

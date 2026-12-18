@@ -38,10 +38,10 @@ export function QuickToggles() {
   const themeLabel = t(`settings.theme.${theme}`);
 
   const btnCls =
-    "flex h-7 w-7 items-center justify-center rounded-control text-text-muted transition-colors hover:bg-surface-hover hover:text-text-primary";
+    "flex h-8 w-8 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-primary";
 
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2">
       <button
         onClick={toggleLang}
         className={btnCls}

@@ -1,6 +1,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 
+const useTooltipLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 interface TooltipProps {
   /** 触发元素 */
   children: React.ReactElement;
@@ -46,6 +48,7 @@ export function Tooltip({
 
   const show = React.useCallback(() => {
     if (disabled || !content) return;
+    clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setVisible(true), delayMs);
   }, [disabled, content, delayMs]);
 
@@ -54,13 +57,18 @@ export function Tooltip({
     setVisible(false);
   }, []);
 
+  React.useEffect(() => {
+    if (disabled) hide();
+    return () => clearTimeout(timerRef.current);
+  }, [disabled, hide]);
+
   // 计算位置（考虑边界避让）。
   //
   // **必须是 useLayoutEffect 而不是 useEffect**：位置要先量到触发元素与提示框的尺寸才能算，
   // 所以首帧渲染时 `pos` 还是初始的 {0,0}。useEffect 在**浏览器绘制之后**才跑，
   // 那一帧会把提示框画在屏幕左上角、下一帧才跳到触发元素旁边 —— 表现为快速划过时
   // 左上角闪一下黑框。useLayoutEffect 在绘制前同步跑完，首帧就是最终位置。
-  React.useLayoutEffect(() => {
+  useTooltipLayout(() => {
     if (!visible || !triggerRef.current || !tooltipRef.current) return;
 
     const trigger = triggerRef.current.getBoundingClientRect();
@@ -126,7 +134,11 @@ export function Tooltip({
       if (e.key === "Escape") hide();
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("scroll", hide, true);
+    return () => {
+      window.removeEventListener("keydown", handler);
+      window.removeEventListener("scroll", hide, true);
+    };
   }, [visible, hide]);
 
   // 克隆子元素并附加事件（保留原有 props）
@@ -161,7 +173,7 @@ export function Tooltip({
   return (
     <>
       {trigger}
-      {visible &&
+      {visible && !disabled &&
         content &&
         createPortal(
           <div

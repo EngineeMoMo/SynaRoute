@@ -17,10 +17,15 @@ export function useRouteActivity() {
       (next) => {
         clearIdleTimers();
         const routes = next ?? [];
-        setActiveRoutes(new Set(routes.map(({ categoryId }) => categoryId)));
+        const nextRoutes = new Set(routes.map(({ categoryId }) => categoryId));
+        setActiveRoutes((previous) => {
+          if (previous.size === nextRoutes.size && [...nextRoutes].every((categoryId) => previous.has(categoryId))) return previous;
+          return nextRoutes;
+        });
         for (const { categoryId, idleInMs } of routes) {
           if (idleInMs === null) continue;
           idleTimers.push(setTimeout(() => setActiveRoutes((previous) => {
+            if (!previous.has(categoryId)) return previous;
             const remaining = new Set(previous);
             remaining.delete(categoryId);
             return remaining;

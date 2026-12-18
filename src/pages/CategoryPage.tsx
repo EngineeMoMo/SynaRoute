@@ -209,95 +209,88 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
       </section>
 
 
-      {/* 桌面端接入被其他工具接管（cc-switch 一被点开就整份重写 _meta.json）：
-          档还在磁盘上、代理也在跑，但桌面端实际走的是别人那一档 → 表现为「接入了但不生效」。
-          这是该无头案的唯一线索，故常驻在列表顶部而非只藏在预览弹窗里。 */}
-      {/* 密钥库锁定：比其他警告更靠前，因为它让**全部**转发失败，不是某一项配置不完美。
-          用 danger 而非 warning，且给出可执行动作。 */}
-      {vaultLocked && (
-        <InlineAlert tone="danger" className="mx-6 mb-2">
-          {t("master.lockedBanner")}
-        </InlineAlert>
-      )}
+      <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto pb-24">
+        <div className="sr-category-notices">
+          {/* 桌面端接入被其他工具接管（cc-switch 一被点开就整份重写 _meta.json）：
+              档还在磁盘上、代理也在跑，但桌面端实际走的是别人那一档 → 表现为「接入了但不生效」。
+              这是该无头案的唯一线索，故常驻在列表顶部而非只藏在预览弹窗里。 */}
+          {/* 密钥库锁定：比其他警告更靠前，因为它让**全部**转发失败，不是某一项配置不完美。
+              用 danger 而非 warning，且给出可执行动作。 */}
+          {vaultLocked && (
+            <InlineAlert tone="danger">
+              {t("master.lockedBanner")}
+            </InlineAlert>
+          )}
 
-      {takeover && (
-        <InlineAlert tone="warning" className="mx-6 mb-2">
-          {takeover}
-        </InlineAlert>
-      )}
+          {takeover && (
+            <InlineAlert tone="warning" className="text-text-primary">
+              {takeover}
+            </InlineAlert>
+          )}
 
-      {/* 环境变量顶掉我们写的配置：与 takeover 同族（都是「接入完成但不生效」），
-          故紧挨着它。只在真有 conflict 级发现时才渲染，见该组件模块头。 */}
-      {!isAgentCategory(activeCategory) && <EnvConflictBanner category={activeCategory} />}
+          {/* 环境变量顶掉我们写的配置：与 takeover 同族（都是「接入完成但不生效」），
+              故紧挨着它。只在真有 conflict 级发现时才渲染，见该组件模块头。 */}
+          {!isAgentCategory(activeCategory) && <EnvConflictBanner category={activeCategory} />}
 
-      {/* 最近一次转发失败（UX#11）：客户端只会显示 502/529 之类的状态码，真实原因
-          （哪个 Key、鉴权还是限流）此前只藏在运行日志页里，用户得先想到去翻。
-          放在 vaultLocked / takeover 之后：那两条是「全盘不可用」，这条是「刚刚失败过一次」。 */}
-      {recentFailure && (
-        <InlineAlert
-          tone="danger"
-          className="mx-6 mb-2"
-          action={
+          {/* 最近一次转发失败（UX#11）：客户端只会显示 502/529 之类的状态码，真实原因
+              （哪个 Key、鉴权还是限流）此前只藏在运行日志页里，用户得先想到去翻。
+              放在 vaultLocked / takeover 之后：那两条是「全盘不可用」，这条是「刚刚失败过一次」。 */}
+          {recentFailure && (
+            <InlineAlert
+              tone="danger"
+              action={
+                <button
+                  type="button"
+                  onClick={onOpenLogs}
+                  className="whitespace-nowrap font-medium underline underline-offset-2 hover:opacity-80"
+                >
+                  {t("category.recentFailureView")}
+                </button>
+              }
+            >
+              <span className="font-medium">{t("category.recentFailure")}</span>
+              <span className="ml-1 break-all">{recentFailure.detail}</span>
+            </InlineAlert>
+          )}
+
+          {/* 熔断中的 Key（FR-028 常驻告警）：连续失败已自动暂停使用，其他 Key 接管。
+              常驻而非一次性提示——熔断窗口最长 60s，用户切回来时若已恢复不该看到假警告，
+              但若还在熔断中，必须一眼看见「这条为什么没被用」。 */}
+          {trippedKeys.length > 0 && (
+            /* 提示补的是横幅文字没答的那个问题：「我要做什么吗？」——答案是不用，
+               倒计时结束自动恢复。没有这句，用户会去手动停用/删除那条 Key。 */
+            <Tooltip content={t("category.trippedKeysTip")} side="bottom">
+              <InlineAlert tone="warning" className="text-text-primary">
+                <span className="font-medium">{t("category.trippedKeys")}</span>
+                <span className="ml-1 break-all">
+                  {trippedKeys.map((k) => k.name).join(t("common.listSep"))}
+                </span>
+              </InlineAlert>
+            </Tooltip>
+          )}
+
+          {/* 映射缺口提示（FR-006a）：只保留一行精简条，明细收进弹窗，避免条目过多撑爆页面 */}
+          {gaps.length > 0 && (
             <button
               type="button"
-              onClick={onOpenLogs}
-              className="whitespace-nowrap font-medium underline underline-offset-2 hover:opacity-80"
+              onClick={() => setGapDialogOpen(true)}
+              className="flex items-center gap-2 rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-left text-xs text-text-primary transition-colors hover:border-warning/50 hover:bg-warning/12 focus-visible:outline-primary"
             >
-              {t("category.recentFailureView")}
+              <AlertTriangle size={14} className="shrink-0 text-warning" />
+              <span className="flex-1 font-medium">{t("category.mappingGapSummary", { count: gaps.length })}</span>
+              <span className="shrink-0 underline underline-offset-2">{t("category.mappingGapView")}</span>
             </button>
-          }
-        >
-          <span className="font-medium">{t("category.recentFailure")}</span>
-          <span className="ml-1 break-all">{recentFailure.detail}</span>
-        </InlineAlert>
-      )}
+          )}
 
-      {/* 熔断中的 Key（FR-028 常驻告警）：连续失败已自动暂停使用，其他 Key 接管。
-          常驻而非一次性提示——熔断窗口最长 60s，用户切回来时若已恢复不该看到假警告，
-          但若还在熔断中，必须一眼看见「这条为什么没被用」。 */}
-      {trippedKeys.length > 0 && (
-        /* 提示补的是横幅文字没答的那个问题：「我要做什么吗？」——答案是不用，
-           倒计时结束自动恢复。没有这句，用户会去手动停用/删除那条 Key。 */
-        <Tooltip content={t("category.trippedKeysTip")} side="bottom">
-          <InlineAlert tone="warning" className="mx-6 mb-2">
-            <span className="font-medium">{t("category.trippedKeys")}</span>
-            <span className="ml-1 break-all">
-              {trippedKeys.map((k) => k.name).join(t("common.listSep"))}
-            </span>
-          </InlineAlert>
-        </Tooltip>
-      )}
+        </div>
 
-      {/* 映射缺口提示（FR-006a）：只保留一行精简条，明细收进弹窗，避免条目过多撑爆页面 */}
-      {gaps.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setGapDialogOpen(true)}
-          className="mx-6 mb-2 flex items-center gap-2 rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-left text-xs text-warning transition-colors hover:border-warning/50 hover:bg-warning/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
-        >
-          <AlertTriangle size={14} className="shrink-0" />
-          <span className="flex-1 font-medium">{t("category.mappingGapSummary", { count: gaps.length })}</span>
-          <span className="shrink-0 underline underline-offset-2">{t("category.mappingGapView")}</span>
-        </button>
-      )}
+        {gapDialogOpen && (
+          <MappingGapDialog gaps={gaps} onClose={() => setGapDialogOpen(false)} />
+        )}
 
-      {gapDialogOpen && (
-        <MappingGapDialog gaps={gaps} onClose={() => setGapDialogOpen(false)} />
-      )}
-
-      {/* pb-24 是**底部留白**，不是为了避开某个浮动按钮。
-          原注释说这里要给右下角常驻的快捷面板悬浮按钮让位 —— 那个 FAB 早已删除
-          （见 App.tsx 的说明），理由已不成立。保留这段留白只是让最后一张卡片滚到底时
-          不贴着窗口边缘；要改数值请按视觉效果自行决定，不必再顾虑 FAB 重叠。 */}
-      {/* `drag.scrollRef` 必须挂在**这个**滚动容器上：拖到视口外时靠它自动滚动，
-          不挂的话长列表里「把末尾那条拖到首位」根本走不到（首位那张卡在视口外）。 */}
-      <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-24">
         {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
         <div className="sr-category-list__heading">
-          <div>
-            <p className="sr-section-label">{t("overview.signalHubHint")}</p>
-            <p className="mt-1 text-sm font-semibold text-text-primary">{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</p>
-          </div>
+          <h2 className="text-sm font-semibold text-text-primary">{t("overview.signalHubHint")}</h2>
           <span className="sr-category-list__route-note">
             {enabledKeys.length > 1 ? t("proxy.failoverMode", { n: enabledKeys.length }) : t("proxy.directMode")}
           </span>
