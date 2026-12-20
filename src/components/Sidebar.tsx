@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { isCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
+import { visibleSidebarCategories } from "@/lib/apps";
 import { proxyStatus, useProxyStates } from "@/lib/proxyStates";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
@@ -16,11 +17,11 @@ import {
   ShieldCheck,
   History,
   LayoutDashboard,
+  LayoutGrid,
   Workflow,
   Sparkles,
-  type LucideIcon,
 } from "lucide-react";
-import { CATEGORY_ICONS } from "@/lib/categoryIcons";
+import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 
 export type NavKey =
   | CategoryType
@@ -34,12 +35,13 @@ export type NavKey =
   | "resilience"
   | "vendors"
   | "settings"
-  | "about";
+  | "about"
+  | "apps";
 
 interface NavItem {
   key: NavKey;
   tKey: string;
-  icon: LucideIcon;
+  icon: CategoryIcon;
   group: "category" | "feature" | "system";
 }
 
@@ -54,6 +56,7 @@ const NAV: NavItem[] = [
   { key: "logs", tKey: "nav.logs", icon: ScrollText, group: "feature" },
   { key: "usage", tKey: "nav.usage", icon: Gauge, group: "feature" },
   { key: "resilience", tKey: "nav.resilience", icon: ShieldCheck, group: "feature" },
+  { key: "apps", tKey: "nav.apps", icon: LayoutGrid, group: "system" },
   { key: "vendors", tKey: "nav.vendors", icon: Building2, group: "system" },
   { key: "settings", tKey: "nav.settings", icon: Settings, group: "system" },
   { key: "about", tKey: "nav.about", icon: UserRound, group: "system" },
@@ -74,6 +77,8 @@ export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
   const states = useProxyStates();
   const clientsRef = useRef<HTMLDivElement>(null);
   const updateCheck = useStore((s) => s.updateCheck);
+  const hiddenSidebarApps = useStore((s) => s.settings?.sidebarHiddenApps);
+  const visibleCategories = visibleSidebarCategories(hiddenSidebarApps ?? []);
   const hasUpdate = updateCheck?.status === "available";
   const updateVer = updateCheck?.version;
 
@@ -85,7 +90,9 @@ export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
   }, [active, collapsed]);
 
   const renderGroup = (group: NavItem["group"]) =>
-    NAV.filter((item) => item.group === group).map((item) => {
+    NAV.filter(
+      (item) => item.group === group && (group !== "category" || visibleCategories.includes(item.key as CategoryType)),
+    ).map((item) => {
       const Icon = item.icon;
       const isActive = active === item.key;
       const showDot = item.key === "settings" && hasUpdate;
@@ -162,7 +169,7 @@ export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
         <div role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients flex flex-1 flex-col">
           <div className="sr-nav-caption sr-section-label" aria-hidden>
             <span>{t("sidebar.groupTools")}</span>
-            <span className="tabular-nums">{ROUTING_CATEGORIES.length}</span>
+            <span className="tabular-nums">{visibleCategories.length}</span>
           </div>
           <div ref={clientsRef} className="sr-nav-group min-h-0 overflow-y-auto">{renderGroup("category")}</div>
         </div>

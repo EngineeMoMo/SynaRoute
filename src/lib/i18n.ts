@@ -12,6 +12,7 @@ import { brainRunEn, brainRunZh } from "./i18n.brain"; import { sessionsEn, sess
 import { orderingEn, orderingZh } from "./i18n.ordering"; import { routingEn, routingZh } from "./i18n.routing";
 import { securityEn, securityZh } from "./i18n.security"; import { overviewEn, overviewZh } from "./i18n.overview"; import { activeRequestsEn, activeRequestsZh } from "./i18n.activeRequests"; import { categoryEn, categoryZh } from "./i18n.category";
 import { skillsEn, skillsZh } from "./i18n.skills";
+import { appsEn, appsZh } from "./i18n.apps";
 import { settingsEn, settingsZh } from "./i18n.settings";
 export type Lang = "zh" | "en";
 
@@ -464,7 +465,7 @@ const zh: Dict = {
   ...fieldsZh,
   ...securityZh,
   ...mappingZh,
-  ...brainRunZh, ...sessionsZh, ...orderingZh, ...resilienceZh, ...overviewZh, ...routingZh, ...activeRequestsZh, ...categoryZh, ...skillsZh,
+  ...brainRunZh, ...sessionsZh, ...orderingZh, ...resilienceZh, ...overviewZh, ...routingZh, ...activeRequestsZh, ...categoryZh, ...skillsZh, ...appsZh,
   "logs.empty": "暂无事件",
   "logs.searchPlaceholder": "搜索日志（Key 名、模型、错误…）",
   "logs.noMatch": "没有匹配「{q}」的日志",
@@ -1139,7 +1140,7 @@ const en: Dict = {
   ...fieldsEn,
   ...securityEn,
   ...mappingEn,
-  ...brainRunEn, ...sessionsEn, ...orderingEn, ...resilienceEn, ...overviewEn, ...routingEn, ...activeRequestsEn, ...categoryEn, ...skillsEn,
+  ...brainRunEn, ...sessionsEn, ...orderingEn, ...resilienceEn, ...overviewEn, ...routingEn, ...activeRequestsEn, ...categoryEn, ...skillsEn, ...appsEn,
   "logs.empty": "No events yet",
   "logs.searchPlaceholder": "Search logs (key, model, error…)",
   "logs.noMatch": "No logs match “{q}”",

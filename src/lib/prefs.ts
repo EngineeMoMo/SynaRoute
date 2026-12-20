@@ -29,6 +29,7 @@ export type UserPrefs = Pick<
   | "healthProbeTestMessages"
   | "aggregateTraceEnabled"
   | "trayModelSwitchEnabled"
+  | "sidebarHiddenApps"
 >;
 
 /**
@@ -52,5 +53,6 @@ export function pickPrefs(s: AppSettings): UserPrefs {
     healthProbeTestMessages: s.healthProbeTestMessages,
     aggregateTraceEnabled: s.aggregateTraceEnabled,
     trayModelSwitchEnabled: s.trayModelSwitchEnabled,
+    sidebarHiddenApps: s.sidebarHiddenApps ?? [],
   };
 }

@@ -20,13 +20,13 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
 import type { CategoryType, EventLogEntry, ProviderKey } from "@/types";
-import { AlertTriangle, Plus, RefreshCw, X, type LucideIcon } from "lucide-react";
-import { CATEGORY_ICONS } from "@/lib/categoryIcons";
+import { AlertTriangle, Plus, RefreshCw, X } from "lucide-react";
+import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 import { EnvConflictBanner } from "@/components/EnvConflictBanner";
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
 import { RouteEmptyState } from "@/components/RouteEmptyState";
 
-function CategoryHeroIcon({ icon: Icon }: { icon: LucideIcon }) {
+function CategoryHeroIcon({ icon: Icon }: { icon: CategoryIcon }) {
   return (
     <span className="sr-category-hero__icon" aria-hidden="true">
       <Icon size={22} strokeWidth={1.8} />

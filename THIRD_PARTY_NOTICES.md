@@ -42,3 +42,36 @@ Codex 对未知模型（也就是走 SynaRoute 路由的每一个非 GPT 模型�
 这份副本**冻结在取用时的版本**。Codex 日后修改 `prompt.md`，我们不会自动跟随。
 影响面是「行为准则渐进落后」，不是断崖式失效 —— 工具的**格式契约**由 Codex 按
 `tool_mode` 在运行时自己生成，不在这份文件里。升级 Codex 支持基线时应一并重新取用。
+
+## CC Switch —— 应用品牌图标与安装命令
+
+- **文件**：`src/assets/apps/` 下的 18 个品牌图标（`antigravity.svg`、`claude.svg`、`codebuddy.svg`、`deepseek.svg`、`gemini.svg`、`githubcopilot.svg`、`grok.svg`、`hermes.png`、`kimi.svg`、`minimax.svg`、`omp.svg`、`openai.svg`、`openclaw.svg`、`opencode.svg`、`pi.svg`、`qoder.svg`、`workbuddy.svg`、`zcode.png`）
+- **来源**：<https://github.com/farion1231/cc-switch>（`origin/main`）的 `src/icons/extracted/index.ts` 内联 SVG 注册表（`src/components/shell/AppGlyph.tsx` 的图标映射）；安装命令来自同仓库 `src/config/appInstallers.json` 与 `src/components/apps/installCommands.ts`
+- **取用时间**：2026-12-20
+- **许可**：MIT License（Copyright (c) 2025 Jason Young）
+- **改动**：`kimi.svg` 里的 `currentColor` 改为 `#1783FF`（作为 `<img>` 渲染时 `currentColor` 不是有效颜色）；其余图标逐字节取用。安装命令逐字照抄，只按平台筛选 Windows 项。
+- **许可全文**：
+
+  ```
+  MIT License
+
+  Copyright (c) 2025 Jason Young
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```

@@ -18,9 +18,9 @@ import {
   FolderOpen,
   KeyRound,
   CornerDownLeft,
+  LayoutGrid,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { CATEGORY_ICONS } from "@/lib/categoryIcons";
+import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 import { Kbd } from "@/components/ui/Kbd";
 import type { CategoryType, ProviderKey } from "@/types";
 import { readProxyState, useProxyStates } from "@/lib/proxyStates";
@@ -33,7 +33,7 @@ import { openLogDir } from "@/lib/openLogDir";
 
 import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 
-const NAV_ICONS: Record<NavKey, LucideIcon> = {
+const NAV_ICONS: Record<NavKey, CategoryIcon> = {
   overview: Waypoints,
   policies: ShieldCheck,
   ...CATEGORY_ICONS,
@@ -46,12 +46,13 @@ const NAV_ICONS: Record<NavKey, LucideIcon> = {
   vendors: Building2,
   settings: Settings,
   about: UserRound,
+  apps: LayoutGrid,
 };
 
 /** 一条候选项。`run` 返回 false 表示执行失败（调用方据此不弹成功提示）。 */
 interface Item {
   id: string;
-  icon: LucideIcon;
+  icon: CategoryIcon;
   title: string;
   /** 副标题，用于说明「匹配到的是哪个字段」或补充上下文 */
   subtitle?: string;

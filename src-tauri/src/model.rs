@@ -1566,6 +1566,9 @@ pub struct AppSettings {
     /// 这是后端自管字段，避免设置页保存旧快照时意外打开或关闭本机扫描。
     #[serde(default = "default_true")]
     pub account_discovery_enabled: bool,
+    /// 「应用」页的侧栏显示开关：隐藏的分类对应的 app id 列表（空 = 全部显示）。
+    #[serde(default)]
+    pub sidebar_hidden_apps: Vec<String>,
 }
 
 
@@ -1697,6 +1700,8 @@ pub struct UserPrefs {
     pub aggregate_trace_enabled: bool,
     #[serde(default = "default_true")]
     pub tray_model_switch_enabled: bool,
+    #[serde(default)]
+    pub sidebar_hidden_apps: Vec<String>,
     // ⚠️ **带副作用的开关一律不进这里**（如 `auto_start`，它要写系统注册表；
     // `lan_exposure`，它要重建监听 socket）。
     //
@@ -1733,6 +1738,7 @@ impl UserPrefs {
         s.health_probe_test_messages = self.health_probe_test_messages;
         s.aggregate_trace_enabled = self.aggregate_trace_enabled;
         s.tray_model_switch_enabled = self.tray_model_switch_enabled;
+        s.sidebar_hidden_apps = self.sidebar_hidden_apps;
         // `auto_start` 等带副作用的开关**刻意不赋值**：它们不在 UserPrefs 里
         // （理由见该结构体末尾的注释）。别「顺手补上」——补上就等于把那类
         // 「切主题顺手改掉系统状态」的缺陷再装回来。
@@ -1754,6 +1760,7 @@ impl From<&AppSettings> for UserPrefs {
             health_probe_test_messages: s.health_probe_test_messages.clone(),
             aggregate_trace_enabled: s.aggregate_trace_enabled,
             tray_model_switch_enabled: s.tray_model_switch_enabled,
+            sidebar_hidden_apps: s.sidebar_hidden_apps.clone(),
         }
     }
 }
@@ -1787,6 +1794,7 @@ impl Default for AppSettings {
             // 老用户因此不会突然被首启向导拦住。
             onboarding_done: None,
             account_discovery_enabled: true,
+            sidebar_hidden_apps: Vec::new(),
         }
     }
 }

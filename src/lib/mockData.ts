@@ -282,7 +282,7 @@ let settings: AppSettings = {
   failoverTotalBudgetMs: 90000,
   mcpEnabled: false,
   mcpPort: 9527,
-  accountDiscoveryEnabled: true,
+  accountDiscoveryEnabled: true, sidebarHiddenApps: [],
 };
 
 // 内置厂商种子。清单本身在 mockData.vendors.ts（与 Rust 那份有跨语言判据盯着，

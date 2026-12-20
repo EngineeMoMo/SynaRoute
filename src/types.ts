@@ -557,6 +557,7 @@ export interface AppSettings {
    */
   onboardingDone?: boolean | null;
   accountDiscoveryEnabled: boolean;
+  sidebarHiddenApps?: string[]; // 「应用」页侧栏显示开关：隐藏的 app id 列表（空 = 全部显示；与 backend UserPrefs.sidebarHiddenApps 对齐）
 }
 
 /** 本机订阅账号发现的单个结果。只包含展示所需元数据，不含任何凭据。 */

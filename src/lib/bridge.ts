@@ -51,6 +51,7 @@ import type { RoutingOverview } from "./routingOverview";
 import type { CategoryPolicy, RoutingPolicyView, RoutingSaveResult, RoutingScene, RoutingSyncResult, SceneApplied, ScenePreview, SensitiveScan } from "./routingPolicies";
 import { mockBridge } from "./mockData";
 import { createSkillsApi } from "./bridge.skills";
+import { createAppsApi } from "./bridge.apps";
 import type { AgentClient, AgentSessionList } from "./agentSessions";
 import type { AgentConfigAction, AgentConfigView, ConfigAgent } from "./agentAccess";
 import type { ActiveRequest, RequestStopResult, RouteActivity } from "./activeRequests";
@@ -761,6 +762,7 @@ export const api = {
     call<void>("delete_vendor", { vendorId }, () => mockBridge.deleteVendor(vendorId)),
 
   ...createSkillsApi(call),
+  ...createAppsApi(call),
 
   // ---- 大脑聚合 V2（文件检索 + 三阶段：计划 → 预览 → 落盘） ----
   runAggregatePlan: (categoryId: CategoryType, prompt: string) =>

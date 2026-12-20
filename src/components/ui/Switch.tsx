@@ -7,6 +7,7 @@ interface SwitchProps {
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
+  "title"?: string;
 }
 
 /** 轻量开关（无第三方依赖），用于 Key 启用、聚合开关等 */

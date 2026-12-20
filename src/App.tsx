@@ -28,6 +28,7 @@ const SkillsPage = React.lazy(() => import("@/pages/SkillsPage").then((module) =
 const LogsPage = React.lazy(() => import("@/pages/LogsPage").then((module) => ({ default: module.LogsPage })));
 const SessionsPage = React.lazy(() => import("@/pages/SessionsPage").then((module) => ({ default: module.SessionsPage })));
 const UsagePage = React.lazy(() => import("@/pages/UsagePage").then((module) => ({ default: module.UsagePage })));
+const AppsPage = React.lazy(() => import("@/pages/AppsPage").then((module) => ({ default: module.AppsPage })));
 const ReliabilityPage = React.lazy(() => import("@/pages/ReliabilityPage").then((module) => ({ default: module.ReliabilityPage })));
 const SettingsPage = React.lazy(() => import("@/pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const AboutPage = React.lazy(() => import("@/pages/AboutPage").then((module) => ({ default: module.AboutPage })));
@@ -223,6 +224,7 @@ export default function App() {
     if (nav === "sessions") return <SessionsPage />;
     if (nav === "logs") return <LogsPage />;
     if (nav === "usage") return <UsagePage />;
+    if (nav === "apps") return <AppsPage onOpenCategory={handleNav} />;
     if (nav === "resilience") return <ReliabilityPage />;
     if (nav === "vendors") return <VendorPage />;
     if (nav === "settings") return <SettingsPage />;

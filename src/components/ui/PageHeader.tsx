@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { CategoryIcon } from "@/lib/categoryIcons";
 
 /**
  * 页头：图标 + 标题 + 说明 + 右侧操作区。
@@ -21,7 +21,7 @@ export function PageHeader({
   description,
   actions,
 }: {
-  icon?: LucideIcon;
+  icon?: CategoryIcon;
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
