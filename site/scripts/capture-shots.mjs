@@ -275,6 +275,22 @@ async function main() {
           if (selected) await sleep(500);
         }
 
+        // 渲染出错页（如 Vite 动态导入失败）绝不能进官网图库：2026-12-21 的 brain 截图
+        // 就是切页后固定等 900ms 直接拍，把「大脑聚合」渲染出错页带上了线。
+        // 拍之前先验正文，命中 ErrorBoundary 文案立即中止，旧文件保持不动。
+        const renderError = await cdp.evaluate(`(() => {
+          const text = document.body?.innerText ?? "";
+          if (
+            !text.includes("渲染出错") &&
+            !text.includes("Failed to fetch dynamically imported module") &&
+            !text.includes("ChunkLoadError")
+          ) return "";
+          return text.slice(0, 200);
+        })()`);
+        if (renderError) {
+          throw new Error(`「${p.nav}」渲染出错，已中止截图（未写入文件）：${renderError}`);
+        }
+
         const { data } = await cdp.send("Page.captureScreenshot", { format: "webp", quality: 90 });
         const file = join(OUT_DIR, `${p.id}-${theme}.webp`);
         writeFileSync(file, Buffer.from(data, "base64"));
