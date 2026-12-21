@@ -380,10 +380,15 @@ mod tests {
 
     #[test]
     fn hermes_uses_its_own_uninstaller_with_quoted_path() {
-        let plan = plan_uninstall("hermes", Some(r"C:\Users\a\.hermes\bin\hermes.exe"));
+        let launcher = if cfg!(windows) {
+            r"C:\Users\a\.hermes\bin\hermes.exe"
+        } else {
+            "/Users/a/.hermes/bin/hermes"
+        };
+        let plan = plan_uninstall("hermes", Some(launcher));
         let command = plan.command.expect("hermes command");
         assert!(command.contains("uninstall --yes"));
-        assert!(command.contains("hermes.exe"));
+        assert!(command.contains(if cfg!(windows) { "hermes.exe" } else { "hermes" }));
     }
 
     #[test]
