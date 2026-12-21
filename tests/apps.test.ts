@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { APP_CATEGORY, APP_NAMES, APP_ORDER, CATEGORY_APP, groupManagedApps, isAppId, visibleSidebarCategories, type ManagedApp } from "@/lib/apps";
+import { describe, expect, it, vi } from "vitest";
+import { APP_CATEGORY, APP_NAMES, APP_ORDER, CATEGORY_APP, groupManagedApps, isAppId, resolveSelectedInstallation, visibleSidebarCategories, type ManagedApp } from "@/lib/apps";
 import { createAppsApi } from "@/lib/bridge.apps";
 import { ROUTING_CATEGORIES } from "@/lib/clientCategories";
 
@@ -47,6 +47,17 @@ describe("应用页清单（与 CC Switch 的 19 个应用一一对应）", () =
     const grouped = groupManagedApps(list);
     expect(grouped.installed.map((a) => a.id)).toEqual(["claude", "kimi"]);
     expect(grouped.notInstalled.map((a) => a.id)).toEqual(["codex"]);
+  });
+
+  it("resolveSelectedInstallation 保留有效选择，失效时回退到默认副本", () => {
+    const kimi = app("kimi", true);
+    kimi.installations = ["C:/apps/kimi.exe", "C:/Users/me/.bun/bin/kimi.exe"];
+    kimi.path = kimi.installations[0];
+    expect(resolveSelectedInstallation(kimi, kimi.installations[1])).toBe(kimi.installations[1]);
+    expect(resolveSelectedInstallation(kimi, "C:/apps/missing.exe")).toBe(kimi.installations[0]);
+    expect(resolveSelectedInstallation(kimi)).toBe(kimi.installations[0]);
+    const missing = app("codex", false);
+    expect(resolveSelectedInstallation(missing, "C:/missing")).toBeNull();
   });
 
   it("APP_NAMES 与 APP_ORDER 是同一组 19 个 AppId", () => {
@@ -120,14 +131,54 @@ describe("应用页清单（与 CC Switch 的 19 个应用一一对应）", () =
     }) as unknown as Parameters<typeof createAppsApi>[0];
     const api = createAppsApi(call);
     await api.checkManagedAppUpdates();
+    await api.checkManagedAppUpdates({ kimi: "C:/Users/me/.bun/bin/kimi.exe" });
     await api.updateManagedApp("kimi");
+    await api.updateManagedApp("kimi", "C:/Users/me/.bun/bin/kimi.exe");
+    await api.getManagedAppWindowCommand("kimi", "C:/Users/me/.bun/bin/kimi.exe");
     await api.uninstallManagedApp("kimi", "C:/kimi.exe");
     await api.getAppUninstallPlan("kimi", "C:/kimi.exe");
     expect(calls).toEqual([
-      { command: "check_managed_app_updates", args: undefined },
-      { command: "update_managed_app", args: { appId: "kimi" } },
+      { command: "check_managed_app_updates", args: { paths: null } },
+      { command: "check_managed_app_updates", args: { paths: { kimi: "C:/Users/me/.bun/bin/kimi.exe" } } },
+      { command: "update_managed_app", args: { appId: "kimi", path: null } },
+      { command: "update_managed_app", args: { appId: "kimi", path: "C:/Users/me/.bun/bin/kimi.exe" } },
+      { command: "get_managed_app_window_command", args: { appId: "kimi", path: "C:/Users/me/.bun/bin/kimi.exe" } },
       { command: "uninstall_managed_app", args: { appId: "kimi", path: "C:/kimi.exe" } },
       { command: "get_app_uninstall_plan", args: { appId: "kimi", path: "C:/kimi.exe" } },
     ]);
+  });
+});
+
+describe("多副本安装（mock）", () => {
+  it("按所选副本生成窗口命令，并拒绝已失效路径", async () => {
+    vi.resetModules();
+    const { appsMock } = await import("@/lib/mockData.apps");
+    const kimi = appsMock.list().find((item) => item.id === "kimi")!;
+    expect(kimi.installations).toHaveLength(2);
+    const second = kimi.installations[1];
+    expect(appsMock.windowCommand("kimi", second)).toContain(second);
+    expect(() => appsMock.windowCommand("kimi", "C:/missing/kimi.exe")).toThrow();
+    expect(() => appsMock.openWindow("kimi", "C:/missing/kimi.exe")).toThrow();
+  });
+
+  it("按所选副本卸载只移除该副本，其它副本保留", async () => {
+    vi.resetModules();
+    const { appsMock } = await import("@/lib/mockData.apps");
+    const kimi = appsMock.list().find((item) => item.id === "kimi")!;
+    const [first, second] = kimi.installations;
+    const after = appsMock.uninstall("kimi", second);
+    expect(after.installed).toBe(true);
+    expect(after.installations).toEqual([first]);
+    expect(after.path).toBe(first);
+  });
+
+  it("按 .bun 副本选择 bun 卸载方案，并支持按副本升级", async () => {
+    vi.resetModules();
+    const { appsMock } = await import("@/lib/mockData.apps");
+    const kimi = appsMock.list().find((item) => item.id === "kimi")!;
+    const second = kimi.installations[1];
+    expect(appsMock.uninstallPlan("kimi", second).command).toContain("bun remove -g");
+    expect(appsMock.update("kimi", second).version).toBe("2.11.0");
+    expect(() => appsMock.update("kimi", "C:/missing/kimi.exe")).toThrow();
   });
 });

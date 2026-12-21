@@ -14,13 +14,15 @@ export function createAppsApi(
       call<ManagedApp>("install_managed_app", { appId, methodId }, () => appsMock.install(appId, methodId)),
     openManagedAppWindow: (appId: string, path: string | null) =>
       call<void>("open_managed_app_window", { appId, path }, () => appsMock.openWindow(appId, path)),
-    checkManagedAppUpdates: () =>
-      call<AppUpdateInfo[]>("check_managed_app_updates", undefined, () => appsMock.checkUpdates()),
-    updateManagedApp: (appId: string) =>
-      call<ManagedApp>("update_managed_app", { appId }, () => appsMock.update(appId)),
+    getManagedAppWindowCommand: (appId: string, path: string | null) =>
+      call<string | null>("get_managed_app_window_command", { appId, path }, () => appsMock.windowCommand(appId, path)),
+    checkManagedAppUpdates: (paths?: Record<string, string>) =>
+      call<AppUpdateInfo[]>("check_managed_app_updates", { paths: paths ?? null }, () => appsMock.checkUpdates()),
+    updateManagedApp: (appId: string, path: string | null = null) =>
+      call<ManagedApp>("update_managed_app", { appId, path }, () => appsMock.update(appId, path)),
     uninstallManagedApp: (appId: string, path: string | null) =>
-      call<ManagedApp>("uninstall_managed_app", { appId, path }, () => appsMock.uninstall(appId)),
+      call<ManagedApp>("uninstall_managed_app", { appId, path }, () => appsMock.uninstall(appId, path)),
     getAppUninstallPlan: (appId: string, path: string | null) =>
-      call<AppUninstallPlan>("get_app_uninstall_plan", { appId, path }, () => appsMock.uninstallPlan(appId)),
+      call<AppUninstallPlan>("get_app_uninstall_plan", { appId, path }, () => appsMock.uninstallPlan(appId, path)),
   };
 }

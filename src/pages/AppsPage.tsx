@@ -1,202 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpCircle, Download, ExternalLink, LayoutGrid, Loader2, RefreshCw, SquareTerminal, X } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
-import { AppRowMenu } from "@/components/AppRowMenu";
+import { AppSection } from "@/components/AppList";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshButton } from "@/components/ui/RefreshButton";
-import { Switch } from "@/components/ui/Switch";
 import { api } from "@/lib/bridge";
-import { APP_CATEGORY, groupManagedApps, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { APP_CATEGORY, groupManagedApps, resolveSelectedInstallation, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { openExternalUrl } from "@/lib/openExternal";
 import { persistPreferences } from "@/lib/prefsWriter";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
-
-function AppRow({
-  app,
-  opening,
-  updating,
-  update,
-  sidebarVisible,
-  sidebarLocked,
-  onInstall,
-  onOpenCategory,
-  onOpenWindow,
-  onShowWindowCommand,
-  onUpdate,
-  onUninstall,
-  onToggleSidebar,
-}: {
-  app: ManagedApp;
-  opening: boolean;
-  updating: boolean;
-  update: AppUpdateInfo | undefined;
-  sidebarVisible: boolean;
-  sidebarLocked: boolean;
-  onInstall: (app: ManagedApp) => void;
-  onOpenCategory: (category: CategoryType) => void;
-  onOpenWindow: (app: ManagedApp) => void;
-  onShowWindowCommand: (app: ManagedApp) => void;
-  onUpdate: (app: ManagedApp) => void;
-  onUninstall: (app: ManagedApp) => void;
-  onToggleSidebar: (app: ManagedApp, visible: boolean) => void;
-}) {
-  const t = useT();
-  const category = app.category;
-  const canUpdate = app.installed && update?.updateAvailable === true;
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
-      <div className="flex min-w-0 items-center gap-3">
-        <AppIcon app={app.id} size={24} />
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-sm font-semibold text-text-primary">{app.name}</h3>
-            {category && (
-              <Badge variant="outline" className="hidden shrink-0 sm:inline-flex">
-                {t("apps.routable")}
-              </Badge>
-            )}
-          </div>
-          {app.installed && app.path && (
-            <p className="mt-0.5 truncate font-mono text-[11px] text-text-secondary" title={app.path}>
-              {app.path}
-            </p>
-          )}
-          {app.installed && app.installations.length > 1 && (
-            <p className="mt-0.5 truncate text-[11px] text-warning" title={app.installations.join("\n")}>
-              {t("apps.multipleInstalls", { count: app.installations.length })} · {t("apps.multipleInstallsHint")}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="hidden text-right text-xs tabular-nums text-text-secondary sm:block">
-        {app.installed ? (app.version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}
-        {canUpdate && (
-          <div className="text-[11px] text-primary">
-            {t("apps.newVersion", { version: update?.latestVersion ?? "" })}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {canUpdate && (
-          <Button size="sm" onClick={() => onUpdate(app)} disabled={updating}>
-            {updating ? (
-              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <ArrowUpCircle size={14} aria-hidden="true" />
-            )}
-            {updating ? t("apps.updating") : t("apps.update")}
-          </Button>
-        )}
-        {app.installed && app.windowCommand && (
-          <Button size="sm" variant="outline" onClick={() => onOpenWindow(app)} disabled={opening}>
-            {opening ? (
-              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <SquareTerminal size={14} aria-hidden="true" />
-            )}
-            {app.kind === "desktop" ? t("apps.openApp") : t("apps.openTerminal")}
-          </Button>
-        )}
-        {app.installed ? (
-          <AppRowMenu
-            appName={app.name}
-            hasWindowCommand={app.windowCommand != null}
-            hasManage={category != null}
-            canUninstall={app.kind === "cli"}
-            uninstallDisabled={updating}
-            onShowWindowCommand={() => onShowWindowCommand(app)}
-            onManage={() => {
-              if (category) onOpenCategory(category);
-            }}
-            onUninstall={() => onUninstall(app)}
-          />
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => onInstall(app)}>
-            <Download size={14} aria-hidden="true" />
-            {t("apps.install")}
-          </Button>
-        )}
-        {category && (
-          <Switch
-            checked={sidebarVisible}
-            disabled={sidebarLocked}
-            onCheckedChange={(checked) => onToggleSidebar(app, checked)}
-            aria-label={t("apps.showInSidebar", { name: app.name })}
-            title={sidebarLocked ? t("apps.keepOneSidebar") : t("apps.showInSidebar", { name: app.name })}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function AppSection({
-  title,
-  apps,
-  openingId,
-  updatingId,
-  updates,
-  hiddenSidebarApps,
-  sidebarCount,
-  onInstall,
-  onOpenCategory,
-  onOpenWindow,
-  onShowWindowCommand,
-  onUpdate,
-  onUninstall,
-  onToggleSidebar,
-}: {
-  title: string;
-  apps: ManagedApp[];
-  openingId: string | null;
-  updatingId: string | null;
-  updates: Record<string, AppUpdateInfo>;
-  hiddenSidebarApps: string[];
-  sidebarCount: number;
-  onInstall: (app: ManagedApp) => void;
-  onOpenCategory: (category: CategoryType) => void;
-  onOpenWindow: (app: ManagedApp) => void;
-  onShowWindowCommand: (app: ManagedApp) => void;
-  onUpdate: (app: ManagedApp) => void;
-  onUninstall: (app: ManagedApp) => void;
-  onToggleSidebar: (app: ManagedApp, visible: boolean) => void;
-}) {
-  if (apps.length === 0) return null;
-  return (
-    <section aria-label={title} className="space-y-2">
-      <div className="flex items-center gap-2 px-1">
-        <h2 className="text-xs font-medium text-text-secondary">{title}</h2>
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
-      </div>
-      <div className="sr-panel divide-y divide-border">
-        {apps.map((app) => (
-          <AppRow
-            key={app.id}
-            app={app}
-            opening={openingId === app.id}
-            updating={updatingId === app.id}
-            update={updates[app.id]}
-            sidebarVisible={!hiddenSidebarApps.includes(app.id)}
-            sidebarLocked={sidebarCount <= 1 && !hiddenSidebarApps.includes(app.id)}
-            onInstall={onInstall}
-            onOpenCategory={onOpenCategory}
-            onOpenWindow={onOpenWindow}
-            onShowWindowCommand={onShowWindowCommand}
-            onUpdate={onUpdate}
-            onUninstall={onUninstall}
-            onToggleSidebar={onToggleSidebar}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
 
 function InstallDialog({
   app,
@@ -330,17 +148,44 @@ function InstallDialog({
 }
 
 function WindowCommandDialog({
-  app,
+  target,
   onClose,
   onOpenWindow,
 }: {
-  app: ManagedApp;
+  target: { app: ManagedApp; path: string };
   onClose: () => void;
-  onOpenWindow: (app: ManagedApp) => void;
+  onOpenWindow: (app: ManagedApp, path: string) => void;
 }) {
   const t = useT();
+  const { app, path } = target;
+  const [command, setCommand] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCommand(null);
+    setLoading(true);
+    setCopied(false);
+    setError(null);
+    void api.getManagedAppWindowCommand(app.id, path).then(
+      (next) => {
+        if (cancelled) return;
+        setCommand(next);
+        setLoading(false);
+        if (!next) setError(t("apps.windowCommandUnavailable"));
+      },
+      (cause) => {
+        if (cancelled) return;
+        setLoading(false);
+        setError(t("apps.windowCommandLoadFailed", { message: String(cause) }));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [app.id, path, t]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -351,9 +196,9 @@ function WindowCommandDialog({
   }, [onClose]);
 
   async function copy() {
-    if (!app.windowCommand) return;
+    if (!command) return;
     try {
-      await navigator.clipboard.writeText(app.windowCommand);
+      await navigator.clipboard.writeText(command);
       setCopied(true);
     } catch (cause) {
       setError(t("apps.copyFailed", { message: String(cause) }));
@@ -386,18 +231,25 @@ function WindowCommandDialog({
       </DialogHeader>
       <DialogBody className="space-y-3">
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
-        <code className="block whitespace-pre-wrap break-all rounded-control bg-background px-3 py-2.5 text-xs leading-6 text-text-primary">
-          {app.windowCommand}
-        </code>
+        {loading ? (
+          <div role="status" className="flex items-center gap-2 text-sm text-text-secondary">
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {t("common.loading")}
+          </div>
+        ) : command ? (
+          <code className="block whitespace-pre-wrap break-all rounded-control bg-background px-3 py-2.5 text-xs leading-6 text-text-primary">
+            {command}
+          </code>
+        ) : null}
       </DialogBody>
       <DialogFooter>
         <Button size="sm" variant="ghost" onClick={onClose}>
           {t("common.close")}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => void copy()}>
+        <Button size="sm" variant="outline" onClick={() => void copy()} disabled={loading || !command}>
           {copied ? t("apps.copied") : t("apps.copyCommand")}
         </Button>
-        <Button size="sm" onClick={() => onOpenWindow(app)}>
+        <Button size="sm" onClick={() => onOpenWindow(app, path)} disabled={loading || !command}>
           <SquareTerminal size={14} aria-hidden="true" />
           {t("apps.openWindow")}
         </Button>
@@ -407,15 +259,16 @@ function WindowCommandDialog({
 }
 
 function UninstallDialog({
-  app,
+  target,
   onClose,
   onUninstalled,
 }: {
-  app: ManagedApp;
+  target: { app: ManagedApp; path: string };
   onClose: () => void;
   onUninstalled: (app: ManagedApp) => void;
 }) {
   const t = useT();
+  const { app, path } = target;
   const [plan, setPlan] = useState<AppUninstallPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -423,7 +276,9 @@ function UninstallDialog({
 
   useEffect(() => {
     let cancelled = false;
-    void api.getAppUninstallPlan(app.id, app.path).then(
+    setPlan(null);
+    setError(null);
+    void api.getAppUninstallPlan(app.id, path).then(
       (next) => {
         if (!cancelled) setPlan(next);
       },
@@ -434,7 +289,7 @@ function UninstallDialog({
     return () => {
       cancelled = true;
     };
-  }, [app.id, app.path, t]);
+  }, [app.id, path, t]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -458,7 +313,7 @@ function UninstallDialog({
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.uninstallManagedApp(app.id, app.path);
+      const updated = await api.uninstallManagedApp(app.id, path);
       onUninstalled(updated);
       onClose();
     } catch (cause) {
@@ -485,6 +340,11 @@ function UninstallDialog({
             <p className="mt-0.5 text-xs leading-5 text-text-secondary">
               {t("apps.uninstallDesc", { name: app.name })}
             </p>
+            {app.installations.length > 1 && (
+              <p className="mt-0.5 truncate font-mono text-[11px] text-text-secondary" title={path}>
+                {path}
+              </p>
+            )}
           </div>
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label={t("common.close")} onClick={onClose} disabled={busy}>
@@ -553,12 +413,13 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
   const [notice, setNotice] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [installTarget, setInstallTarget] = useState<ManagedApp | null>(null);
-  const [windowCommandTarget, setWindowCommandTarget] = useState<ManagedApp | null>(null);
+  const [selectedInstallations, setSelectedInstallations] = useState<Partial<Record<AppId, string>>>({});
+  const [windowCommandTarget, setWindowCommandTarget] = useState<{ app: ManagedApp; path: string } | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [updates, setUpdates] = useState<Record<string, AppUpdateInfo>>({});
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [uninstallTarget, setUninstallTarget] = useState<ManagedApp | null>(null);
+  const [uninstallTarget, setUninstallTarget] = useState<{ app: ManagedApp; path: string } | null>(null);
   const request = useRef(0);
   const openingRef = useRef<string | null>(null);
   const updatingRef = useRef(false);
@@ -602,14 +463,32 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
     [load, t],
   );
 
+  const handleSelectInstallation = useCallback((target: ManagedApp, path: string) => {
+    setSelectedInstallations((previous) => ({ ...previous, [target.id]: path }));
+    setUpdates((previous) => {
+      if (!(target.id in previous)) return previous;
+      const next = { ...previous };
+      delete next[target.id];
+      return next;
+    });
+  }, []);
+
+  const resolveTargetPath = useCallback(
+    (target: ManagedApp, path?: string | null) =>
+      resolveSelectedInstallation(target, path ?? selectedInstallations[target.id]),
+    [selectedInstallations],
+  );
+
   const handleOpenWindow = useCallback(
-    async (target: ManagedApp) => {
+    async (target: ManagedApp, path?: string | null) => {
       if (openingRef.current) return;
+      const selected = resolveTargetPath(target, path);
+      if (!selected) return;
       openingRef.current = target.id;
       setOpeningId(target.id);
       setError(null);
       try {
-        await api.openManagedAppWindow(target.id, target.path);
+        await api.openManagedAppWindow(target.id, selected);
       } catch (cause) {
         setError(t("apps.openWindowFailed", { message: String(cause) }));
       } finally {
@@ -617,7 +496,25 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
         setOpeningId(null);
       }
     },
-    [t],
+    [resolveTargetPath, t],
+  );
+
+  const handleShowWindowCommand = useCallback(
+    (target: ManagedApp, path?: string | null) => {
+      const selected = resolveTargetPath(target, path);
+      if (!selected) return;
+      setWindowCommandTarget({ app: target, path: selected });
+    },
+    [resolveTargetPath],
+  );
+
+  const handleRequestUninstall = useCallback(
+    (target: ManagedApp, path?: string | null) => {
+      const selected = resolveTargetPath(target, path);
+      if (!selected) return;
+      setUninstallTarget({ app: target, path: selected });
+    },
+    [resolveTargetPath],
   );
 
   const handleCheckUpdates = useCallback(async () => {
@@ -625,81 +522,124 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
     checkUpdatesRef.current = true;
     setCheckingUpdates(true);
     setError(null);
+    setNotice(null);
     try {
-      const result = await api.checkManagedAppUpdates();
-      setUpdates(Object.fromEntries(result.map((item) => [item.appId, item])));
-      const count = result.filter((item) => item.updateAvailable).length;
-      setNotice(count > 0 ? t("apps.updatesFound", { count }) : t("apps.upToDate"));
+      const paths: Record<string, string> = {};
+      for (const app of apps ?? []) {
+        const selected = resolveSelectedInstallation(app, selectedInstallations[app.id]);
+        if (selected) paths[app.id] = selected;
+      }
+      const result = await api.checkManagedAppUpdates(paths);
+      const items = result.map((item) => ({
+        ...item,
+        error: item.error ? t("apps.updateCheckItemFailed", { message: item.error }) : null,
+      }));
+      setUpdates(Object.fromEntries(items.map((item) => [item.appId, item])));
+      const failures = items.filter((item) => item.error);
+      const count = items.filter((item) => item.updateAvailable).length;
+      if (failures.length > 0) {
+        setError(t("apps.updateCheckSomeFailed", { count: failures.length }));
+        if (count > 0) setNotice(t("apps.updatesFound", { count }));
+      } else {
+        setNotice(count > 0 ? t("apps.updatesFound", { count }) : t("apps.upToDate"));
+      }
     } catch (cause) {
       setError(t("apps.updateCheckFailed", { message: String(cause) }));
     } finally {
       checkUpdatesRef.current = false;
       setCheckingUpdates(false);
     }
-  }, [t]);
+  }, [apps, selectedInstallations, t]);
 
   const handleUpdate = useCallback(
-    async (target: ManagedApp) => {
+    async (target: ManagedApp, path?: string | null) => {
       if (updatingRef.current) return;
+      const selected = resolveTargetPath(target, path);
+      if (!selected) return;
       updatingRef.current = true;
       setUpdatingId(target.id);
       setError(null);
+      setNotice(null);
       try {
-        const updated = await api.updateManagedApp(target.id);
+        const updated = await api.updateManagedApp(target.id, selected);
         setUpdates((previous) => ({
           ...previous,
           [target.id]: {
             appId: target.id,
             latestVersion: previous[target.id]?.latestVersion ?? updated.version ?? null,
             updateAvailable: false,
+            error: null,
           },
         }));
         setNotice(t("apps.updateSuccess", { name: updated.name }));
         void load();
       } catch (cause) {
-        setError(t("apps.updateFailed", { name: target.name, message: String(cause) }));
+        const message = String(cause);
+        const failure = t("apps.updateFailed", { name: target.name, message });
+        setError(failure);
+        setUpdates((previous) =>
+          previous[target.id]
+            ? { ...previous, [target.id]: { ...previous[target.id], error: failure } }
+            : previous,
+        );
       } finally {
         updatingRef.current = false;
         setUpdatingId(null);
       }
     },
-    [load, t],
+    [load, resolveTargetPath, t],
   );
 
   const handleUpdateAll = useCallback(async () => {
     if (updatingRef.current) return;
-    const queued = Object.values(updates)
-      .filter((item) => item.updateAvailable)
-      .map((item) => item.appId);
+    const queued = (apps ?? []).filter((app) => updates[app.id]?.updateAvailable === true);
     if (queued.length === 0) return;
     updatingRef.current = true;
     setError(null);
+    setNotice(null);
     let done = 0;
-    for (const appId of queued) {
-      setUpdatingId(appId);
+    let failed = 0;
+    for (const app of queued) {
+      const selected = resolveTargetPath(app);
+      if (!selected) {
+        failed += 1;
+        setUpdates((previous) =>
+          previous[app.id]
+            ? { ...previous, [app.id]: { ...previous[app.id], error: t("apps.noInstallationPath") } }
+            : previous,
+        );
+        continue;
+      }
+      setUpdatingId(app.id);
       try {
-        const updated = await api.updateManagedApp(appId);
+        const updated = await api.updateManagedApp(app.id, selected);
         done += 1;
         setUpdates((previous) => ({
           ...previous,
-          [appId]: {
-            appId,
-            latestVersion: previous[appId]?.latestVersion ?? updated.version ?? null,
+          [app.id]: {
+            appId: app.id,
+            latestVersion: previous[app.id]?.latestVersion ?? updated.version ?? null,
             updateAvailable: false,
+            error: null,
           },
         }));
       } catch (cause) {
-        const name = apps?.find((app) => app.id === appId)?.name ?? appId;
-        setError(t("apps.updateFailed", { name, message: String(cause) }));
+        failed += 1;
+        const message = String(cause);
+        const failure = t("apps.updateFailed", { name: app.name, message });
+        setUpdates((previous) =>
+          previous[app.id]
+            ? { ...previous, [app.id]: { ...previous[app.id], error: failure } }
+            : previous,
+        );
       }
     }
     updatingRef.current = false;
     setUpdatingId(null);
-    if (done > 0) {
-      setNotice(t("apps.updateAllDone", { count: done }));
-      void load();
-    }
-  }, [apps, load, t, updates]);
+    if (done > 0) setNotice(t("apps.updateAllDone", { count: done }));
+    if (failed > 0) setError(t("apps.updateAllPartial", { done, failed }));
+    if (done > 0) void load();
+  }, [apps, load, resolveTargetPath, t, updates]);
 
   const handleUninstalled = useCallback(
     (updated: ManagedApp) => {
@@ -707,6 +647,13 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
         previous ? previous.map((app) => (app.id === updated.id ? updated : app)) : previous,
       );
       setUpdates((previous) => {
+        const next = { ...previous };
+        delete next[updated.id];
+        return next;
+      });
+      setSelectedInstallations((previous) => {
+        const selected = previous[updated.id];
+        if (!selected || updated.installations.includes(selected)) return previous;
         const next = { ...previous };
         delete next[updated.id];
         return next;
@@ -803,33 +750,39 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
             <AppSection
               title={t("apps.installedSection", { count: groups.installed.length })}
               apps={groups.installed}
+              selectedInstallations={selectedInstallations}
               openingId={openingId}
               updatingId={updatingId}
+              checkingUpdates={checkingUpdates}
               updates={updates}
               hiddenSidebarApps={hiddenSidebarApps}
               sidebarCount={sidebarCount}
               onInstall={setInstallTarget}
               onOpenCategory={onOpenCategory}
               onOpenWindow={handleOpenWindow}
-              onShowWindowCommand={setWindowCommandTarget}
+              onShowWindowCommand={handleShowWindowCommand}
               onUpdate={handleUpdate}
-              onUninstall={setUninstallTarget}
+              onUninstall={handleRequestUninstall}
+              onSelectInstallation={handleSelectInstallation}
               onToggleSidebar={handleToggleSidebar}
             />
             <AppSection
               title={t("apps.notInstalledSection", { count: groups.notInstalled.length })}
               apps={groups.notInstalled}
+              selectedInstallations={selectedInstallations}
               openingId={openingId}
               updatingId={updatingId}
+              checkingUpdates={checkingUpdates}
               updates={updates}
               hiddenSidebarApps={hiddenSidebarApps}
               sidebarCount={sidebarCount}
               onInstall={setInstallTarget}
               onOpenCategory={onOpenCategory}
               onOpenWindow={handleOpenWindow}
-              onShowWindowCommand={setWindowCommandTarget}
+              onShowWindowCommand={handleShowWindowCommand}
               onUpdate={handleUpdate}
-              onUninstall={setUninstallTarget}
+              onUninstall={handleRequestUninstall}
+              onSelectInstallation={handleSelectInstallation}
               onToggleSidebar={handleToggleSidebar}
             />
           </>
@@ -844,17 +797,17 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       )}
       {windowCommandTarget && (
         <WindowCommandDialog
-          app={windowCommandTarget}
+          target={windowCommandTarget}
           onClose={() => setWindowCommandTarget(null)}
-          onOpenWindow={(target) => {
+          onOpenWindow={(app, path) => {
             setWindowCommandTarget(null);
-            void handleOpenWindow(target);
+            void handleOpenWindow(app, path);
           }}
         />
       )}
       {uninstallTarget && (
         <UninstallDialog
-          app={uninstallTarget}
+          target={uninstallTarget}
           onClose={() => setUninstallTarget(null)}
           onUninstalled={handleUninstalled}
         />

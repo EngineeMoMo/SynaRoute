@@ -30,11 +30,13 @@ export interface AppInstallMethod {
   recommended: boolean;
 }
 
-/** 检查更新（npm registry latest）的结果条目。 */
+/** 检查更新（npm registry / 官方发布源）的结果条目。 */
 export interface AppUpdateInfo {
   appId: string;
   latestVersion: string | null;
   updateAvailable: boolean;
+  /** 单个应用探测失败时的原因；其余应用仍会正常返回。 */
+  error?: string | null;
 }
 
 /** 手动卸载命令（来自 CC Switch 的 Windows 卸载命令表）。 */
@@ -154,4 +156,10 @@ export function groupManagedApps(apps: ManagedApp[]): { installed: ManagedApp[];
     installed: apps.filter((app) => app.installed),
     notInstalled: apps.filter((app) => !app.installed),
   };
+}
+
+/** 多副本安装时，选中路径必须仍在当前探测结果里；否则回退到默认副本。 */
+export function resolveSelectedInstallation(app: ManagedApp, selected?: string | null): string | null {
+  if (selected && app.installations.includes(selected)) return selected;
+  return app.path ?? app.installations[0] ?? null;
 }

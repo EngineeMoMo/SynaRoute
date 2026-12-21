@@ -13,9 +13,14 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use crate::app_manager_window;
+use crate::app_manager_catalog::{
+    find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
+};
 use crate::model::CategoryType;
 use crate::proc::hidden;
 use tokio::process::Command;
+
+pub use crate::app_manager_catalog::AppKind;
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -51,238 +56,6 @@ pub struct ManagedApp {
     pub installations: Vec<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shell {
-    Cmd,
-    PowerShell,
-}
-
-#[derive(Clone, Copy)]
-struct MethodDef {
-    id: &'static str,
-    label: &'static str,
-    command: &'static str,
-    recommended: bool,
-    shell: Shell,
-}
-
-impl MethodDef {
-    /// 只运行在 Windows 上的渠道（powershell / cmd / winget / scoop）；其他平台不展示。
-    fn windows_only(&self) -> bool {
-        matches!(
-            self.id,
-            "powershell" | "cmd" | "winget" | "winget-prerelease" | "scoop" | "chocolatey"
-        )
-    }
-}
-
-const fn cmd_m(id: &'static str, label: &'static str, command: &'static str, recommended: bool) -> MethodDef {
-    MethodDef { id, label, command, recommended, shell: Shell::Cmd }
-}
-
-const fn ps_m(id: &'static str, label: &'static str, command: &'static str, recommended: bool) -> MethodDef {
-    MethodDef { id, label, command, recommended, shell: Shell::PowerShell }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AppKind {
-    Cli,
-    /// 桌面应用：走卸载注册表 + 常见安装目录探测，没有命令行可执行文件。
-    Desktop,
-}
-
-struct AppDef {
-    id: &'static str,
-    name: &'static str,
-    category: Option<CategoryType>,
-    guide_url: &'static str,
-    /// CLI：可执行文件名；Desktop：卸载注册表里的产品名。
-    binary: &'static str,
-    kind: AppKind,
-    methods: &'static [MethodDef],
-}
-
-// ---------------------------------------------------------------------------
-// 安装渠道表 —— 命令逐字来自 CC Switch 的 src/config/appInstallers.json（Windows 项）。
-// 新增渠道只加这里；install_managed_app 只接受表中存在的 (app, method)，不接受任意命令。
-// ---------------------------------------------------------------------------
-
-const CLAUDE_DESKTOP_METHODS: &[MethodDef] = &[
-    cmd_m("winget", "WinGet", "winget install --id Anthropic.Claude --exact", true),
-];
-
-const KIMI_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @moonshot-ai/kimi-code", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @moonshot-ai/kimi-code", false),
-    cmd_m("yarn", "Yarn", "yarn global add @moonshot-ai/kimi-code", false),
-    cmd_m("bun", "Bun", "bun install -g @moonshot-ai/kimi-code", false),
-    ps_m("powershell", "PowerShell", "irm https://code.kimi.com/kimi-code/install.ps1 | iex", false),
-];
-
-const CLAUDE_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @anthropic-ai/claude-code@latest --ignore-scripts=false --include=optional --allow-scripts=@anthropic-ai/claude-code", true),
-    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @anthropic-ai/claude-code", false),
-    cmd_m("bun", "Bun", "bun install -g --trust @anthropic-ai/claude-code@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://claude.ai/install.ps1 | iex", false),
-    cmd_m("cmd", "Command Prompt (CMD)", "curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd", false),
-    cmd_m("winget", "WinGet", "winget install --id Anthropic.ClaudeCode --exact", false),
-    cmd_m("scoop", "Scoop", "scoop install claude-code", false),
-];
-
-const CODEX_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @openai/codex@latest", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @openai/codex@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @openai/codex", false),
-    cmd_m("bun", "Bun", "bun install -g @openai/codex@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://chatgpt.com/codex/install.ps1 | iex", false),
-    cmd_m("winget", "WinGet", "winget install --id OpenAI.Codex --exact", false),
-    cmd_m("scoop", "Scoop", "scoop install codex", false),
-];
-
-const GEMINI_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @google/gemini-cli@latest", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @google/gemini-cli@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @google/gemini-cli", false),
-    cmd_m("bun", "Bun", "bun install -g @google/gemini-cli@latest", false),
-    cmd_m("npx", "npx", "npx @google/gemini-cli", false),
-];
-
-const GROK_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @xai-official/grok@latest --ignore-scripts=false --include=optional --allow-scripts=@xai-official/grok", true),
-    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=@xai-official/grok @xai-official/grok@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @xai-official/grok", false),
-    cmd_m("bun", "Bun", "bun install -g --trust @xai-official/grok@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://x.ai/cli/install.ps1 | iex", false),
-    cmd_m("winget", "WinGet", "winget install --id xAI.GrokBuild --exact", false),
-];
-
-const OPENCODE_METHODS: &[MethodDef] = &[
-    cmd_m("npm-modern", "npm 11.16+", "npm install -g --ignore-scripts=false --allow-scripts=@opencode/cli @opencode/cli", true),
-    cmd_m("npm-legacy", "npm ≤ 11.15", "npm install -g --ignore-scripts=false @opencode/cli", false),
-    cmd_m("bun", "Bun", "bun install -g --trust @opencode/cli", false),
-    cmd_m("yarn", "Yarn", "yarn global add @opencode/cli", false),
-    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=@opencode/cli @opencode/cli", false),
-    cmd_m("viteplus", "Vite+", "vp install -g @opencode/cli", false),
-    cmd_m("mise", "mise ≥ 2026.10.9", "mise use -g opencode", false),
-    cmd_m("winget", "WinGet", "winget install --id Anomaly.OpenCode --exact", false),
-    cmd_m("scoop", "Scoop", "scoop install opencode", false),
-    cmd_m("chocolatey", "Chocolatey", "choco install opencode", false),
-];
-
-const OPENCLAW_METHODS: &[MethodDef] = &[
-    cmd_m("npm-modern", "npm 11.16+", "npm install -g openclaw@latest --allow-scripts=openclaw", true),
-    cmd_m("npm-legacy", "npm ≤ 11.15", "npm install -g openclaw@latest", false),
-    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=openclaw openclaw@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add openclaw@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://openclaw.ai/install.ps1 | iex", false),
-];
-
-const HERMES_METHODS: &[MethodDef] = &[
-    ps_m("powershell", "PowerShell", "iex (irm https://hermes-agent.nousresearch.com/install.ps1)", true),
-];
-
-const PI_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @earendil-works/pi-coding-agent", false),
-    cmd_m("yarn", "Yarn", "yarn global add @earendil-works/pi-coding-agent", false),
-    cmd_m("bun", "Bun", "bun install -g @earendil-works/pi-coding-agent", false),
-    ps_m("powershell", "PowerShell", "irm https://pi.dev/install.ps1 | iex", false),
-];
-
-const MCODE_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @minimax-ai/code@latest --ignore-scripts=false --include=optional \"--allow-scripts=@minimax-ai/code,better-sqlite3\" --registry=https://registry.npmjs.org/", true),
-    ps_m("powershell", "PowerShell", "irm https://filecdn.minimax.chat/public/install.ps1 | iex", false),
-];
-
-const DSH_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @deepseek-ai/dsh@latest --engine-strict", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @deepseek-ai/dsh@latest", false),
-    cmd_m("bun", "Bun", "bun install -g @deepseek-ai/dsh@latest", false),
-    cmd_m("npx-webui", "npx (Web UI)", "npx @deepseek-ai/dsh web", false),
-];
-
-const AGY_METHODS: &[MethodDef] = &[
-    ps_m("powershell", "PowerShell", "irm https://antigravity.google/cli/install.ps1 | iex", true),
-];
-
-const OMP_METHODS: &[MethodDef] = &[
-    cmd_m("bun", "Bun", "bun install -g @oh-my-pi/pi-coding-agent@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://omp.sh/install.ps1 | iex", true),
-];
-
-const COPILOT_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @github/copilot@latest", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @github/copilot@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @github/copilot", false),
-    cmd_m("bun", "Bun", "bun install -g @github/copilot@latest", false),
-    cmd_m("winget", "WinGet", "winget install --id GitHub.Copilot --exact", false),
-    cmd_m("winget-prerelease", "WinGet (Prerelease)", "winget install --id GitHub.Copilot.Prerelease --exact", false),
-];
-
-const CODEBUDDY_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @tencent-ai/codebuddy-code", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @tencent-ai/codebuddy-code", false),
-    cmd_m("yarn", "Yarn", "yarn global add @tencent-ai/codebuddy-code", false),
-    cmd_m("bun", "Bun", "bun install -g @tencent-ai/codebuddy-code", false),
-    ps_m("powershell", "PowerShell", "irm https://www.codebuddy.cn/cli/install.ps1 | iex", false),
-];
-
-const QODER_METHODS: &[MethodDef] = &[
-    cmd_m("npm", "npm", "npm install -g @qoder-ai/qodercli@latest", true),
-    cmd_m("pnpm", "pnpm", "pnpm add -g @qoder-ai/qodercli@latest", false),
-    cmd_m("yarn", "Yarn", "yarn global add @qoder-ai/qodercli", false),
-    cmd_m("bun", "Bun", "bun install -g @qoder-ai/qodercli@latest", false),
-    ps_m("powershell", "PowerShell", "irm https://qoder.com/install.ps1 | iex", false),
-    cmd_m("cmd", "Command Prompt (CMD)", "curl -fsSL https://qoder.com/install.cmd -o install.cmd && install.cmd", false),
-];
-
-/// 19 个应用，顺序与 CC Switch 的默认应用顺序 / 前端 APP_ORDER 一致。
-const APPS: &[AppDef] = &[
-    AppDef { id: "claude-desktop", name: "Claude Desktop", category: Some(CategoryType::ClaudeDesktop), guide_url: "https://claude.com/download", binary: "Claude", kind: AppKind::Desktop, methods: CLAUDE_DESKTOP_METHODS },
-    AppDef { id: "kimi", name: "Kimi Code", category: Some(CategoryType::Kimi), guide_url: "https://www.kimi.com/products/download", binary: "kimi", kind: AppKind::Cli, methods: KIMI_METHODS },
-    AppDef { id: "claude", name: "Claude Code", category: Some(CategoryType::ClaudeCli), guide_url: "https://claude.com/product/claude-code", binary: "claude", kind: AppKind::Cli, methods: CLAUDE_METHODS },
-    AppDef { id: "codex", name: "Codex", category: Some(CategoryType::Codex), guide_url: "https://github.com/openai/codex/releases/latest", binary: "codex", kind: AppKind::Cli, methods: CODEX_METHODS },
-    AppDef { id: "gemini", name: "Gemini CLI", category: None, guide_url: "https://geminicli.com/docs/get-started/installation/", binary: "gemini", kind: AppKind::Cli, methods: GEMINI_METHODS },
-    AppDef { id: "grok", name: "Grok Build", category: Some(CategoryType::Grok), guide_url: "https://x.ai/build", binary: "grok", kind: AppKind::Cli, methods: GROK_METHODS },
-    AppDef { id: "opencode", name: "OpenCode", category: Some(CategoryType::OpenCode), guide_url: "https://opencode.ai/docs/#cli", binary: "opencode", kind: AppKind::Cli, methods: OPENCODE_METHODS },
-    AppDef { id: "openclaw", name: "OpenClaw", category: Some(CategoryType::OpenClaw), guide_url: "https://docs.openclaw.ai/install", binary: "openclaw", kind: AppKind::Cli, methods: OPENCLAW_METHODS },
-    AppDef { id: "hermes", name: "Hermes", category: Some(CategoryType::Hermes), guide_url: "https://hermes-agent.nousresearch.com", binary: "hermes", kind: AppKind::Cli, methods: HERMES_METHODS },
-    AppDef { id: "pi", name: "Pi", category: Some(CategoryType::Pi), guide_url: "https://pi.dev/", binary: "pi", kind: AppKind::Cli, methods: PI_METHODS },
-    AppDef { id: "mcode", name: "MiniMax Code", category: Some(CategoryType::Mcode), guide_url: "https://code.minimax.io/about", binary: "mcode", kind: AppKind::Cli, methods: MCODE_METHODS },
-    AppDef { id: "dsh", name: "DeepSeek Harness", category: None, guide_url: "https://www.deepseek.com/en/harness/", binary: "dsh", kind: AppKind::Cli, methods: DSH_METHODS },
-    AppDef { id: "agy", name: "Antigravity", category: None, guide_url: "https://antigravity.google/download#antigravity-cli", binary: "agy", kind: AppKind::Cli, methods: AGY_METHODS },
-    AppDef { id: "omp", name: "Oh My Pi", category: Some(CategoryType::Omp), guide_url: "https://github.com/can1357/oh-my-pi/releases/latest", binary: "omp", kind: AppKind::Cli, methods: OMP_METHODS },
-    AppDef { id: "copilot", name: "GitHub Copilot CLI", category: None, guide_url: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", binary: "copilot", kind: AppKind::Cli, methods: COPILOT_METHODS },
-    AppDef { id: "workbuddy", name: "WorkBuddy", category: None, guide_url: "https://www.workbuddy.cn/", binary: "WorkBuddy", kind: AppKind::Desktop, methods: &[] },
-    AppDef { id: "codebuddy", name: "CodeBuddy CLI", category: None, guide_url: "https://www.codebuddy.cn/", binary: "codebuddy", kind: AppKind::Cli, methods: CODEBUDDY_METHODS },
-    AppDef { id: "zcode", name: "ZCode", category: None, guide_url: "https://zcode.z.ai/#all-downloads", binary: "ZCode", kind: AppKind::Desktop, methods: &[] },
-    AppDef { id: "qoder", name: "Qoder CLI", category: None, guide_url: "https://qoder.com/", binary: "qodercli", kind: AppKind::Cli, methods: QODER_METHODS },
-];
-
-fn find_app(id: &str) -> Option<&'static AppDef> {
-    APPS.iter().find(|app| app.id == id)
-}
-
-fn find_method(app: &AppDef, method_id: &str) -> Option<&'static MethodDef> {
-    app.methods.iter().find(|method| method.id == method_id)
-}
-
-fn methods_for(app: &AppDef) -> Vec<AppInstallMethod> {
-    app.methods
-        .iter()
-        .filter(|method| cfg!(windows) || !method.windows_only())
-        .map(|method| AppInstallMethod {
-            id: method.id.to_string(),
-            label: method.label.to_string(),
-            command: method.command.to_string(),
-            recommended: method.recommended,
-        })
-        .collect()
-}
-
-
 // ---------------------------------------------------------------------------
 // Tauri 命令
 // ---------------------------------------------------------------------------
@@ -295,7 +68,11 @@ pub async fn list_managed_apps() -> Result<Vec<ManagedApp>, String> {
 #[tauri::command]
 pub async fn install_managed_app(app_id: String, method_id: String) -> Result<ManagedApp, String> {
     let def = find_app(&app_id).ok_or_else(|| format!("未知应用：{app_id}"))?;
-    let method = find_method(def, &method_id).ok_or_else(|| format!("未知安装方式：{method_id}"))?;
+    let method = find_method(def, &method_id)
+        .ok_or_else(|| format!("当前平台不支持该安装方式：{method_id}"))?;
+    if !visible_methods(def).iter().any(|visible| visible.id == method.id) {
+        return Err(format!("当前平台不支持该安装方式：{method_id}"));
+    }
 
     let mut command = install_command(method);
     let output = run_with_timeout(&mut command, INSTALL_TIMEOUT)
@@ -324,15 +101,29 @@ pub async fn install_managed_app(app_id: String, method_id: String) -> Result<Ma
 #[tauri::command]
 pub async fn open_managed_app_window(app_id: String, path: Option<String>) -> Result<(), String> {
     let def = find_app(&app_id).ok_or_else(|| format!("未知应用：{app_id}"))?;
-    // 列表带回来的 path 还是文件就直接用（不再重跑 19 个目录的探测与 `--version`）；
-    // 已失效（升级/卸载后）才回退到只定位、不探版本的轻量探测。
-    let located = match path {
-        Some(path) if Path::new(&path).is_file() => PathBuf::from(path),
-        _ => locate_app(def)
-            .await
-            .ok_or_else(|| format!("未检测到 {}，请先安装或重新检测。", def.name))?,
-    };
+    // 只接受当前确实探测到的副本路径，避免前端传入任意可执行文件被启动。
+    let located = locate_selected_app(def, path.as_deref())
+        .await
+        .ok_or_else(|| {
+            if path.is_some() {
+                format!("所选 {} 安装副本已失效，请重新检测。", def.name)
+            } else {
+                format!("未检测到 {}，请先安装或重新检测。", def.name)
+            }
+        })?;
     app_manager_window::launch_app_window(def.kind, &located).await
+}
+
+#[tauri::command]
+pub async fn get_managed_app_window_command(
+    app_id: String,
+    path: Option<String>,
+) -> Result<Option<String>, String> {
+    let def = find_app(&app_id).ok_or_else(|| format!("未知应用：{app_id}"))?;
+    let located = locate_selected_app(def, path.as_deref())
+        .await
+        .ok_or_else(|| format!("所选 {} 安装副本已失效，请重新检测。", def.name))?;
+    Ok(app_manager_window::window_command(def.kind, &located))
 }
 
 fn install_command(method: &MethodDef) -> Command {
@@ -422,11 +213,17 @@ pub(crate) async fn detect_app(app_id: &str) -> Option<ManagedApp> {
     Some(detect_one(def, &cli_search_dirs().await).await)
 }
 
-/// 只定位、不跑 `--version`：`open_managed_app_window` 的 path 失效时回退用。
-async fn locate_app(def: &AppDef) -> Option<PathBuf> {
-    match def.kind {
-        AppKind::Cli => find_cli_path(def, &cli_search_dirs().await),
-        AppKind::Desktop => detect_desktop(def.binary).map(|(path, _)| path),
+/// 只定位、不跑 `--version`。传入的 path 必须是当前探测到的副本，否则视为已失效。
+async fn locate_selected_app(def: &AppDef, requested: Option<&str>) -> Option<PathBuf> {
+    let paths: Vec<PathBuf> = match def.kind {
+        AppKind::Cli => find_cli_paths(def, &cli_search_dirs().await),
+        AppKind::Desktop => detect_desktop(def.binary).into_iter().map(|(path, _)| path).collect(),
+    };
+    match requested {
+        Some(requested) => paths
+            .into_iter()
+            .find(|path| same_path_text(&path.to_string_lossy(), requested)),
+        None => paths.into_iter().next(),
     }
 }
 
@@ -435,8 +232,13 @@ fn find_cli_paths(def: &AppDef, dirs: &[PathBuf]) -> Vec<PathBuf> {
     for dir in dirs {
         for name in exe_candidates(def.binary) {
             let candidate = dir.join(&name);
-            if candidate.is_file() && !out.iter().any(|known| same_path(known, &candidate)) {
-                out.push(candidate);
+            if !candidate.is_file() {
+                continue;
+            }
+            let resolved = resolve_nvm_windows_proxy(def.binary, &candidate, dirs)
+                .unwrap_or(candidate);
+            if !out.iter().any(|known| same_path(known, &resolved)) {
+                out.push(resolved);
             }
         }
     }
@@ -444,11 +246,79 @@ fn find_cli_paths(def: &AppDef, dirs: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_ascii_lowercase() == b.to_string_lossy().to_ascii_lowercase()
+    same_path_text(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
-fn find_cli_path(def: &AppDef, dirs: &[PathBuf]) -> Option<PathBuf> {
-    find_cli_paths(def, dirs).into_iter().next()
+pub(crate) fn normalize_path_text(path: &str) -> String {
+    let normalized = path.trim().replace('\\', "/");
+    let normalized = normalized.trim_end_matches('/').to_string();
+    if cfg!(windows) {
+        normalized.to_ascii_lowercase()
+    } else {
+        normalized
+    }
+}
+
+pub(crate) fn same_path_text(a: &str, b: &str) -> bool {
+    normalize_path_text(a) == normalize_path_text(b)
+}
+
+/// 多副本安装时只允许前端选择本次探测到的路径；未传时使用列表里的默认副本。
+pub(crate) fn select_installation(app: &ManagedApp, requested: Option<&str>) -> Result<String, String> {
+    if let Some(requested) = requested {
+        if app.installations.iter().any(|path| same_path_text(path, requested)) {
+            return Ok(requested.to_string());
+        }
+        return Err(format!("所选 {} 安装副本已失效，请重新检测。", app.name));
+    }
+    app.path
+        .clone()
+        .ok_or_else(|| format!("{} 尚未安装。", app.name))
+}
+
+#[cfg(windows)]
+fn resolve_nvm_windows_proxy(binary: &str, launcher: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if !launcher
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        return None;
+    }
+    let root = launcher.parent()?.parent()?;
+    let proxy = root.join("proxy.exe");
+    let real = std::fs::canonicalize(launcher).unwrap_or_else(|_| launcher.to_path_buf());
+    let len = std::fs::metadata(&real).ok()?.len();
+    if len == 0 || len > 64 * 1024 * 1024 || std::fs::metadata(&proxy).ok()?.len() != len {
+        return None;
+    }
+    if std::fs::read(&real).ok()? != std::fs::read(&proxy).ok()? {
+        return None;
+    }
+    let mut targets = std::fs::read_dir(root.join("installs"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir())
+        .filter_map(|dir| {
+            exe_candidates(binary)
+                .into_iter()
+                .map(|name| dir.join(name))
+                .find(|path| path.is_file())
+        });
+    let target = match (targets.next(), targets.next()) {
+        (Some(target), None) => target,
+        _ => return None,
+    };
+    let target_dir = std::fs::canonicalize(target.parent()?).ok()?;
+    let dir = dirs
+        .iter()
+        .find(|dir| std::fs::canonicalize(dir).ok().as_ref() == Some(&target_dir))?;
+    Some(dir.join(target.file_name()?))
+}
+
+#[cfg(not(windows))]
+fn resolve_nvm_windows_proxy(_binary: &str, _launcher: &Path, _dirs: &[PathBuf]) -> Option<PathBuf> {
+    None
 }
 
 async fn detect_cli(def: &AppDef, dirs: &[PathBuf]) -> Option<(PathBuf, Option<String>, Vec<String>)> {
@@ -474,7 +344,7 @@ fn exe_candidates(binary: &str) -> Vec<String> {
     vec![binary.to_string()]
 }
 
-async fn probe_version(program: &Path) -> Option<String> {
+pub(crate) async fn probe_version(program: &Path) -> Option<String> {
     let mut command = hidden(program);
     command.arg("--version");
     let output = run_with_timeout(&mut command, VERSION_TIMEOUT).await.ok()?;
@@ -536,11 +406,17 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
     if let Some(home) = dirs::home_dir() {
         for relative in [
             ".local/bin",
+            ".local/share/pnpm",
+            ".local/share/mise/shims",
+            ".local/share/fnm/aliases/default/bin",
             ".npm-global/bin",
             ".npm-global",
+            ".pnpm-global",
             ".yarn/bin",
             ".bun/bin",
             ".volta/bin",
+            ".cargo/bin",
+            ".nix-profile/bin",
             "n/bin",
             ".opencode/bin",
             ".grok/bin",
@@ -550,6 +426,9 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
             ".pi/agent/bin",
             ".minimax-code",
             ".minimax-code/bin",
+            ".codex/bin",
+            ".claude/local",
+            ".hermes/bin",
             "scoop/shims",
             "bin",
         ] {
@@ -574,6 +453,11 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
             "agy/bin",
             "codebuddy/bin",
             "GitHubCopilotCLI",
+            "Microsoft/WinGet/Links",
+            "dsh/bin",
+            "kimi-code/bin",
+            "qoder/bin",
+            "omp/bin",
         ] {
             out.push(local.join(relative));
         }
@@ -589,6 +473,9 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
         ("OPENCODE_INSTALL_DIR", ""),
         ("XDG_BIN_DIR", ""),
         ("PI_CODING_AGENT_DIR", "bin"),
+        ("HOMEBREW_PREFIX", "bin"),
+        ("MACPORTS_PREFIX", "bin"),
+        ("FNM_DIR", "aliases/default/bin"),
     ] {
         if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
             let mut path = PathBuf::from(value);
@@ -608,20 +495,38 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
         }
     }
     if let Some(program_data) = std::env::var_os("ProgramData") {
-        out.push(PathBuf::from(program_data).join("scoop").join("shims"));
+        out.push(PathBuf::from(&program_data).join("scoop").join("shims"));
+        out.push(PathBuf::from(&program_data).join("chocolatey").join("bin"));
     }
     for key in ["NVM_HOME", "NVM_SYMLINK", "NVM_DIR"] {
         if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
             let root = PathBuf::from(&value);
             out.push(root.clone());
+            out.push(root.join(".shim"));
+            out.push(root.join(".nodejs"));
             push_nvm_versions(&root, &mut out);
             if let Some(parent) = root.parent() {
                 push_nvm_versions(parent, &mut out);
             }
         }
     }
+    if let Some(profiles) = std::env::var_os("NIX_PROFILES") {
+        for profile in std::env::split_paths(&profiles) {
+            out.push(profile.join("bin"));
+        }
+    }
     if cfg!(windows) {
         out.push(PathBuf::from(r"C:\Program Files\nodejs"));
+    }
+    if cfg!(target_os = "macos") {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
+            out.push(PathBuf::from(dir));
+        }
+    }
+    if cfg!(target_os = "linux") {
+        for dir in ["/usr/local/bin", "/usr/bin", "/opt/local/bin"] {
+            out.push(PathBuf::from(dir));
+        }
     }
 
     // npm 自己的 prefix 最权威，但 npm 可能不在 PATH 上，失败不致命。
@@ -638,24 +543,31 @@ async fn cli_search_dirs() -> Vec<PathBuf> {
         }
     }
 
-    out.dedup();
-    out
+    let mut unique: Vec<PathBuf> = Vec::with_capacity(out.len());
+    for dir in out {
+        if !unique.iter().any(|known| same_path(known, &dir)) {
+            unique.push(dir);
+        }
+    }
+    unique
 }
 
 fn push_nvm_versions(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
+    for base in [root.to_path_buf(), root.join("installs")] {
+        let Ok(entries) = std::fs::read_dir(&base) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.starts_with('v') {
+                continue;
+            }
+            out.push(path.join("node_global"));
+            out.push(path.join("bin"));
+            out.push(path);
         }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with('v') {
-            continue;
-        }
-        out.push(path.join("node_global"));
-        out.push(path.join("bin"));
-        out.push(path);
     }
 }
 
@@ -819,7 +731,35 @@ fn desktop_default_exes(product_name: &str) -> Vec<PathBuf> {
     out
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn detect_desktop(product_name: &str) -> Option<(PathBuf, Option<String>)> {
+    let mut dirs = vec![PathBuf::from("/Applications")];
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join("Applications"));
+    }
+    let bundle_name = format!("{product_name}.app");
+    for dir in dirs {
+        let bundle = dir.join(&bundle_name);
+        let plist = bundle.join("Contents/Info.plist");
+        if plist.is_file() {
+            return Some((bundle, macos_plist_version(&plist)));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn macos_plist_version(plist: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(plist).ok()?;
+    let key = "<key>CFBundleShortVersionString</key>";
+    let rest = &text[text.find(key)? + key.len()..];
+    let start = rest.find("<string>")? + "<string>".len();
+    let end = rest[start..].find("</string>")?;
+    let version = rest[start..start + end].trim();
+    (!version.is_empty()).then(|| version.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn detect_desktop(_product_name: &str) -> Option<(PathBuf, Option<String>)> {
     None
 }
@@ -957,10 +897,12 @@ mod tests {
     }
 
     #[test]
-    fn windows_only_channels_are_hidden_elsewhere() {
-        assert!(MethodDef { id: "powershell", label: "", command: "", recommended: false, shell: Shell::PowerShell }.windows_only());
-        assert!(MethodDef { id: "winget", label: "", command: "", recommended: false, shell: Shell::Cmd }.windows_only());
-        assert!(!MethodDef { id: "npm", label: "", command: "", recommended: false, shell: Shell::Cmd }.windows_only());
+    fn visible_methods_follow_the_current_platform() {
+        let claude = find_app("claude").expect("claude");
+        let methods = visible_methods(claude);
+        assert!(!methods.is_empty());
+        assert!(methods.iter().all(|method| method.platforms.contains(&crate::app_manager_catalog::current_platform())));
+        assert!(methods.iter().filter(|method| method.recommended).count() <= 1);
     }
 
     #[tokio::test]
@@ -985,6 +927,7 @@ mod tests {
             command: r#"echo --allow-scripts="a,b""#,
             recommended: false,
             shell: Shell::Cmd,
+            platforms: &[crate::app_manager_catalog::Platform::Windows],
         };
         let mut command = install_command(&method);
         let output = run_with_timeout(&mut command, Duration::from_secs(10)).await.unwrap();

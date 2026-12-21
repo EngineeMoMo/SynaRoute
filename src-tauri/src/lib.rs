@@ -19,7 +19,7 @@ mod mcp;
 pub mod native_acceptance;
 mod model;
 mod notification;
-mod agent_access; mod app_manager; mod app_manager_window; mod app_manager_lifecycle;
+mod agent_access; mod app_manager; mod app_manager_window; mod app_manager_lifecycle; mod app_manager_catalog; mod app_manager_updates; mod app_manager_plan; mod app_manager_plan_command; mod app_manager_releases; mod app_manager_uninstall;
 mod portable;
 mod pricing;
 mod proc;
@@ -1328,7 +1328,7 @@ pub fn run() {
             set_proxy_port,
             apply_tool_config,
             get_tool_config_preview,
-            agent_access::agent_config, app_manager::list_managed_apps, app_manager::install_managed_app, app_manager::open_managed_app_window, app_manager_lifecycle::check_managed_app_updates, app_manager_lifecycle::update_managed_app, app_manager_lifecycle::uninstall_managed_app, app_manager_lifecycle::get_app_uninstall_plan,
+            agent_access::agent_config, app_manager::list_managed_apps, app_manager::install_managed_app, app_manager::open_managed_app_window, app_manager::get_managed_app_window_command, app_manager_lifecycle::check_managed_app_updates, app_manager_lifecycle::update_managed_app, app_manager_lifecycle::uninstall_managed_app, app_manager_lifecycle::get_app_uninstall_plan,
             restore_tool_config,
             switch_to_official,
             list_events,

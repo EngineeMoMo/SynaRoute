@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "synaroute"
-version = "0.1.127"
+version = "0.1.128"
 dependencies = [
  "aes-gcm",
  "argon2",
