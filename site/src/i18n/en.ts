@@ -48,6 +48,7 @@ export const en: Dict = {
   "nav.home": "Home",
   "nav.brain": "Brain",
   "nav.features": "Features",
+  "nav.apps": "Apps",
   "nav.screenshots": "Screenshots",
   "nav.download": "Download",
   "nav.docs": "Docs",
@@ -270,6 +271,31 @@ export const en: Dict = {
   "brain.screenshotAlt":
     "Brain aggregation settings: member list, final decider, merge strategy, concurrency and timeout",
 
+  // ---------- App management spotlight ----------
+  "apps.badge": "App management",
+  "apps.title": "Your AI apps, managed in the same place",
+  "apps.subtitle":
+    "See installation status, version and path for 19 common clients, with install methods and official icons aligned with CC Switch. Multiple copies, window commands, updates and uninstalls all live on one page.",
+  "apps.cap.catalog.title": "One app catalogue",
+  "apps.cap.catalog.desc":
+    "See installation status, version and path for 19 common clients, grouped into installed and not installed; icons and install methods align with CC Switch.",
+  "apps.cap.install.title": "Install commands, ready to use",
+  "apps.cap.install.desc":
+    "The install dialog lists available npm, pnpm, bun, Yarn, WinGet, Homebrew and other channels with the exact command — copy it or run it from the app.",
+  "apps.cap.multi.title": "Switch between installations",
+  "apps.cap.multi.desc":
+    "Pick a copy when a client is installed in several places. Opening a window, checking updates, upgrading and uninstalling all act on that path; a stale copy prompts a rescan.",
+  "apps.cap.window.title": "Window commands",
+  "apps.cap.window.desc":
+    "Generate a window command for the selected copy, whether CLI or desktop app. The dialog supports copying, direct launch, loading and error states.",
+  "apps.cap.updates.title": "Updates, upgrades and uninstall",
+  "apps.cap.updates.desc":
+    "Check each app for available updates and upgrade in bulk without one failure blocking the rest. Upgrades and uninstalls verify path and install ownership, with copyable commands as the fallback.",
+  "apps.cta": "Download SynaRoute",
+  "apps.screenshotAlt":
+    "App management view: installed and not-installed apps, with two Kimi Code installations and a copy selector",
+  "apps.screenshotNote": "Browser preview screenshot with sample data.",
+
   // ---------- Screenshots ----------
   "screenshots.title": "A look at the app",
   "screenshots.subtitle":
@@ -299,6 +325,8 @@ export const en: Dict = {
   "screenshots.policies.desc": "Manage scenes, session affinity, intent routing and sensitive-content checks, with a preview before applying.",
   "screenshots.sessions.title": "Codex session management",
   "screenshots.sessions.desc": "Search local conversation history, inspect providers and models, then archive, delete or export Markdown.",
+  "screenshots.apps.title": "App management",
+  "screenshots.apps.desc": "See local app status, versions and install paths, and switch copies when a client is installed more than once.",
 
   // ---------- Download ----------
   "download.title": "Download",

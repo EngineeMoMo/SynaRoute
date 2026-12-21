@@ -68,6 +68,14 @@ export const screenshots: Screenshot[] = [
     height: SHOT_HEIGHT,
   },
   {
+    id: "apps",
+    i18nPrefix: "screenshots.apps",
+    light: "/screenshots/apps-light.webp",
+    dark: "/screenshots/apps-dark.webp",
+    width: SHOT_WIDTH,
+    height: SHOT_HEIGHT,
+  },
+  {
     id: "brain",
     i18nPrefix: "screenshots.brain",
     light: "/screenshots/brain-light.webp",

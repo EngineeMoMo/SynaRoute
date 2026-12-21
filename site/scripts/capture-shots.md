@@ -1,6 +1,6 @@
 # 产品截图采集步骤
 
-官网的 8 张截图取自**桌面应用的浏览器预览模式**，不是真机运行截图。
+官网截图取自**桌面应用的浏览器预览模式**，不是真机运行截图。
 
 这样做的原因：预览模式走 `src/lib/mockData.ts` 的示例数据（`relay.example.com`、
 `GLM5.1 → opus-4-7` 之类），界面是真的、数据是假的，不含真实密钥或私有厂商地址。
@@ -13,6 +13,10 @@
 ## 最新界面图（2026-11-28）
 
 补充路由总览、路由策略和 Codex 会话管理三组明暗截图。路由策略图固定展示「敏感内容」标签页，便于读者看到已经实现的检查选项与本地试扫入口。
+
+## 应用管理截图（2026-12-20）
+
+补充「应用」页明暗截图，画面同时包含已安装 / 未安装分组、官方图标和 Kimi Code 的两处安装副本提示，用于官网的应用管理专区与界面一览。
 
 ## 采集
 
@@ -36,6 +40,7 @@
    | 路由总览 | `overview-light.webp` | `overview-dark.webp` |
    | 路由策略（敏感内容） | `policies-light.webp` | `policies-dark.webp` |
    | Codex 会话管理 | `sessions-light.webp` | `sessions-dark.webp` |
+   | 应用管理 | `apps-light.webp` | `apps-dark.webp` |
    | 大脑聚合 | `brain-light.webp` | `brain-dark.webp` |
    | 运行日志 | `logs-light.webp` | `logs-dark.webp` |
    | 设置 | `settings-light.webp` | `settings-dark.webp` |
@@ -43,6 +48,9 @@
 
 4. 全部放进 `site/public/screenshots/`。如果使用 `capture-shots.mjs`，脚本会同时为每张图生成
    `-720.webp` 移动端候选图；手工替换截图时也要同步生成这组文件。
+
+   只重拍其中一页时可设置 `CAPTURE_ONLY`，例如 `CAPTURE_ONLY=apps node site/scripts/capture-shots.mjs`
+   （PowerShell 先执行 `$env:CAPTURE_ONLY='apps'`）。不设置时仍按整套重拍。
 
 ## 采集前的检查
 

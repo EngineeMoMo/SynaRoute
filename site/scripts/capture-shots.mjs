@@ -1,6 +1,6 @@
 // 采集官网用的产品截图。
 //
-// 为什么自己写 CDP 客户端：本机没有 playwright/puppeteer，而只为拍 10 张图去装一个
+// 为什么自己写 CDP 客户端：本机没有 playwright/puppeteer，而只为拍这一组图去装一个
 // 会下载整套浏览器的依赖不划算。系统已装 Chrome，直接用它的远程调试协议即可，
 // 零新增依赖。
 //
@@ -32,6 +32,7 @@ const SCALE = 2;
 /** 要拍的页面：侧栏按钮的可见文字 → 输出文件名前缀 */
 const PAGES = [
   { nav: "Claude CLI", id: "category" },
+  { nav: "应用", id: "apps" },
   { nav: "路由总览", id: "overview" },
   { nav: "路由策略", id: "policies" },
   { nav: "Codex 会话", id: "sessions" },
@@ -40,6 +41,10 @@ const PAGES = [
   { nav: "厂商管理", id: "vendors" },
   { nav: "设置", id: "settings" },
 ];
+
+// 可选地只重拍某几张：CAPTURE_ONLY=apps 或 CAPTURE_ONLY=apps,sessions
+// 不设置时保持原有行为，整套重拍。
+const ONLY = new Set((process.env.CAPTURE_ONLY ?? "").split(",").filter(Boolean));
 
 const CHROME_CANDIDATES = [
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -190,7 +195,10 @@ async function main() {
 
     // 必须确认是预览模式，否则可能连的是真实后端、画面里有真实数据
     const isMock = await cdp.evaluate(
-      `document.body.innerText.includes('浏览器预览模式') || document.body.innerText.includes('browser preview')`
+      `!!document.querySelector('[title*="浏览器预览模式"], [title*="Browser preview mode"]') || ` +
+        `document.body.innerText.includes('浏览器预览模式') || ` +
+        `document.body.innerText.includes('Browser preview mode') || ` +
+        `document.body.innerText.includes('模拟数据') || document.body.innerText.includes('Mock data')`
     );
     if (!isMock) {
       throw new Error("未检测到浏览器预览模式，停止截图");
@@ -224,11 +232,15 @@ async function main() {
     // 软件本身带这么一条提示。上面已经用它验过是 mock 数据，验完即可藏。
     await cdp.evaluate(`(() => {
       const s = document.createElement('style');
-      s.textContent = '.fixed.bottom-3.left-1\\\\/2 { display: none !important; }';
+      s.textContent = '[title*="浏览器预览模式"], [title*="Browser preview mode"] { display: none !important; }';
       document.head.appendChild(s);
     })()`);
 
     let count = 0;
+    const pages = ONLY.size ? PAGES.filter((p) => ONLY.has(p.id)) : PAGES;
+    if (ONLY.size > 0 && pages.length === 0) {
+      throw new Error(`CAPTURE_ONLY 未匹配任何页面: ${[...ONLY].join(",")}`);
+    }
     for (const theme of ["light", "dark"]) {
       // 直接切 <html> 的 dark 类：这是应用 applyTheme 的最终效果（Tailwind darkMode:class），
       // 比去点具体的主题控件稳 —— 控件长什么样会随 UI 改版变化，这个类不会。
@@ -237,7 +249,7 @@ async function main() {
           `document.documentElement.classList.contains('dark')`
       );
 
-      for (const p of PAGES) {
+      for (const p of pages) {
         const clicked = await cdp.evaluate(`(() => {
           const btns = [...document.querySelectorAll('button, a')];
           const el = btns.find(b => b.textContent.trim() === ${JSON.stringify(p.nav)});

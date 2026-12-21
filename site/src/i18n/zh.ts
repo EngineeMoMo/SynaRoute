@@ -49,6 +49,7 @@ export const zh: Dict = {
   "nav.home": "首页",
   "nav.brain": "大脑聚合",
   "nav.features": "功能",
+  "nav.apps": "应用管理",
   "nav.screenshots": "产品截图",
   "nav.download": "下载",
   "nav.docs": "使用文档",
@@ -296,6 +297,30 @@ export const zh: Dict = {
   "brain.ctaMcp": "作为 MCP 工具接入",
   "brain.screenshotAlt": "大脑聚合配置界面：参与成员列表、最终决策者、聚合策略与并发超时设置",
 
+  // ---------- 应用管理专区 ----------
+  "apps.badge": "应用管理",
+  "apps.title": "常用 AI 应用，也在同一个地方管理",
+  "apps.subtitle":
+    "集中查看 19 个常用客户端的安装状态、版本与路径，安装方式和官方图标与 CC Switch 对齐。多副本、窗口命令、更新和卸载都收进一个页面。",
+  "apps.cap.catalog.title": "统一应用目录",
+  "apps.cap.catalog.desc":
+    "集中显示 19 个常用客户端的安装状态、版本与路径，已安装和未安装分组呈现；图标与安装方式对齐 CC Switch。",
+  "apps.cap.install.title": "安装命令可复制可执行",
+  "apps.cap.install.desc":
+    "安装弹窗列出 npm、pnpm、bun、Yarn、WinGet、Homebrew 等可用渠道和实际命令，可复制，也可直接在应用内执行。",
+  "apps.cap.multi.title": "多副本安装切换",
+  "apps.cap.multi.desc":
+    "同一客户端有多处安装时可先选副本；打开窗口、检查更新、升级与卸载都只作用于所选路径，副本失效会提示重新检测。",
+  "apps.cap.window.title": "窗口打开命令",
+  "apps.cap.window.desc":
+    "按所选副本实时生成窗口命令，区分 CLI 与桌面应用；弹窗支持复制、直接打开，并显示加载与失败状态。",
+  "apps.cap.updates.title": "更新、升级与卸载",
+  "apps.cap.updates.desc":
+    "逐个应用检查可用版本并支持批量升级，单个失败不影响其它应用。升级与卸载会校验路径和安装归属，无法自动处理时提供可复制命令。",
+  "apps.cta": "下载 SynaRoute",
+  "apps.screenshotAlt": "应用管理界面：已安装与未安装应用分组，Kimi Code 显示两处安装副本及副本选择器",
+  "apps.screenshotNote": "浏览器预览截图，数据为示例数据。",
+
   // ---------- 截图 ----------
   "screenshots.title": "界面一览",
   "screenshots.subtitle": "以下截图取自软件的浏览器预览模式，数据为示例数据。点击可放大。",
@@ -321,6 +346,8 @@ export const zh: Dict = {
   "screenshots.policies.desc": "管理场景、会话保持、意图选模与敏感内容检查，并在应用前预览变化。",
   "screenshots.sessions.title": "Codex 会话管理",
   "screenshots.sessions.desc": "搜索本地历史会话，检查 provider 与模型，归档、删除或导出 Markdown。",
+  "screenshots.apps.title": "应用管理",
+  "screenshots.apps.desc": "集中查看本机应用状态、版本与安装路径；同一客户端有多处安装时可切换副本。",
 
   // ---------- 下载 ----------
   "download.title": "下载",

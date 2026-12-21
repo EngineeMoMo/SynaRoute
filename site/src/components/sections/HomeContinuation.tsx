@@ -1,6 +1,7 @@
 import { BrainSpotlight } from "@/components/sections/BrainSpotlight";
 import { Features } from "@/components/sections/Features";
 import { RoutingCapabilities } from "@/components/sections/RoutingCapabilities";
+import { AppsSpotlight } from "@/components/sections/AppsSpotlight";
 import { Screenshots } from "@/components/sections/Screenshots";
 import { Downloads } from "@/components/sections/Downloads";
 import { GettingStarted } from "@/components/sections/GettingStarted";
@@ -14,6 +15,7 @@ export function HomeContinuation() {
       <BrainSpotlight />
       <Features />
       <RoutingCapabilities />
+      <AppsSpotlight />
       <Screenshots />
       <Downloads />
       <GettingStarted />
