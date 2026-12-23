@@ -38,6 +38,7 @@ fn both() -> SkillTargets {
     SkillTargets {
         claude_cli: true,
         codex: true,
+        ..SkillTargets::default()
     }
 }
 
@@ -292,7 +293,7 @@ fn update_rolls_back_source_and_first_deployment_if_external_second_target_diffe
     let source = skill(temp.path(), "demo", "old");
     let external = manager.target_root(Target::Codex).join("demo");
     ensure_root(external.parent().unwrap()).unwrap();
-    copy_skill(&source, &external).unwrap();
+    copy_skill(&source, &external, Scope::Content).unwrap();
     let installed = manager
         .install(
             &source,
@@ -378,7 +379,7 @@ fn migration_moves_only_owned_skills_and_rolls_back_on_collision() {
         location: StorageLocation::Agents,
         sync_method: SyncMethod::Copy,
     };
-    assert!(manager.settings(settings.clone()).is_err());
+    assert!(manager.settings(settings.clone(), None).is_err());
     assert!(!shared.join("demo").exists());
     assert!(manager.data.join("skills/demo").exists());
     assert_eq!(hash(&conflict).unwrap(), before);
@@ -387,16 +388,15 @@ fn migration_moves_only_owned_skills_and_rolls_back_on_collision() {
         StorageLocation::App
     );
     fs::rename(&conflict, shared.join("unmanaged")).unwrap();
-    manager.settings(settings).unwrap();
+    manager.settings(settings, None).unwrap();
     assert!(shared.join("demo/SKILL.md").exists());
     assert!(!manager.data.join("skills/demo").exists());
     assert!(shared.join("unmanaged").exists());
-    manager
-        .settings(StorageSettings {
-            location: StorageLocation::App,
-            sync_method: SyncMethod::Copy,
-        })
-        .unwrap();
+    let back = StorageSettings {
+        location: StorageLocation::App,
+        sync_method: SyncMethod::Copy,
+    };
+    manager.settings(back, None).unwrap();
     assert!(manager.data.join("skills/demo").exists());
     assert!(shared.join("unmanaged").exists());
 }
@@ -428,57 +428,40 @@ fn managed_link_targets_must_be_direct_and_absolute() {
     }
 }
 
+/// 「自动」与「链接」都不需要管理员权限，更新主副本后各工具立即看到新内容。
 #[test]
-fn auto_sync_falls_back_and_explicit_symlink_is_atomic() {
+fn automatic_and_link_modes_both_deploy_links_that_follow_updates() {
     let (temp, manager) = fixture();
     let source = skill(temp.path(), "demo", "body");
-    manager.settings(StorageSettings::default()).unwrap();
-    let installed = manager
-        .install(&source, "demo", both(), None, None)
-        .unwrap();
-    assert!(installed.deployments.values().all(|deployment| [
-        SyncMethod::Copy,
-        SyncMethod::Symlink
-    ]
-    .contains(&deployment.method)));
-    let result = manager.settings(StorageSettings {
-        location: StorageLocation::App,
-        sync_method: SyncMethod::Symlink,
-    });
-    match result {
-        Ok(()) => {
-            let current = manager.load().unwrap().skills[0].clone();
-            assert!(current
-                .deployments
-                .values()
-                .all(|deployment| deployment.method == SyncMethod::Symlink));
-            let incoming = skill(temp.path(), "new", "updated");
-            manager.update(&current, &incoming).unwrap();
-            assert_eq!(
-                fs::read_to_string(
-                    manager
-                        .target_root(Target::Codex)
-                        .join("demo/scripts/example.txt")
-                )
-                .unwrap(),
-                "updated"
-            );
-        }
-        Err(error) => {
-            assert!(error.to_string().contains("软链接"));
-            assert_eq!(
-                manager.load().unwrap().settings.sync_method,
-                SyncMethod::Auto
-            );
-        }
-    }
-    manager
-        .settings(StorageSettings {
+    for (method, content) in [(SyncMethod::Auto, "first"), (SyncMethod::Symlink, "second")] {
+        let settings = StorageSettings {
+            location: StorageLocation::App,
+            sync_method: method,
+        };
+        manager.settings(settings, None).unwrap();
+        let installed = manager
+            .install(&source, "demo", both(), None, None)
+            .unwrap();
+        assert_eq!(installed.deployments.len(), 2);
+        assert!(installed
+            .deployments
+            .values()
+            .all(|deployment| deployment.method == SyncMethod::Symlink));
+        let incoming = skill(temp.path(), "new", content);
+        manager.update(&installed, &incoming).unwrap();
+        let deployed = manager
+            .target_root(Target::Codex)
+            .join("demo/scripts/example.txt");
+        assert_eq!(fs::read_to_string(deployed).unwrap(), content);
+
+        let settings = StorageSettings {
             location: StorageLocation::App,
             sync_method: SyncMethod::Copy,
-        })
-        .unwrap();
-    manager.uninstall(&installed.id).unwrap();
+        };
+        manager.settings(settings, None).unwrap();
+        assert!(!is_link(&manager.target_root(Target::Codex).join("demo")));
+        manager.uninstall(&installed.id).unwrap();
+    }
     assert!(source.exists());
 }
 
@@ -502,12 +485,11 @@ fn storage_alias_and_source_links_are_rejected_when_os_supports_links() {
         &manager.home.join(".agents/skills"),
     )
     .unwrap();
-    assert!(manager
-        .settings(StorageSettings {
-            location: StorageLocation::Agents,
-            sync_method: SyncMethod::Copy
-        })
-        .is_err());
+    let settings = StorageSettings {
+        location: StorageLocation::Agents,
+        sync_method: SyncMethod::Copy,
+    };
+    assert!(manager.settings(settings, None).is_err());
     assert!(manager.data.join("skills/demo").exists());
 }
 

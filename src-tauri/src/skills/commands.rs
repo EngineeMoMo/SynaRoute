@@ -9,17 +9,30 @@ pub async fn get_skill_catalog() -> AppResult<SkillCatalog> {
 }
 
 #[tauri::command]
-pub async fn import_skill(source_path: String, targets: SkillTargets) -> AppResult<SkillCatalog> {
+pub async fn import_skill(
+    source_path: String,
+    targets: SkillTargets,
+    adopt: Option<bool>,
+) -> AppResult<SkillCatalog> {
     local(move |manager| {
-        let path = PathBuf::from(source_path);
-        check_ancestors(&path)?;
-        let directory = path
-            .file_name()
-            .ok_or_else(|| invalid("Skill 目录名不能为空"))?
-            .to_string_lossy()
-            .to_string();
-        manager.install(&path, &directory, targets, None, None)?;
+        manager.import(&PathBuf::from(source_path), targets, adopt.unwrap_or(false))?;
         manager.catalog()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn import_skills(
+    paths: Vec<String>,
+    targets: SkillTargets,
+    adopt: bool,
+) -> AppResult<BatchResult> {
+    if paths.len() > MAX_FILES {
+        return Err(invalid("批量操作数量超过限制"));
+    }
+    local(move |manager| {
+        let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        Ok(manager.import_all(&paths, &targets, adopt))
     })
     .await
 }
@@ -32,6 +45,15 @@ pub async fn set_skill_target(
 ) -> AppResult<SkillCatalog> {
     local(move |manager| {
         manager.set_target(&id, &target, enabled)?;
+        manager.catalog()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn adopt_skill_target(id: String, target: String) -> AppResult<SkillCatalog> {
+    local(move |manager| {
+        manager.adopt(&id, &target)?;
         manager.catalog()
     })
     .await
@@ -239,20 +261,23 @@ async fn remote_changes(
                         .root
                         .join(relative_path(&expected.source.as_ref().unwrap().path)?);
                     let remote_hash = hash(&path)?;
+                    // 旧版记下的哈希把忽略项也算在内，不能只比字符串
+                    let differs = |content: &std::path::Path, recorded: &str| {
+                        content_matches(content, recorded).map(|same| !same)
+                    };
                     let manifest = manager.load()?;
                     let current = manifest
                         .skills
                         .iter()
                         .find(|skill| skill.id == expected.id)
                         .ok_or_else(|| invalid("Skill 已被卸载"))?;
-                    let current_hash =
-                        hash(&manager.root(&manifest.settings).join(&current.directory))?;
+                    let managed = manager.root(&manifest.settings).join(&current.directory);
                     let update = UpdateInfo {
                         id: expected.id.clone(),
                         current_hash: current.content_hash.clone(),
-                        remote_hash: remote_hash.clone(),
-                        available: remote_hash != current.content_hash,
-                        local_modified: current_hash != current.content_hash,
+                        available: differs(&path, &current.content_hash)?,
+                        local_modified: differs(&managed, &current.content_hash)?,
+                        remote_hash,
                     };
                     if apply {
                         if update.available {
@@ -304,7 +329,7 @@ pub async fn batch_skills(
         if ids.len() > MAX_FILES {
             return Err(invalid("批量操作数量超过限制"));
         }
-        if !["enable", "disable", "uninstall"].contains(&action.as_str()) {
+        if !["enable", "disable", "adopt", "uninstall"].contains(&action.as_str()) {
             return Err(invalid("不支持的批量操作"));
         }
         let mut result = BatchResult::default();
@@ -313,11 +338,11 @@ pub async fn batch_skills(
             let outcome = if action == "uninstall" {
                 manager.uninstall(&id).map(|_| ())
             } else {
-                manager.set_target(
-                    &id,
-                    target.as_deref().ok_or_else(|| invalid("请选择目标工具"))?,
-                    action == "enable",
-                )
+                let target = target.as_deref().ok_or_else(|| invalid("请选择目标工具"))?;
+                match action.as_str() {
+                    "adopt" => manager.adopt(&id, target),
+                    _ => manager.set_target(&id, target, action == "enable"),
+                }
             };
             match outcome {
                 Ok(()) => result.completed.push(id),
@@ -332,22 +357,40 @@ pub async fn batch_skills(
     .await
 }
 
+/// 列出同步会做的改动，不写任何文件。不带设置时按当前设置计算。
 #[tauri::command]
-pub async fn save_skill_storage_settings(settings: StorageSettings) -> AppResult<SkillCatalog> {
+pub async fn preview_skill_sync(settings: Option<StorageSettings>) -> AppResult<SyncPreview> {
     local(move |manager| {
-        manager.settings(settings)?;
+        let settings = match settings {
+            Some(settings) => settings,
+            None => manager.load()?.settings,
+        };
+        manager.preview(&settings)
+    })
+    .await
+}
+
+/// `expected` 是用户确认过的那次预览的指纹；目录在那之后变过就拒绝执行。
+#[tauri::command]
+pub async fn save_skill_storage_settings(
+    settings: StorageSettings,
+    expected: Option<String>,
+) -> AppResult<SkillCatalog> {
+    local(move |manager| {
+        manager.settings(settings, expected.as_deref())?;
         manager.catalog()
     })
     .await
 }
 
 #[tauri::command]
-pub async fn resync_skills_to_apps() -> AppResult<SkillCatalog> {
-    local(|manager| {
-        manager.settings(manager.load()?.settings)?;
-        manager.catalog()
-    })
-    .await
+pub async fn resync_skills_to_apps(expected: Option<String>) -> AppResult<BatchResult> {
+    local(move |manager| manager.resync(expected.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn diagnose_skills() -> AppResult<super::doctor::DoctorReport> {
+    local(|manager| manager.diagnose()).await
 }
 
 #[tauri::command]

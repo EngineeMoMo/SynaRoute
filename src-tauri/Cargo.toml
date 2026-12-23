@@ -107,6 +107,9 @@ windows = { version = "0.58", features = [
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_Storage_FileSystem",
+  # Skills 同步用的目录联接（junction），见 `skills/link.rs`。只开 feature，不新增 crate。
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
   # 删掉用户级环境变量之后广播 WM_SETTINGCHANGE。**不广播这个功能就等于不工作**：
   # Explorer 缓存着一份环境块，从它启动的新进程继承那份缓存，于是「移除」按钮在用户
   # 重新登录之前看起来毫无效果。见 `tools/env_conflicts.rs::broadcast_env_change`。

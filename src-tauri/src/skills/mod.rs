@@ -1,16 +1,23 @@
 pub mod commands;
+mod doctor;
 pub mod export;
 mod files;
+mod link;
 mod manager;
 mod model;
 mod ownership;
+mod plan;
 mod remote;
+mod sync;
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod export_tests;
+
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod security_regression_tests;

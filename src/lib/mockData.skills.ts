@@ -1,11 +1,14 @@
 import type {
-  DiscoverableSkill, ManagedSkill, SkillBackupEntry, SkillBatchResult, SkillCatalog,
-  SkillDiscoveryResult, SkillRepo, SkillStorageSettings, SkillTarget, SkillTargets,
+  DiscoverableSkill, ManagedSkill, SkillBackupEntry, SkillBatchResult, SkillCatalog, SkillDiscoveryResult, SkillDoctorReport,
+  SkillRepo, SkillRoot, SkillStorageSettings, SkillSyncPreview, SkillTarget, SkillTargets, UnmanagedSkill,
 } from "@/types";
-import { skillRepoKey } from "./skills";
+import { noTargets, SKILL_TARGETS, skillRepoKey, targetEnabled, withTarget } from "./skills";
 
 const clone = <Value,>(value: Value): Value => JSON.parse(JSON.stringify(value));
-const emptyTargets = (): SkillTargets => ({ claudeCli: false, codex: false });
+const baseName = (path: string) => path.split(/[\\/]/).pop() || "local-skill";
+const root = (target: SkillTarget, path: string): SkillRoot => ({ target, path, status: "ready", reason: null, available: true, copyOnly: target === "antigravity" });
+const original = (directory: string, target: SkillTarget, home: string): UnmanagedSkill =>
+  ({ directory, name: directory, description: "Browser preview", foundIn: [target], path: `C:/Users/demo/${home}/skills/${directory}` });
 
 export function createSkillsMock() {
   let repos: SkillRepo[] = [{ host: "github.com", owner: "anthropics", name: "skills", branch: "main", enabled: true }];
@@ -15,16 +18,18 @@ export function createSkillsMock() {
     readmeUrl: "https://github.com/anthropics/skills", installs: 1200, searchHint: false,
   }));
   let catalog: SkillCatalog = {
-    skills: [], unmanaged: [{ directory: "local-notes", name: "Local Notes", description: "Browser preview", foundIn: ["claude-cli"], path: "C:/Users/demo/.claude/skills/local-notes" }],
-    roots: [{ target: "claude-cli", path: "C:/Users/demo/.claude/skills" }, { target: "codex", path: "C:/Users/demo/.codex/skills" }],
+    skills: [], unmanaged: [original("local-notes", "claude-cli", ".claude"), original("release-checklist", "codex", ".codex")],
+    roots: [root("claude-cli", "C:/Users/demo/.claude/skills"), root("codex", "C:/Users/demo/.codex/skills"), root("antigravity", "C:/Users/demo/.gemini/config/skills")],
     settings: { location: "app", syncMethod: "auto" }, storagePath: "C:/Users/demo/SynaRoute/skills", warnings: [],
   };
   let backups: SkillBackupEntry[] = [];
+  /** 工具目录里还留着的原目录，导入后不会消失 */
+  const originals = new Map(catalog.unmanaged.map((entry) => [entry.directory, entry.foundIn]));
   const install = (directory: string, targets: SkillTargets, remote?: DiscoverableSkill): ManagedSkill => {
     if (catalog.skills.some((skill) => skill.directory.toLowerCase() === directory.toLowerCase())) throw new Error(`Skill already exists: ${directory}`);
     const skill: ManagedSkill = {
       id: crypto.randomUUID(), name: remote?.name ?? directory, description: remote?.description ?? "Browser preview",
-      directory, managedPath: `${catalog.storagePath}/${directory}`, targets: clone(targets), externalTargets: emptyTargets(),
+      directory, managedPath: `${catalog.storagePath}/${directory}`, targets: clone(targets), externalTargets: noTargets(),
       contentHash: "preview-v1", installedAt: Date.now(), updatedAt: Date.now(), source: remote?.source ?? null,
       readmeUrl: remote?.readmeUrl ?? null, localModified: false, syncErrors: {}, deployments: {},
     };
@@ -42,14 +47,32 @@ export function createSkillsMock() {
     if (!skill) throw new Error("Skill not found");
     return skill;
   };
-  install("code-review", { claudeCli: true, codex: true }, discovered[0]);
+  const enable = (skill: ManagedSkill, target: SkillTarget, enabled: boolean) => {
+    const kept = originals.get(skill.directory)?.includes(target) ?? false;
+    if (!enabled && kept) throw new Error("The original folder is not managed by SynaRoute");
+    skill.targets = withTarget(skill.targets, target, enabled);
+    skill.externalTargets = withTarget(skill.externalTargets, target, enabled && kept);
+  };
+  const adopt = (skill: ManagedSkill, target: SkillTarget) => {
+    backup(skill, "adopt");
+    originals.set(skill.directory, (originals.get(skill.directory) ?? []).filter((item) => item !== target));
+    enable(skill, target, true);
+  };
+  const importOne = (path: string, targets: SkillTargets, takeOver: boolean) => {
+    const skill = install(baseName(path), noTargets());
+    for (const target of SKILL_TARGETS) if (targetEnabled(targets, target)) enable(skill, target, true);
+    if (takeOver) for (const target of originals.get(skill.directory) ?? []) adopt(skill, target);
+  };
+  install("code-review", { ...noTargets(), claudeCli: true, codex: true }, discovered[0]);
   const api = {
     async getSkillCatalog() { return clone(catalog); },
-    async importSkill(path: string, targets: SkillTargets) { install(path.split(/[\\/]/).pop() || "local-skill", targets); return clone(catalog); },
-    async setSkillTarget(id: string, target: SkillTarget, enabled: boolean) {
-      find(id).targets[target === "codex" ? "codex" : "claudeCli"] = enabled;
-      return clone(catalog);
+    async importSkill(path: string, targets: SkillTargets, takeOver = false) { importOne(path, targets, takeOver); return clone(catalog); },
+    async importSkills(paths: string[], targets: SkillTargets, takeOver: boolean): Promise<SkillBatchResult> {
+      for (const path of paths) importOne(path, targets, takeOver);
+      return { completed: [...paths], skipped: [], failures: [] };
     },
+    async setSkillTarget(id: string, target: SkillTarget, enabled: boolean) { enable(find(id), target, enabled); return clone(catalog); },
+    async adoptSkillTarget(id: string, target: SkillTarget) { adopt(find(id), target); return clone(catalog); },
     async uninstallSkill(id: string) {
       const entry = backup(find(id), "uninstall");
       catalog.skills = catalog.skills.filter((skill) => skill.id !== id);
@@ -87,11 +110,12 @@ export function createSkillsMock() {
       }
       return { completed, skipped: [], failures: [] };
     },
-    async batchSkills(ids: string[], action: "enable" | "disable" | "uninstall", target: SkillTarget | null): Promise<SkillBatchResult> {
+    async batchSkills(ids: string[], action: "enable" | "disable" | "adopt" | "uninstall", target: SkillTarget | null): Promise<SkillBatchResult> {
       const result: SkillBatchResult = { completed: [], skipped: [], failures: [] };
       for (const id of ids) {
         try {
           if (action === "uninstall") await api.uninstallSkill(id);
+          else if (target && action === "adopt") adopt(find(id), target);
           else if (target) await api.setSkillTarget(id, target, action === "enable");
           else throw new Error("Target required");
           result.completed.push(id);
@@ -104,7 +128,32 @@ export function createSkillsMock() {
       for (const skill of catalog.skills) skill.managedPath = `${catalog.storagePath}/${skill.directory}`;
       return clone(catalog);
     },
-    async resyncSkillsToApps() { return clone(catalog); },
+    async previewSkillSync(settings: SkillStorageSettings | null): Promise<SkillSyncPreview> {
+      const next = settings ?? catalog.settings;
+      const changed = next.location !== catalog.settings.location || next.syncMethod !== catalog.settings.syncMethod;
+      const items = catalog.skills.flatMap((skill) => SKILL_TARGETS
+        .filter((target) => targetEnabled(skill.targets, target) && !targetEnabled(skill.externalTargets, target))
+        .map((target) => ({ id: skill.id, directory: skill.directory, target, action: "update" as const, detail: null })));
+      return { items: changed ? items : items.slice(0, 1), skippedTargets: [], movesLibrary: next.location !== catalog.settings.location, token: "preview" };
+    },
+    async resyncSkillsToApps(): Promise<SkillBatchResult> {
+      return { completed: ["code-review · claude-cli"], skipped: [], failures: [] };
+    },
+    async diagnoseSkills(): Promise<SkillDoctorReport> {
+      return {
+        issues: [
+          { code: "brokenLink", severity: "error", target: "codex", directory: "old-tool", action: null, detail: "C:/Users/demo/other/old-tool" },
+          { code: "outOfSync", severity: "warning", target: "claude-cli", directory: "code-review", action: "update", detail: null },
+          { code: "linkInCopyTarget", severity: "warning", target: "antigravity", directory: "shared-notes", action: null, detail: "C:/Users/demo/.agents/skills/shared-notes" },
+        ],
+        entries: [
+          { target: "claude-cli", name: "code-review", kind: "link", managed: true, linkTo: `${catalog.storagePath}/code-review` },
+          { target: "codex", name: "old-tool", kind: "brokenLink", managed: false, linkTo: "C:/Users/demo/other/old-tool" },
+          { target: "antigravity", name: "shared-notes", kind: "link", managed: false, linkTo: "C:/Users/demo/.agents/skills/shared-notes" },
+        ],
+        sharedNames: [],
+      };
+    },
     async getSkillBackups() { return { backups: clone(backups), failures: [] }; },
     async restoreSkillBackup(id: string, targets: SkillTargets) {
       const entry = backups.find((entry) => entry.backupId === id);

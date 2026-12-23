@@ -30,6 +30,7 @@ fn fixture() -> (TempDir, Manager, ManagedSkill, PathBuf) {
             SkillTargets {
                 claude_cli: true,
                 codex: true,
+                ..SkillTargets::default()
             },
             None,
             None,
@@ -62,7 +63,7 @@ fn export_roundtrips_skill_folder_without_changing_managed_state() {
         fs::read(manager.data.join("skills.json")).unwrap(),
         manifest
     );
-    for target in TARGETS {
+    for target in [Target::ClaudeCli, Target::Codex] {
         assert_eq!(
             hash(&manager.target_root(target).join("demo")).unwrap(),
             hash(&source).unwrap()
@@ -124,12 +125,11 @@ fn export_protects_source_and_target_directories_and_requires_zip_extension() {
 fn export_rechecks_protected_roots_after_storage_changes() {
     let (_temporary, manager, skill, _source) = fixture();
     let archive = export::build(&manager, &skill.id).unwrap();
-    manager
-        .settings(StorageSettings {
-            location: StorageLocation::Agents,
-            sync_method: SyncMethod::Copy,
-        })
-        .unwrap();
+    let settings = StorageSettings {
+        location: StorageLocation::Agents,
+        sync_method: SyncMethod::Copy,
+    };
+    manager.settings(settings, None).unwrap();
     let root = manager.root(&manager.load().unwrap().settings);
     let destination = root.join("demo").join("export.zip");
     assert!(archive.save(&manager, &destination).is_err());

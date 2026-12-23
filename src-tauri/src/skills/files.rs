@@ -1,3 +1,4 @@
+pub use super::link::link_dir;
 use super::model::SyncMethod;
 use crate::error::{AppError, AppResult};
 use sha2::{Digest, Sha256};
@@ -8,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use tempfile::TempDir;
 
 pub const MARKER: &str = "SKILL.md";
+pub const STAGING_PREFIX: &str = ".synaroute-skill-";
 pub const MAX_FILES: usize = 10_000;
 pub const MAX_UNMANAGED_ENTRIES: usize = 10_000;
 pub const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -121,9 +123,23 @@ pub fn ensure_root(path: &Path) -> AppResult<()> {
     Ok(())
 }
 
+/// 解析到真实路径；尚未创建的末尾几段原样接回去，这样检查重叠时不必先把目录建出来。
+fn resolved(path: &Path) -> AppResult<PathBuf> {
+    for ancestor in path.ancestors() {
+        if let Ok(real) = ancestor.canonicalize() {
+            return Ok(real.join(path.strip_prefix(ancestor).unwrap_or(Path::new(""))));
+        }
+    }
+    Err(invalid(format!("无法解析目录：{}", path.display())))
+}
+
+pub fn same_place(left: &Path, right: &Path) -> AppResult<bool> {
+    Ok(resolved(left)? == resolved(right)?)
+}
+
 pub fn distinct(left: &Path, right: &Path) -> AppResult<()> {
-    let left = left.canonicalize()?;
-    let right = right.canonicalize()?;
+    let left = resolved(left)?;
+    let right = resolved(right)?;
     if left.starts_with(&right) || right.starts_with(&left) {
         return Err(invalid("Skill 主副本、迁移目录与目标工具目录不能重叠"));
     }
@@ -203,9 +219,29 @@ pub fn parse_metadata(text: &str, fallback: &str) -> (String, Option<String>) {
     )
 }
 
+/// 遍历范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// 技能本身的内容：同步、比较和导出都用它。
+    Content,
+    /// 目录里的全部文件：备份与迁移不能丢东西；忽略规则上线前写下的哈希也按这个口径。
+    All,
+}
+
+/// 运行或浏览技能时自己长出来的东西。技能自带的 Python 脚本跑一次就会生成 `__pycache__`，
+/// Finder 打开目录会写 `.DS_Store`；算进哈希就会把没动过的副本误判成「已被修改」。
+fn ignored(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        ".git" | "__pycache__" | ".ds_store" | "thumbs.db" | "desktop.ini"
+    ) || name.ends_with(".pyc")
+}
+
 fn walk(
     root: &Path,
     current: &Path,
+    scope: Scope,
     files: &mut Vec<PathBuf>,
     total: &mut u64,
     entries: &mut usize,
@@ -216,6 +252,9 @@ fn walk(
     }
     for entry in fs::read_dir(current)? {
         let entry = entry?;
+        if scope == Scope::Content && ignored(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
         *entries += 1;
         if *entries > MAX_FILES {
             return Err(invalid("Skill 文件数量超过限制"));
@@ -233,7 +272,7 @@ fn walk(
         }
         let metadata = entry.metadata()?;
         if metadata.is_dir() {
-            walk(root, &path, files, total, entries, depth + 1)?;
+            walk(root, &path, scope, files, total, entries, depth + 1)?;
         } else if metadata.is_file() {
             *total = total
                 .checked_add(metadata.len())
@@ -250,9 +289,13 @@ fn walk(
 }
 
 pub fn files_in(path: &Path) -> AppResult<Vec<PathBuf>> {
+    files_within(path, Scope::Content)
+}
+
+pub fn files_within(path: &Path, scope: Scope) -> AppResult<Vec<PathBuf>> {
     validate_skill(path)?;
     let mut files = Vec::new();
-    walk(path, path, &mut files, &mut 0, &mut 0, 0)?;
+    walk(path, path, scope, &mut files, &mut 0, &mut 0, 0)?;
     files.sort_by_key(|file| {
         file.strip_prefix(path)
             .unwrap()
@@ -262,43 +305,22 @@ pub fn files_in(path: &Path) -> AppResult<Vec<PathBuf>> {
     Ok(files)
 }
 
-pub fn hash(path: &Path) -> AppResult<String> {
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 65536];
-    for file in files_in(path)? {
-        digest.update(
-            file.strip_prefix(path)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/")
-                .as_bytes(),
-        );
-        digest.update([0]);
-        let mut source = File::open(file)?.take(MAX_FILE + 1);
-        let mut size = 0;
-        loop {
-            let count = source.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            size += count as u64;
-            if size > MAX_FILE {
-                return Err(invalid("Skill 文件在读取时超过限制"));
-            }
-            digest.update(&buffer[..count]);
-        }
-        digest.update([0]);
-    }
-    Ok(format!("{:x}", digest.finalize()))
+/// 同一份内容的两种哈希，一次读盘算完。`plain` 是清单一直在用的口径；`secure` 带长度，
+/// 不会被「把一个文件拆成两个」这类改动骗过，判断能不能删除时以它为准。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Digests {
+    pub plain: String,
+    pub secure: String,
 }
 
-pub fn secure_hash(path: &Path) -> AppResult<String> {
-    let files = files_in(path)?;
-    let mut digest = Sha256::new();
+pub fn digests(path: &Path, scope: Scope) -> AppResult<Digests> {
+    let files = files_within(path, scope)?;
+    let mut plain = Sha256::new();
+    let mut secure = Sha256::new();
     let mut buffer = [0u8; 65536];
     let mut total = 0u64;
-    digest.update(b"SynaRoute/skills/tree-hash/v1\0");
-    digest.update((files.len() as u64).to_be_bytes());
+    secure.update(b"SynaRoute/skills/tree-hash/v1\0");
+    secure.update((files.len() as u64).to_be_bytes());
     for file in files {
         let relative = file
             .strip_prefix(path)
@@ -306,8 +328,10 @@ pub fn secure_hash(path: &Path) -> AppResult<String> {
             .to_string_lossy()
             .replace('\\', "/");
         let relative = relative.as_bytes();
-        digest.update((relative.len() as u64).to_be_bytes());
-        digest.update(relative);
+        plain.update(relative);
+        plain.update([0]);
+        secure.update((relative.len() as u64).to_be_bytes());
+        secure.update(relative);
 
         let mut source = File::open(file)?;
         let expected_size = source.metadata()?.len();
@@ -317,7 +341,7 @@ pub fn secure_hash(path: &Path) -> AppResult<String> {
         if expected_size > MAX_FILE || total > MAX_TOTAL {
             return Err(invalid("Skill 大小超过限制"));
         }
-        digest.update(expected_size.to_be_bytes());
+        secure.update(expected_size.to_be_bytes());
         let mut size = 0u64;
         loop {
             let count = source.read(&mut buffer)?;
@@ -330,17 +354,47 @@ pub fn secure_hash(path: &Path) -> AppResult<String> {
             if size > expected_size || size > MAX_FILE {
                 return Err(invalid("Skill 文件在读取时发生变化"));
             }
-            digest.update(&buffer[..count]);
+            plain.update(&buffer[..count]);
+            secure.update(&buffer[..count]);
         }
         if size != expected_size {
             return Err(invalid("Skill 文件在读取时发生变化"));
         }
+        plain.update([0]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(Digests {
+        plain: format!("{:x}", plain.finalize()),
+        secure: format!("{:x}", secure.finalize()),
+    })
 }
 
-pub fn copy_skill(source: &Path, destination: &Path) -> AppResult<()> {
-    let files = files_in(source)?;
+pub fn hash(path: &Path) -> AppResult<String> {
+    Ok(digests(path, Scope::Content)?.plain)
+}
+
+pub fn secure_hash(path: &Path) -> AppResult<String> {
+    Ok(digests(path, Scope::Content)?.secure)
+}
+
+/// 目录里有没有被忽略的文件。没有时两种口径结果相同，不必再算一遍。
+pub fn has_ignored(path: &Path) -> bool {
+    match (files_in(path), files_within(path, Scope::All)) {
+        (Ok(content), Ok(all)) => content.len() != all.len(),
+        _ => false,
+    }
+}
+
+/// 目录内容是否就是 `recorded` 描述的那份。旧版写下的哈希把忽略项也算了进去，两种口径都认，
+/// 否则升级后凡是带 `.DS_Store` 的技能都会显示「本地已修改」并拒绝更新。
+pub fn content_matches(path: &Path, recorded: &str) -> AppResult<bool> {
+    if hash(path)? == recorded {
+        return Ok(true);
+    }
+    Ok(has_ignored(path) && digests(path, Scope::All).is_ok_and(|legacy| legacy.plain == recorded))
+}
+
+pub fn copy_skill(source: &Path, destination: &Path, scope: Scope) -> AppResult<()> {
+    let files = files_within(source, scope)?;
     fs::create_dir(destination)?;
     for file in files {
         let target = destination.join(file.strip_prefix(source).unwrap());
@@ -350,18 +404,47 @@ pub fn copy_skill(source: &Path, destination: &Path) -> AppResult<()> {
     Ok(())
 }
 
-pub fn link_dir(source: &Path, destination: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        std::os::windows::fs::symlink_dir(source, destination)
-    }
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(source, destination)
-    }
+/// 重命名失败多半是目录里有文件正被打开。Windows 把「被占用」和「没有权限」报成同一个错误，
+/// 分不开，所以话只说到「可能」。
+fn move_dir(from: &Path, to: &Path, subject: &Path) -> AppResult<()> {
+    fs::rename(from, to).map_err(|error| {
+        let busy = matches!(
+            error.kind(),
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+        ) || (cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)));
+        if busy {
+            invalid(format!(
+                "目录可能正被占用或没有写入权限，请关闭正在使用它的工具后重试：{}（{error}）",
+                subject.display()
+            ))
+        } else {
+            error.into()
+        }
+    })
 }
 
-fn remove_entry(path: &Path) -> AppResult<()> {
+/// 临时目录放在技能目录的上一级：工具会扫描技能目录，放在里面可能被当成技能读到半成品。
+/// 但技能目录可能是单独挂载的（容器里常见），跨挂载点不能 `rename`，所以先拿空目录试一次。
+fn staging_for(parent: &Path) -> AppResult<TempDir> {
+    let builder = || {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(STAGING_PREFIX);
+        builder
+    };
+    if let Some(Ok(staging)) = parent.parent().map(|outer| builder().tempdir_in(outer)) {
+        let probe = staging.path().join("probe");
+        let landing = parent.join(staging.path().file_name().unwrap_or_default());
+        if fs::create_dir(&probe).is_ok()
+            && fs::rename(&probe, &landing).is_ok()
+            && fs::remove_dir(&landing).is_ok()
+        {
+            return Ok(staging);
+        }
+    }
+    Ok(builder().tempdir_in(parent)?)
+}
+
+pub fn remove_entry(path: &Path) -> AppResult<()> {
     if !exists(path) {
         return Ok(());
     }
@@ -412,13 +495,27 @@ impl Transaction {
         source: Option<&Path>,
         method: SyncMethod,
     ) -> AppResult<SyncMethod> {
+        self.place(destination, source, method, Scope::Content)
+    }
+
+    /// 迁移主副本：连同被忽略的文件一起搬，随后旧目录会被删除。
+    pub fn relocate(&mut self, destination: &Path, source: &Path) -> AppResult<()> {
+        self.place(destination, Some(source), SyncMethod::Copy, Scope::All)?;
+        Ok(())
+    }
+
+    fn place(
+        &mut self,
+        destination: &Path,
+        source: Option<&Path>,
+        method: SyncMethod,
+        scope: Scope,
+    ) -> AppResult<SyncMethod> {
         let parent = destination
             .parent()
             .ok_or_else(|| invalid("目录没有父路径"))?;
         ensure_root(parent)?;
-        let staging = tempfile::Builder::new()
-            .prefix(".synaroute-skill-")
-            .tempdir_in(parent)?;
+        let staging = staging_for(parent)?;
         let next = staging.path().join("next");
         let mut used = SyncMethod::Copy;
         if let Some(source) = source {
@@ -427,18 +524,18 @@ impl Transaction {
                     Ok(()) => used = SyncMethod::Symlink,
                     Err(error) if method == SyncMethod::Symlink => {
                         return Err(invalid(format!(
-                            "无法建立软链接，请启用 Windows 开发者模式或选择自动/复制：{error}"
+                            "无法建立目录链接，目标磁盘可能不支持，请改用自动或复制：{error}"
                         )))
                     }
-                    Err(_) => copy_skill(source, &next)?,
+                    Err(_) => copy_skill(source, &next, scope)?,
                 }
             } else {
-                copy_skill(source, &next)?;
+                copy_skill(source, &next, scope)?;
             }
         }
         let after = fingerprint(&next)?;
         if exists(destination) {
-            fs::rename(destination, staging.path().join("original"))?;
+            move_dir(destination, &staging.path().join("original"), destination)?;
         }
         self.changes.push(Change {
             destination: destination.to_path_buf(),
@@ -446,7 +543,7 @@ impl Transaction {
             after,
         });
         if source.is_some() {
-            fs::rename(next, destination)?;
+            move_dir(&next, destination, destination)?;
         }
         Ok(used)
     }

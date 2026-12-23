@@ -1,8 +1,9 @@
-export type SkillTarget = "claude-cli" | "codex";
+export type SkillTarget = "claude-cli" | "codex" | "antigravity";
 
 export interface SkillTargets {
   claudeCli: boolean;
   codex: boolean;
+  antigravity: boolean;
 }
 
 export interface ManagedSkill {
@@ -34,6 +35,13 @@ export interface UnmanagedSkill {
 export interface SkillRoot {
   target: SkillTarget;
   path: string;
+  status: "ready" | "missing" | "notInstalled" | "blocked";
+  /** 不能使用的原因，只在 blocked 时有 */
+  reason: string | null;
+  /** 能否为它启用技能 */
+  available: boolean;
+  /** 只认真实目录，始终用复制 */
+  copyOnly: boolean;
 }
 
 export interface SkillCatalog {
@@ -46,7 +54,8 @@ export interface SkillCatalog {
 }
 
 export interface SkillUninstallResult {
-  backupPath?: string;
+  /** 主副本和各目标副本都已不存在时没有可备份的内容 */
+  backupPath: string | null;
   preservedTargets: SkillTarget[];
 }
 
@@ -76,3 +85,33 @@ export interface SkillUpdateInfo { id: string; currentHash: string; remoteHash: 
 export interface SkillUpdateCheckResult { updates: SkillUpdateInfo[]; failures: SkillFailure[] }
 export interface SkillBackupEntry { backupId: string; createdAt: number; reason: string; skill: ManagedSkill; hash: string }
 export interface SkillBackupList { backups: SkillBackupEntry[]; failures: SkillFailure[] }
+
+export type SkillSyncAction =
+  | "ok" | "ignore" | "create" | "update" | "adopt" | "preserve" | "record" | "forget" | "remove"
+  | "externalLink" | "unmanagedDir" | "modifiedCopy" | "unreadableDir" | "occupiedByFile" | "gitRepository" | "sourceInvalid" | "notInstalled";
+export interface SkillSyncItem { id: string | null; directory: string; target: SkillTarget; action: SkillSyncAction; detail: string | null }
+export interface SkillSyncPreview {
+  items: SkillSyncItem[];
+  skippedTargets: SkillRoot[];
+  movesLibrary: boolean;
+  /** 执行时原样带回，目录在预览之后变过就会被拒绝 */
+  token: string;
+}
+
+export type SkillIssueCode =
+  | "sourceInvalid" | "nameMismatch" | "rootBlocked" | "brokenLink" | "conflict" | "linkInCopyTarget"
+  | "outOfSync" | "duplicate" | "sharedLibrary" | "unlisted" | "leftover" | "staleRecord";
+export interface SkillIssue {
+  code: SkillIssueCode;
+  severity: "error" | "warning";
+  target: string | null;
+  directory: string | null;
+  action: SkillSyncAction | null;
+  detail: string | null;
+}
+export interface SkillEntry { target: SkillTarget; name: string; kind: "directory" | "link" | "brokenLink" | "file"; managed: boolean; linkTo: string | null }
+export interface SkillDoctorReport {
+  issues: SkillIssue[];
+  entries: SkillEntry[];
+  sharedNames: { name: string; targets: SkillTarget[]; same: boolean | null }[];
+}

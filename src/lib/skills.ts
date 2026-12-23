@@ -1,4 +1,28 @@
-import type { DiscoverableSkill, ManagedSkill, SkillBatchResult, SkillRepo, SkillUpdateInfo } from "@/types";
+import type { DiscoverableSkill, ManagedSkill, SkillBatchResult, SkillRepo, SkillRoot, SkillSyncAction, SkillTarget, SkillTargets, SkillUpdateInfo } from "@/types";
+
+/** 技能能同步到的工具。与 Rust 的 TARGETS 同序，由 tests/skillsParity.test.ts 核对。 */
+export const SKILL_TARGETS: readonly SkillTarget[] = ["claude-cli", "codex", "antigravity"];
+
+const TARGET_FIELDS: Record<SkillTarget, keyof SkillTargets> = {
+  "claude-cli": "claudeCli",
+  codex: "codex",
+  antigravity: "antigravity",
+};
+
+export const noTargets = (): SkillTargets => ({ claudeCli: false, codex: false, antigravity: false });
+export const targetEnabled = (targets: SkillTargets, target: SkillTarget) => targets[TARGET_FIELDS[target]];
+export const withTarget = (targets: SkillTargets, target: SkillTarget, enabled: boolean): SkillTargets =>
+  ({ ...targets, [TARGET_FIELDS[target]]: enabled });
+
+/** 目录信息还没读到时按可用处理，由后端最终判断。 */
+export const targetAvailable = (roots: SkillRoot[], target: SkillTarget) =>
+  roots.find((root) => root.target === target)?.available ?? true;
+
+/** 需要用户处理、同步不会去动的结论。与 Rust 的 Action::is_conflict 一致。 */
+const CONFLICTS: readonly SkillSyncAction[] = [
+  "externalLink", "unmanagedDir", "modifiedCopy", "unreadableDir", "occupiedByFile", "gitRepository", "sourceInvalid",
+];
+export const isSkillConflict = (action: SkillSyncAction) => CONFLICTS.includes(action);
 
 export const skillRepoKey = (repo: SkillRepo) => `${repo.host}/${repo.owner}/${repo.name}@${repo.branch}`;
 

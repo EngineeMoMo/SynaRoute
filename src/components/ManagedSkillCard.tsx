@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { SkillActionButton, SkillActivityContext, SkillFailures } from "@/components/SkillControls";
 import { useT } from "@/lib/useT";
-import type { ManagedSkill, SkillTarget } from "@/types";
+import { SKILL_TARGETS, targetAvailable, targetEnabled } from "@/lib/skills";
+import type { ManagedSkill, SkillRoot, SkillTarget } from "@/types";
 
-export function ManagedSkillCard({ skill, selected, busy, updateAvailable, onSelect, onTarget, onReadme, onUpdate, onExport, onUninstall }: {
-  skill: ManagedSkill; selected: boolean; busy: boolean; updateAvailable: boolean;
-  onSelect: (selected: boolean) => void; onTarget: (target: SkillTarget, enabled: boolean) => void;
+export function ManagedSkillCard({ skill, roots, selected, busy, updateAvailable, onSelect, onTarget, onAdopt, onReadme, onUpdate, onExport, onUninstall }: {
+  skill: ManagedSkill; roots: SkillRoot[]; selected: boolean; busy: boolean; updateAvailable: boolean;
+  onSelect: (selected: boolean) => void; onTarget: (target: SkillTarget, enabled: boolean) => void; onAdopt: (target: SkillTarget) => void;
   onReadme: () => void; onUpdate: () => void; onExport: () => void; onUninstall: () => void;
 }) {
   const t = useT();
@@ -31,13 +32,17 @@ export function ManagedSkillCard({ skill, selected, busy, updateAvailable, onSel
     </div>
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
       <div className="flex min-w-0 flex-wrap gap-2">
-        {(["claude-cli", "codex"] as const).map((target) => {
-          const enabled = target === "codex" ? skill.targets.codex : skill.targets.claudeCli;
-          const external = target === "codex" ? skill.externalTargets.codex : skill.externalTargets.claudeCli;
+        {SKILL_TARGETS.map((target) => {
+          const enabled = targetEnabled(skill.targets, target);
+          const external = targetEnabled(skill.externalTargets, target);
+          const available = targetAvailable(roots, target);
+          // 没装的工具不占位置；启用后才卸载的要留着，否则没有地方能停用。
+          if (!available && !enabled) return null;
           const syncing = pending?.id === `target:${skill.id}:${target}`;
           return <div key={target} className="flex min-h-8 items-center gap-2 rounded-control bg-surface-hover/60 px-2.5 py-1 text-xs" aria-busy={syncing || undefined}>
             <span className="whitespace-nowrap font-medium">{t(`skills.target.${target}`)}</span>
             {external && <span className="whitespace-nowrap text-text-muted" title={t("skills.unmanagedHint")}>{t("skills.external")}</span>}
+            {external && enabled && !syncing && <Button size="sm" variant="ghost" disabled={busy || !available} onClick={() => onAdopt(target)} aria-label={`${t("skills.adopt")} ${skill.name} · ${t(`skills.target.${target}`)}`} className="h-6 px-2">{t("skills.adopt")}</Button>}
             {syncing ? <span className="flex w-9 justify-center"><LoaderCircle size={16} aria-hidden className="animate-spin motion-reduce:animate-none" /></span> : <Switch checked={enabled} disabled={busy} aria-label={`${skill.name} · ${t(`skills.target.${target}`)}`} onCheckedChange={(value) => onTarget(target, value)} />}
           </div>;
         })}

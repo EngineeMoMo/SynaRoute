@@ -34,6 +34,7 @@ fn both() -> SkillTargets {
     SkillTargets {
         claude_cli: true,
         codex: true,
+        ..SkillTargets::default()
     }
 }
 
@@ -47,8 +48,8 @@ fn colliding_legacy_hash_does_not_authorize_deleting_an_edited_target() {
             &source,
             "demo",
             SkillTargets {
-                claude_cli: false,
                 codex: true,
+                ..SkillTargets::default()
             },
             None,
             None,
@@ -186,14 +187,14 @@ fn updating_legacy_deployments_records_independent_secure_baselines() {
     manager.update(&installed, &incoming).unwrap();
     let updated = manager.load().unwrap().skills.remove(0);
     let expected = secure_hash(&incoming).unwrap();
-    for target in TARGETS {
+    let managed = Path::new(&updated.managed_path);
+    let library = super::ownership::Library::new(managed, managed);
+    for target in [Target::ClaudeCli, Target::Codex] {
         assert_eq!(
             updated.deployments[target.key()].secure_hash.as_ref(),
             Some(&expected)
         );
-        manager
-            .check_owned(&updated, target, Path::new(&updated.managed_path))
-            .unwrap();
+        manager.verify(&updated, target, &library).unwrap();
     }
 }
 

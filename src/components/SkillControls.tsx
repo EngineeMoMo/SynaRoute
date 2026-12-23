@@ -5,7 +5,8 @@ import { DialogBody, DialogFrame, DialogHeader } from "@/components/ui/DialogFra
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Switch } from "@/components/ui/Switch";
 import { useT } from "@/lib/useT";
-import type { SkillFailure, SkillTargets } from "@/types";
+import { SKILL_TARGETS, targetAvailable, targetEnabled, withTarget } from "@/lib/skills";
+import type { SkillFailure, SkillRoot, SkillTargets } from "@/types";
 
 export const SkillActivityContext = createContext<{ id: string; message: string } | null>(null);
 
@@ -30,12 +31,19 @@ export function SkillSwitch({ label, ...props }: { label: string; checked: boole
   return <label className="flex items-center gap-2 text-xs"><Switch aria-label={label} {...props} /><span>{label}</span></label>;
 }
 
-export function SkillTargetsPicker({ value, onChange, disabled }: { value: SkillTargets; onChange: (value: SkillTargets) => void; disabled: boolean }) {
+export function SkillTargetsPicker({ value, onChange, disabled, roots }: { value: SkillTargets; onChange: (value: SkillTargets) => void; disabled: boolean; roots: SkillRoot[] }) {
   const t = useT();
   return <fieldset disabled={disabled} className="flex flex-wrap items-center gap-4 rounded-control border border-border p-3">
     <legend className="px-1 text-xs text-text-secondary">{t("skills.targets")}</legend>
-    <SkillSwitch checked={value.claudeCli} onCheckedChange={(claudeCli) => onChange({ ...value, claudeCli })} disabled={disabled} label="Claude CLI" />
-    <SkillSwitch checked={value.codex} onCheckedChange={(codex) => onChange({ ...value, codex })} disabled={disabled} label="Codex" />
+    {SKILL_TARGETS.map((target) => {
+      const name = t(`skills.target.${target}`);
+      const root = roots.find((item) => item.target === target);
+      const available = targetAvailable(roots, target);
+      const hint = available ? undefined : t(root?.reason ? "skills.targetBlocked" : "skills.targetMissing", { name, reason: root?.reason ?? "" });
+      return <span key={target} title={hint} className={available ? undefined : "opacity-60"}>
+        <SkillSwitch checked={available && targetEnabled(value, target)} onCheckedChange={(enabled) => onChange(withTarget(value, target, enabled))} disabled={disabled || !available} label={name} />
+      </span>;
+    })}
     <span className="text-xs text-text-muted">{t("skills.targetsHint")}</span>
   </fieldset>;
 }

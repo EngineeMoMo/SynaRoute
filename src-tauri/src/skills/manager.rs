@@ -1,5 +1,7 @@
 use super::files::*;
 use super::model::*;
+use super::ownership::{explain, Library};
+use super::plan::{Action, Observed};
 use crate::error::AppResult;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -75,11 +77,21 @@ fn backup_usage(root: &Path) -> AppResult<(usize, u64)> {
     Ok((count, total))
 }
 
+/// 技能从哪里来。
+#[derive(Default)]
+struct Origin {
+    source: Option<SkillSource>,
+    readme_url: Option<String>,
+    /// 恢复备份时沿用的内容基准，用来继续识别本地修改
+    baseline: Option<String>,
+}
+
 pub struct Manager {
     pub data: PathBuf,
     pub home: PathBuf,
     claude: PathBuf,
     codex: PathBuf,
+    antigravity: PathBuf,
 }
 
 impl Manager {
@@ -122,11 +134,14 @@ impl Manager {
         {
             return Err(invalid("两个客户端不能共用同一个 Skill 目标目录"));
         }
+        // Antigravity 没有改配置目录的环境变量。CLI 与编辑器共用这个位置，三个平台相同。
+        let antigravity = home.join(".gemini").join("config");
         Ok(Self {
             data,
             home,
             claude,
             codex,
+            antigravity,
         })
     }
 
@@ -134,6 +149,17 @@ impl Manager {
         match target {
             Target::ClaudeCli => &self.claude,
             Target::Codex => &self.codex,
+            Target::Antigravity => &self.antigravity,
+        }
+        .join("skills")
+    }
+
+    /// 没有环境变量覆盖时的位置。早期部署记录不带目录，按它理解。
+    fn default_target_root(&self, target: Target) -> PathBuf {
+        match target {
+            Target::ClaudeCli => self.home.join(".claude"),
+            Target::Codex => self.home.join(".codex"),
+            Target::Antigravity => self.antigravity.clone(),
         }
         .join("skills")
     }
@@ -189,13 +215,7 @@ impl Manager {
                 skill.installed_at = skill.updated_at;
             }
             for target in TARGETS {
-                let default = self
-                    .home
-                    .join(match target {
-                        Target::ClaudeCli => ".claude",
-                        Target::Codex => ".codex",
-                    })
-                    .join("skills");
+                let default = self.default_target_root(target);
                 let root = self.target_root(target);
                 if skill
                     .deployments
@@ -231,50 +251,59 @@ impl Manager {
     pub fn catalog(&self) -> AppResult<SkillCatalog> {
         let mut manifest = self.load()?;
         let root = self.root(&manifest.settings);
+        let roots = self.roots(&root);
         let mut warnings = Vec::new();
         for skill in &mut manifest.skills {
             let managed = root.join(&skill.directory);
             skill.sync_errors.clear();
-            match hash(&managed) {
-                Ok(current) => skill.local_modified = current != skill.content_hash,
+            let library = Library::new(&managed, &managed);
+            match &library.digests {
+                Ok(content) => {
+                    skill.local_modified = content.plain != skill.content_hash
+                        && !content_matches(&managed, &skill.content_hash).unwrap_or(false);
+                }
                 Err(error) => {
                     skill.local_modified = true;
-                    skill.sync_errors.insert("source".into(), error.to_string());
+                    skill.sync_errors.insert("source".into(), error.clone());
                 }
             }
-            for target in TARGETS {
+            for (target, state) in TARGETS.into_iter().zip(&roots) {
                 if !skill.targets.get(target) {
                     continue;
                 }
-                let destination = self.target_root(target).join(&skill.directory);
-                let status = if !exists(&destination) {
-                    Err(invalid("目标副本缺失，请重新同步"))
-                } else if skill.external_targets.get(target) {
-                    hash(&destination).and_then(|current| {
-                        if current == skill.content_hash {
-                            Ok(())
-                        } else {
-                            Err(invalid("原目录内容与主副本不同"))
-                        }
-                    })
-                } else {
-                    self.check_owned(skill, target, &managed)
+                let step = self.step(
+                    skill,
+                    target,
+                    &library,
+                    &SyncOptions {
+                        desired: &skill.targets,
+                        method: manifest.settings.sync_method,
+                        only_target: None,
+                        adopt: false,
+                        upgrade: false,
+                    },
+                );
+                let problem = match step.action {
+                    _ if state.reason.is_some() => state.reason.clone(),
+                    Action::Create => Some("目标副本缺失，请重新同步".into()),
+                    Action::UnmanagedDir if skill.external_targets.get(target) => {
+                        Some("原目录内容与主副本不同".into())
+                    }
+                    // 主副本的问题上面已经报过一次
+                    Action::SourceInvalid => None,
+                    action if action.is_conflict() || action == Action::NotInstalled => {
+                        Some(explain(target, action, &step.observed))
+                    }
+                    _ => None,
                 };
-                if let Err(error) = status {
-                    skill
-                        .sync_errors
-                        .insert(target.key().into(), error.to_string());
+                if let Some(problem) = problem {
+                    skill.sync_errors.insert(target.key().into(), problem);
                 }
             }
         }
         let mut unmanaged = Vec::new();
-        let mut roots = Vec::new();
         for target in TARGETS {
             let target_root = self.target_root(target);
-            roots.push(SkillRoot {
-                target: target.key().into(),
-                path: target_root.to_string_lossy().into_owned(),
-            });
             if !exists(&target_root) {
                 continue;
             }
@@ -330,103 +359,7 @@ impl Manager {
         })
     }
 
-    fn synchronize(
-        &self,
-        skill: &mut ManagedSkill,
-        old_managed: &Path,
-        managed: &Path,
-        options: SyncOptions<'_>,
-        transaction: &mut Transaction,
-    ) -> AppResult<()> {
-        let SyncOptions {
-            desired,
-            method,
-            only_target,
-            force_replace,
-        } = options;
-        let current_hash = hash(managed)?;
-        let current_secure_hash = secure_hash(managed)?;
-        for target in TARGETS {
-            if only_target.is_some_and(|selected| selected != target) {
-                continue;
-            }
-            let root = self.target_root(target);
-            if !desired.get(target) && !skill.deployments.contains_key(target.key()) {
-                if skill.targets.get(target)
-                    && skill.external_targets.get(target)
-                    && exists(&root.join(&skill.directory))
-                {
-                    return Err(invalid(format!(
-                        "{}: 原目录不由 SynaRoute 管理，请先移动原目录再停用",
-                        target.key()
-                    )));
-                }
-                skill
-                    .external_targets
-                    .set(target, exists(&root.join(&skill.directory)));
-                skill.targets.set(target, false);
-                continue;
-            }
-            ensure_root(&root)?;
-            distinct(managed.parent().unwrap(), &root)?;
-            let destination = root.join(&skill.directory);
-            if let Some(deployment) = skill.deployments.get(target.key()).cloned() {
-                self.check_owned(skill, target, old_managed)?;
-                if desired.get(target) {
-                    let method_changed = method != SyncMethod::Auto && deployment.method != method;
-                    let needs_replace = force_replace
-                        || !exists(&destination)
-                        || deployment.hash != current_hash
-                        || deployment
-                            .secure_hash
-                            .as_ref()
-                            .is_some_and(|digest| digest != &current_secure_hash)
-                        || deployment.root.as_ref() != Some(&root)
-                        || method_changed;
-                    if needs_replace {
-                        let used = transaction.replace(&destination, Some(managed), method)?;
-                        skill.deployments.insert(
-                            target.key().into(),
-                            Deployment {
-                                root: Some(root.clone()),
-                                method: used,
-                                hash: current_hash.clone(),
-                                secure_hash: Some(current_secure_hash.clone()),
-                            },
-                        );
-                    }
-                } else {
-                    transaction.replace(&destination, None, SyncMethod::Copy)?;
-                    skill.deployments.remove(target.key());
-                }
-            } else if exists(&destination) {
-                if is_link(&destination) || hash(&destination)? != current_hash {
-                    return Err(invalid(format!(
-                        "{}: 已存在不同内容的目录，不能覆盖",
-                        target.key()
-                    )));
-                }
-                skill.external_targets.set(target, true);
-            } else if desired.get(target) {
-                skill.external_targets.set(target, false);
-                let used = transaction.replace(&destination, Some(managed), method)?;
-                skill.deployments.insert(
-                    target.key().into(),
-                    Deployment {
-                        root: Some(root),
-                        method: used,
-                        hash: current_hash.clone(),
-                        secure_hash: Some(current_secure_hash.clone()),
-                    },
-                );
-            }
-            skill.targets.set(target, desired.get(target));
-        }
-        skill.updated_at = now();
-        Ok(())
-    }
-
-    fn finish(
+    pub(super) fn finish(
         &self,
         manifest: &Manifest,
         transaction: Transaction,
@@ -449,17 +382,108 @@ impl Manager {
         source: Option<SkillSource>,
         readme_url: Option<String>,
     ) -> AppResult<ManagedSkill> {
-        self.install_with_baseline(source_path, directory, targets, source, readme_url, None)
+        let origin = Origin {
+            source,
+            readme_url,
+            baseline: None,
+        };
+        self.install_from(source_path, directory, targets, origin, false)
     }
 
-    fn install_with_baseline(
+    /// 导入目录。`adopt` 为真时，启用的工具里内容一致的原目录先备份再换成受管的链接或副本；
+    /// 要导入的目录本身就在某个工具里时，同时启用那个工具。
+    pub fn import(
+        &self,
+        source_path: &Path,
+        mut targets: SkillTargets,
+        adopt: bool,
+    ) -> AppResult<ManagedSkill> {
+        check_ancestors(source_path)?;
+        let directory = source_path
+            .file_name()
+            .ok_or_else(|| invalid("Skill 目录名不能为空"))?
+            .to_string_lossy()
+            .to_string();
+        let mut home = None;
+        if adopt {
+            for target in TARGETS {
+                if same_place(source_path, &self.target_root(target).join(&directory))? {
+                    targets.set(target, true);
+                    home = Some(target);
+                }
+            }
+        }
+        // 多个工具里有同一个技能：第一份已经导入，后面内容相同的只需接管。
+        if let (Some(target), Some((skill, true))) = (home, self.imported(source_path, &directory)?)
+        {
+            self.adopt(&skill.id, target.key())?;
+            return Ok(skill);
+        }
+        self.install_from(source_path, &directory, targets, Origin::default(), adopt)
+    }
+
+    /// 清单里的同名技能，以及它的主副本与 `source_path` 内容是否相同。
+    fn imported(
+        &self,
+        source_path: &Path,
+        directory: &str,
+    ) -> AppResult<Option<(ManagedSkill, bool)>> {
+        let found = self
+            .load()?
+            .skills
+            .into_iter()
+            .find(|skill| skill.directory.eq_ignore_ascii_case(directory));
+        Ok(match found {
+            Some(skill) => {
+                // 两边都读不了时不能算相同
+                let same = secure_hash(Path::new(&skill.managed_path))
+                    .is_ok_and(|ours| secure_hash(source_path).is_ok_and(|theirs| ours == theirs));
+                Some((skill, same))
+            }
+            None => None,
+        })
+    }
+
+    /// 逐个导入，一个失败不影响其他。已经导入过且内容相同的跳过。
+    pub fn import_all(
+        &self,
+        paths: &[PathBuf],
+        targets: &SkillTargets,
+        adopt: bool,
+    ) -> BatchResult {
+        let mut result = BatchResult::default();
+        for path in paths {
+            let key = path.to_string_lossy().into_owned();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let outcome = self
+                .imported(path, &name)
+                .and_then(|existing| match existing {
+                    Some((_, true)) if !adopt => Ok(false),
+                    Some((skill, false)) => Err(invalid(format!(
+                        "已有同名但内容不同的 Skill：{}",
+                        skill.managed_path
+                    ))),
+                    _ => self.import(path, targets.clone(), adopt).map(|_| true),
+                });
+            match outcome {
+                Ok(true) => result.completed.push(key),
+                Ok(false) => result.skipped.push(key),
+                Err(error) => result.failures.push(OperationFailure {
+                    key,
+                    error: error.to_string(),
+                }),
+            }
+        }
+        result
+    }
+
+    fn install_from(
         &self,
         source_path: &Path,
         directory: &str,
         targets: SkillTargets,
-        source: Option<SkillSource>,
-        readme_url: Option<String>,
-        baseline: Option<String>,
+        origin: Origin,
+        adopt: bool,
     ) -> AppResult<ManagedSkill> {
         safe_name(directory)?;
         validate_skill(source_path)?;
@@ -485,11 +509,11 @@ impl Manager {
             managed_path: destination.to_string_lossy().into_owned(),
             targets: SkillTargets::default(),
             external_targets: SkillTargets::default(),
-            content_hash: baseline.unwrap_or_else(|| source_hash.clone()),
+            content_hash: origin.baseline.unwrap_or_else(|| source_hash.clone()),
             updated_at: now(),
             installed_at: now(),
-            source,
-            readme_url,
+            source: origin.source,
+            readme_url: origin.readme_url,
             deployments: BTreeMap::new(),
             local_modified: false,
             sync_errors: BTreeMap::new(),
@@ -508,7 +532,8 @@ impl Manager {
                     desired: &targets,
                     method: manifest.settings.sync_method,
                     only_target: None,
-                    force_replace: false,
+                    adopt,
+                    upgrade: false,
                 },
                 &mut transaction,
             )?;
@@ -520,10 +545,16 @@ impl Manager {
     }
 
     pub fn set_target(&self, id: &str, target: &str, enabled: bool) -> AppResult<()> {
-        let target = TARGETS
-            .into_iter()
-            .find(|item| item.key() == target)
-            .ok_or_else(|| invalid("不支持的 Skill 目标工具"))?;
+        self.change_target(id, target, enabled, false)
+    }
+
+    /// 接管某个工具里内容一致的原目录：先备份，再换成受管的链接或副本。
+    pub fn adopt(&self, id: &str, target: &str) -> AppResult<()> {
+        self.change_target(id, target, true, true)
+    }
+
+    fn change_target(&self, id: &str, target: &str, enabled: bool, adopt: bool) -> AppResult<()> {
+        let target = Target::parse(target).ok_or_else(|| invalid("不支持的 Skill 目标工具"))?;
         let mut manifest = self.load()?;
         let root = self.root(&manifest.settings);
         let skill = manifest
@@ -543,7 +574,8 @@ impl Manager {
                 desired: &desired,
                 method: manifest.settings.sync_method,
                 only_target: Some(target),
-                force_replace: false,
+                adopt,
+                upgrade: false,
             },
             &mut transaction,
         );
@@ -563,7 +595,7 @@ impl Manager {
             return Err(invalid(format!("备份数量已达到上限（{} 个）", MAX_BACKUPS)));
         }
         let mut source_size = 0u64;
-        for file in files_in(managed)? {
+        for file in files_within(managed, Scope::All)? {
             source_size = source_size
                 .checked_add(fs::metadata(file)?.len())
                 .ok_or_else(|| invalid("Skill 备份大小超出限制"))?;
@@ -575,7 +607,7 @@ impl Manager {
         let staging = tempfile::Builder::new()
             .prefix(".backup-")
             .tempdir_in(&root)?;
-        copy_skill(managed, &staging.path().join("skill"))?;
+        copy_skill(managed, &staging.path().join("skill"), Scope::All)?;
         let mut skill_total = 0;
         directory_size(&staging.path().join("skill"), &mut skill_total, &mut 0, 0)?;
         if backup_total.saturating_add(skill_total) > MAX_BACKUP_TOTAL {
@@ -586,7 +618,7 @@ impl Manager {
             created_at: now(),
             reason: reason.into(),
             skill: skill.clone(),
-            hash: secure_hash(&staging.path().join("skill"))?,
+            hash: digests(&staging.path().join("skill"), Scope::All)?.secure,
         };
         fs::write(
             staging.path().join("meta.json"),
@@ -605,35 +637,53 @@ impl Manager {
             .ok_or_else(|| invalid("找不到 Skill"))?;
         let skill = manifest.skills[index].clone();
         let managed = self.root(&manifest.settings).join(&skill.directory);
+        let library = Library::new(&managed, &managed);
+        let mut present = Vec::new();
+        let mut deployed_copy = None;
         for target in TARGETS {
-            if skill.deployments.contains_key(target.key()) {
-                self.check_owned(&skill, target, &managed)?;
+            let observed = self.verify(&skill, target, &library)?;
+            if matches!(observed, Observed::Dir { owned: true, .. }) {
+                deployed_copy = Some(self.target_root(target).join(&skill.directory));
             }
+            present.push((target, observed));
         }
-        let backup = self.backup(&skill, &managed, "uninstall")?;
+        // 主副本被删掉的技能也要能卸载：有受管副本就备份副本，都没有就没有可备份的内容。
+        let content = if exists(&managed) {
+            Some(managed.clone())
+        } else {
+            deployed_copy
+        };
+        let backup = content
+            .map(|content| self.backup(&skill, &content, "uninstall"))
+            .transpose()?;
         let mut transaction = Transaction::default();
         let mut preserved = Vec::new();
         let result = (|| {
-            for target in TARGETS {
-                let destination = self.target_root(target).join(&skill.directory);
-                if skill.deployments.contains_key(target.key()) {
-                    transaction.replace(&destination, None, SyncMethod::Copy)?;
-                } else if exists(&destination) {
-                    preserved.push(target.key().into());
+            for (target, observed) in present {
+                match observed {
+                    Observed::Absent => {}
+                    Observed::LinkOwn | Observed::LinkStale | Observed::Dir { owned: true, .. } => {
+                        let destination = self.target_root(target).join(&skill.directory);
+                        transaction.replace(&destination, None, SyncMethod::Copy)?;
+                    }
+                    _ => preserved.push(target.key().into()),
                 }
             }
-            transaction.replace(&managed, None, SyncMethod::Copy)?;
+            if exists(&managed) {
+                transaction.replace(&managed, None, SyncMethod::Copy)?;
+            }
             manifest.skills.remove(index);
             Ok(())
         })();
         self.finish(&manifest, transaction, result)?;
         Ok(UninstallResult {
-            backup_path: self
-                .data
-                .join("skill-backups")
-                .join(backup.backup_id)
-                .to_string_lossy()
-                .into_owned(),
+            backup_path: backup.map(|backup| {
+                self.data
+                    .join("skill-backups")
+                    .join(backup.backup_id)
+                    .to_string_lossy()
+                    .into_owned()
+            }),
             preserved_targets: preserved,
         })
     }
@@ -649,23 +699,29 @@ impl Manager {
         let managed = root.join(&skill.directory);
         if skill.source != expected.source
             || skill.content_hash != expected.content_hash
-            || hash(&managed)? != skill.content_hash
+            || !content_matches(&managed, &skill.content_hash)?
         {
             return Err(invalid("Skill 来源或本地内容已变化，更新未覆盖本地修改"));
         }
-        let previous_secure_hash = secure_hash(&managed)?;
+        let library = Library::new(&managed, &managed);
         for target in TARGETS {
-            if skill.deployments.contains_key(target.key()) {
-                self.check_owned(skill, target, &managed)?;
-                if let Some(deployment) = skill.deployments.get_mut(target.key()) {
-                    deployment.secure_hash = Some(previous_secure_hash.clone());
-                }
+            let observed = self.verify(skill, target, &library)?;
+            let copy = self.target_root(target).join(&skill.directory);
+            let record = skill.deployments.get_mut(target.key());
+            if let (Observed::Dir { owned: true, .. }, Some(record)) = (observed, record) {
+                // 有些记录靠「仍与主副本一致」证明归属，主副本换掉之前先补成独立的凭据，口径不变。
+                let proof = match digests(&copy, Scope::All) {
+                    Ok(all) if all.plain == record.hash => all,
+                    _ => digests(&copy, Scope::Content)?,
+                };
+                record.hash = proof.plain;
+                record.secure_hash = Some(proof.secure);
             }
         }
-        let next_hash = hash(source_path)?;
-        if next_hash == skill.content_hash {
+        if content_matches(source_path, &skill.content_hash)? {
             return Ok(());
         }
+        let next_hash = hash(source_path)?;
         let (name, description) = metadata(source_path)?;
         self.backup(skill, &managed, "update")?;
         let desired = skill.targets.clone();
@@ -680,70 +736,14 @@ impl Manager {
                     desired: &desired,
                     method: manifest.settings.sync_method,
                     only_target: None,
-                    force_replace: false,
+                    adopt: false,
+                    upgrade: false,
                 },
                 &mut transaction,
             )?;
             skill.content_hash = next_hash;
             skill.name = name;
             skill.description = description;
-            Ok(())
-        })();
-        self.finish(&manifest, transaction, result)
-    }
-
-    pub fn settings(&self, settings: StorageSettings) -> AppResult<()> {
-        let mut manifest = self.load()?;
-        let old_root = self.root(&manifest.settings);
-        let new_root = self.root(&settings);
-        ensure_root(&old_root)?;
-        ensure_root(&new_root)?;
-        let moving = settings.location != manifest.settings.location;
-        let force_replace = moving || settings.sync_method != manifest.settings.sync_method;
-        if moving {
-            distinct(&old_root, &new_root)?;
-        }
-        for target in TARGETS {
-            let target_root = self.target_root(target);
-            ensure_root(&target_root)?;
-            distinct(&new_root, &target_root)?;
-        }
-        let mut transaction = Transaction::default();
-        let result = (|| {
-            for skill in &mut manifest.skills {
-                let old = old_root.join(&skill.directory);
-                let new = new_root.join(&skill.directory);
-                if moving {
-                    if exists(&new) {
-                        return Err(invalid(format!(
-                            "迁移目录已存在同名内容：{}",
-                            skill.directory
-                        )));
-                    }
-                    transaction.replace(&new, Some(&old), SyncMethod::Copy)?;
-                    if hash(&old)? != hash(&new)? {
-                        return Err(invalid("迁移期间源内容已变化"));
-                    }
-                }
-                let desired = skill.targets.clone();
-                self.synchronize(
-                    skill,
-                    &old,
-                    &new,
-                    SyncOptions {
-                        desired: &desired,
-                        method: settings.sync_method,
-                        only_target: None,
-                        force_replace,
-                    },
-                    &mut transaction,
-                )?;
-                if moving {
-                    transaction.replace(&old, None, SyncMethod::Copy)?;
-                }
-                skill.managed_path = new.to_string_lossy().into_owned();
-            }
-            manifest.settings = settings;
             Ok(())
         })();
         self.finish(&manifest, transaction, result)
@@ -765,7 +765,7 @@ impl Manager {
                     backup_id: id.into(),
                     created_at: skill.updated_at,
                     reason: "legacy".into(),
-                    hash: hash(&root.join("skill"))?,
+                    hash: digests(&root.join("skill"), Scope::All)?.plain,
                     skill,
                 }
             }
@@ -778,8 +778,8 @@ impl Manager {
             super::remote::validate_repo(&source.repo)?;
             relative_path(&source.path)?;
         }
-        let skill_path = root.join("skill");
-        if secure_hash(&skill_path)? != entry.hash && hash(&skill_path)? != entry.hash {
+        let content = digests(&root.join("skill"), Scope::All)?;
+        if content.secure != entry.hash && content.plain != entry.hash {
             return Err(invalid("备份内容校验失败"));
         }
         Ok(entry)
@@ -817,19 +817,17 @@ impl Manager {
 
     pub fn restore(&self, id: &str, targets: SkillTargets) -> AppResult<()> {
         let backup = self.read_backup(id)?;
-        let baseline = backup
-            .skill
-            .source
-            .as_ref()
-            .map(|_| backup.skill.content_hash.clone());
-        self.install_with_baseline(
-            &self.data.join("skill-backups").join(id).join("skill"),
-            &backup.skill.directory,
-            targets,
-            backup.skill.source,
-            backup.skill.readme_url,
+        let content = self.data.join("skill-backups").join(id).join("skill");
+        // 备份内容与基准一致时用新口径重算；不一致说明有本地修改，沿用原基准才能继续识别。
+        let baseline = (backup.skill.source.is_some()
+            && !content_matches(&content, &backup.skill.content_hash)?)
+        .then(|| backup.skill.content_hash.clone());
+        let origin = Origin {
+            source: backup.skill.source,
+            readme_url: backup.skill.readme_url,
             baseline,
-        )?;
+        };
+        self.install_from(&content, &backup.skill.directory, targets, origin, false)?;
         Ok(())
     }
 
