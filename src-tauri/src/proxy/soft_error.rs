@@ -68,6 +68,51 @@ use std::sync::Arc;
 /// 软错误降级后对外呈现的状态码。见模块头「为什么降级成 502」。
 const DEMOTED_STATUS: u16 = 502;
 
+pub(super) fn policy_rejection(status: u16, body: &[u8]) -> Option<String> {
+    if status != 400 {
+        return None;
+    }
+    let payload: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let details = [&payload["error"], &payload["response"]["error"], &payload["body"]["error"], &payload];
+    let mut refusal = None;
+    let mut other_cause = false;
+    for detail in details {
+        let code = detail["code"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+        let message = detail["message"].as_str().unwrap_or("").trim();
+        if matches!(code.as_str(), "content_policy_violation" | "image_content_policy_violation"
+            | "cyber_policy" | "cyber_policy_violation" | "bio_policy" | "misalignment_policy_violation")
+        {
+            let reason = if message.is_empty() { &code } else { message };
+            return Some(reason.chars().take(400).collect());
+        }
+        other_cause |= !code.is_empty() || !(detail["code"].is_null() || detail["code"].is_string())
+            || !matches!(detail["type"].as_str(), None | Some("error" | "response.failed" | "invalid_request_error"));
+        if detail["type"] == "invalid_request_error" {
+            let lower = message.to_ascii_lowercase();
+            if matches!(lower.as_str(), "output blocked by content filtering policy" | "claude refusal")
+                || lower.starts_with("claude refusal (") || lower.starts_with("claude refusal:")
+            {
+                refusal = Some(message);
+            }
+        }
+    }
+    refusal.filter(|_| !other_cause).map(|message| message.chars().take(400).collect())
+}
+
+pub(super) fn refusal_response(
+    store: &Store,
+    key: &ProviderKey,
+    meta: &mut crate::route_meta::RouteMeta,
+    status: u16,
+    body: &[u8],
+) -> Option<super::Response<super::ResBody>> {
+    let message = policy_rejection(status, body)?;
+    meta.upstream_status = Some(status);
+    store.append_event(key.category_id, "error", Some(&key.id),
+        &format!("上游按内容策略拒绝请求，未切换 Key：{message}"));
+    Some(super::error_resp(super::StatusCode::BAD_REQUEST, &message))
+}
+
 /// 命中时做两件事，缺一不可：落一条 error 级可折叠事件（否则日志里那个 502
 /// 是假现场），以及把 `ok`/`status` 改成失败口径（否则调用方会记成功）。
 ///
@@ -108,6 +153,27 @@ mod tests {
     use crate::model::Protocol;
     use bytes::Bytes;
     use std::path::PathBuf;
+
+    #[test]
+    fn policy_rejections_require_explicit_evidence_and_a_bad_request_status() {
+        let blocked = br#"{"error":{"type":"invalid_request_error","message":"Claude refusal: blocked"}}"#;
+        assert_eq!(policy_rejection(400, blocked).as_deref(), Some("Claude refusal: blocked"));
+        for status in [200, 401, 403, 429, 503] {
+            assert!(policy_rejection(status, blocked).is_none());
+        }
+        let nested = br#"{"response":{"error":{"code":"content_policy_violation"}}}"#;
+        assert_eq!(policy_rejection(400, nested).as_deref(), Some("content_policy_violation"));
+        for ordinary in [
+            r#"{"error":{"type":"invalid_request_error","message":"unsupported field"}}"#,
+            r#"{"error":{"type":"invalid_request_error","message":"quoted: Claude refusal"}}"#,
+            r#"{"error":{"code":"model_not_found","type":"invalid_request_error","message":"Claude refusal"}}"#,
+            r#"{"code":"model_not_found","error":{"type":"invalid_request_error","message":"Claude refusal"}}"#,
+            r#"{"error":{"type":"rate_limit_error","message":"Claude refusal"}}"#,
+            "Claude refusal",
+        ] {
+            assert!(policy_rejection(400, ordinary.as_bytes()).is_none());
+        }
+    }
 
     /// 唯一临时目录（同 `balance_gate::tests::temp_dir`：pid + 进程内自增 —— 本机
     /// `timestamp_nanos` 量化粒度只有 100ns，单靠时间戳并发下会撞名）。

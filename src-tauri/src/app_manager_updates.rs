@@ -29,6 +29,8 @@ const KIMI_V2_NPM_PACKAGE: &str = "@moonshot-ai/kimi";
 #[serde(rename_all = "camelCase")]
 pub struct AppUpdateInfo {
     pub app_id: String,
+    pub path: Option<String>,
+    pub local_version: Option<String>,
     pub latest_version: Option<String>,
     pub update_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -581,58 +583,42 @@ pub(crate) async fn check_updates(
     apps: &[ManagedApp],
     selected_paths: Option<&HashMap<String, String>>,
 ) -> Vec<AppUpdateInfo> {
-    let client = match reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .user_agent(concat!("SynaRoute/", env!("CARGO_PKG_VERSION")))
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            return apps
-                .iter()
-                .filter(|app| app.installed && app.kind == AppKind::Cli)
-                .map(|app| AppUpdateInfo {
-                    app_id: app.id.clone(),
-                    latest_version: None,
-                    update_available: false,
-                    error: Some(format!("无法创建更新检查客户端：{error}")),
-                })
-                .collect();
-        }
-    };
+        .build();
     let tasks = apps
         .iter()
         .filter(|app| app.installed && app.kind == AppKind::Cli)
-        .map(|app| {
-            let client = client.clone();
-            let app_id = app.id.clone();
-            let default_path = app.path.clone().unwrap_or_default();
-            let path = selected_paths
-                .and_then(|paths| paths.get(&app.id))
-                .filter(|path| {
-                    app.installations
-                        .iter()
-                        .any(|known| app_manager::same_path_text(known, path))
-                })
-                .cloned()
-                .unwrap_or_else(|| default_path.clone());
-            let uses_default = app_manager::same_path_text(&path, &default_path);
-            let local = app.version.clone();
-            async move {
-                if path.is_empty() {
-                    return AppUpdateInfo {
-                        app_id,
-                        latest_version: None,
-                        update_available: false,
-                        error: Some("未找到安装路径".to_string()),
-                    };
-                }
-                let local = if uses_default {
-                    local
+        .filter_map(|app| {
+            let requested = selected_paths.and_then(|paths| paths.get(&app.id)).or(app.path.as_ref());
+            if requested.is_some_and(|path| app.desktop_managed(path)) {
+                return None;
+            }
+            let client = client.as_ref();
+            Some(async move {
+                let failure = |message| AppUpdateInfo {
+                    app_id: app.id.clone(),
+                    path: requested.cloned(),
+                    local_version: None,
+                    latest_version: None,
+                    update_available: false,
+                    error: Some(message),
+                };
+                let path = match app_manager::select_installation(app, requested.map(String::as_str)) {
+                    Ok(path) => path,
+                    Err(error) => return failure(error),
+                };
+                let client = match client {
+                    Ok(client) => client,
+                    Err(error) => return failure(format!("无法创建更新检查客户端：{error}")),
+                };
+                let local = if app.path.as_ref() == Some(&path) {
+                    app.version.clone()
                 } else {
                     app_manager::probe_version(Path::new(&path)).await
                 };
                 let latest =
-                    latest_version_for_installation(&client, &app_id, &path, local.as_deref())
+                    latest_version_for_installation(client, &app.id, &path, local.as_deref())
                         .await;
                 let update_available = latest
                     .as_deref()
@@ -640,14 +626,16 @@ pub(crate) async fn check_updates(
                     .and_then(|(latest, local)| compare_semver(latest, local))
                     .is_some_and(|ord| ord == Ordering::Greater);
                 AppUpdateInfo {
-                    app_id,
+                    app_id: app.id.clone(),
+                    path: Some(path),
+                    local_version: local,
                     error: latest
                         .is_none()
                         .then(|| "无法获取最新版本（网络不可用或来源未响应）".to_string()),
                     latest_version: latest,
                     update_available,
                 }
-            }
+            })
         });
     futures_util::future::join_all(tasks).await
 }
@@ -656,6 +644,38 @@ pub(crate) async fn check_updates(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn desktop_cli_is_not_checked_or_mutated_and_stale_paths_never_fall_back() {
+        let bundled = "C:/desktop/opencode-cli.exe".to_string();
+        let standalone = "C:/bin/opencode.exe".to_string();
+        let mut app = ManagedApp {
+            id: "opencode".into(),
+            name: "OpenCode".into(),
+            installed: true,
+            kind: AppKind::Cli,
+            category: None,
+            version: None,
+            path: Some(bundled.clone()),
+            guide_url: String::new(),
+            methods: Vec::new(),
+            window_command: None,
+            installations: vec![bundled.clone(), standalone.clone()],
+            desktop_managed_paths: vec![bundled.clone()],
+        };
+        assert!(app_manager::select_installation(&app, None).unwrap_err().contains("Desktop"));
+        assert!(check_updates(std::slice::from_ref(&app), None).await.is_empty());
+        app.path = Some(standalone.clone());
+        assert_eq!(app_manager::select_installation(&app, None).unwrap(), standalone);
+        assert!(app_manager::select_installation(&app, Some(&bundled)).is_err());
+        let mut selected = HashMap::from([(app.id.clone(), bundled)]);
+        assert!(check_updates(std::slice::from_ref(&app), Some(&selected)).await.is_empty());
+        selected.insert(app.id.clone(), "C:/missing/opencode.exe".into());
+        let items = check_updates(&[app], Some(&selected)).await;
+        assert_eq!(items.len(), 1);
+        assert!(items[0].error.as_deref().unwrap().contains("失效"));
+        assert!(!items[0].update_available);
+    }
 
     #[test]
     fn semver_orders_core_and_prerelease() {

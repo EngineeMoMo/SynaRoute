@@ -33,6 +33,8 @@ export interface AppInstallMethod {
 /** 检查更新（npm registry / 官方发布源）的结果条目。 */
 export interface AppUpdateInfo {
   appId: string;
+  path?: string | null;
+  localVersion?: string | null;
   latestVersion: string | null;
   updateAvailable: boolean;
   /** 单个应用探测失败时的原因；其余应用仍会正常返回。 */
@@ -70,6 +72,7 @@ export interface ManagedApp {
   windowCommand: string | null;
   /** 探测到的全部可执行文件路径（第一条即 path）；多于一条 = 多副本安装。 */
   installations: string[];
+  desktopManagedPaths?: string[];
 }
 
 export const APP_NAMES: Record<AppId, string> = {
@@ -162,4 +165,13 @@ export function groupManagedApps(apps: ManagedApp[]): { installed: ManagedApp[];
 export function resolveSelectedInstallation(app: ManagedApp, selected?: string | null): string | null {
   if (selected && app.installations.includes(selected)) return selected;
   return app.path ?? app.installations[0] ?? null;
+}
+
+export function isDesktopManaged(app: ManagedApp, path: string | null): boolean {
+  return path !== null && app.desktopManagedPaths?.includes(path) === true;
+}
+
+export function updateForInstallation(app: ManagedApp, path: string | null, update?: AppUpdateInfo) {
+  if (!app.installed || !path || isDesktopManaged(app, path) || update?.appId !== app.id) return undefined;
+  return (update.path ?? app.path) === path ? update : undefined;
 }

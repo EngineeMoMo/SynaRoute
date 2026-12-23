@@ -9,7 +9,7 @@ import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { api } from "@/lib/bridge";
-import { APP_CATEGORY, groupManagedApps, resolveSelectedInstallation, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { APP_CATEGORY, groupManagedApps, resolveSelectedInstallation, updateForInstallation, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { openExternalUrl } from "@/lib/openExternal";
 import { persistPreferences } from "@/lib/prefsWriter";
 import { useT } from "@/lib/useT";
@@ -532,6 +532,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       const result = await api.checkManagedAppUpdates(paths);
       const items = result.map((item) => ({
         ...item,
+        path: item.path ?? paths[item.appId],
         error: item.error ? t("apps.updateCheckItemFailed", { message: item.error }) : null,
       }));
       setUpdates(Object.fromEntries(items.map((item) => [item.appId, item])));
@@ -590,9 +591,12 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
     [load, resolveTargetPath, t],
   );
 
+  const queued = useMemo(() => (apps ?? []).filter((app) =>
+    updateForInstallation(app, resolveTargetPath(app), updates[app.id])?.updateAvailable,
+  ), [apps, resolveTargetPath, updates]);
+
   const handleUpdateAll = useCallback(async () => {
     if (updatingRef.current) return;
-    const queued = (apps ?? []).filter((app) => updates[app.id]?.updateAvailable === true);
     if (queued.length === 0) return;
     updatingRef.current = true;
     setError(null);
@@ -639,7 +643,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
     if (done > 0) setNotice(t("apps.updateAllDone", { count: done }));
     if (failed > 0) setError(t("apps.updateAllPartial", { done, failed }));
     if (done > 0) void load();
-  }, [apps, load, resolveTargetPath, t, updates]);
+  }, [load, queued, resolveTargetPath, t]);
 
   const handleUninstalled = useCallback(
     (updated: ManagedApp) => {
@@ -691,7 +695,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
 
   const hiddenSidebarApps = settings?.sidebarHiddenApps ?? [];
   const sidebarCount = Object.keys(APP_CATEGORY).filter((id) => !hiddenSidebarApps.includes(id)).length;
-  const updatableCount = Object.values(updates).filter((item) => item.updateAvailable).length;
+  const updatableCount = queued.length;
 
   const resumeTarget = installTarget ? apps?.find((app) => app.id === installTarget.id) ?? installTarget : null;
 

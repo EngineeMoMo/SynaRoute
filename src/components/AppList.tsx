@@ -5,7 +5,7 @@ import { AppRowMenu } from "@/components/AppRowMenu";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
-import { resolveSelectedInstallation, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { isDesktopManaged, resolveSelectedInstallation, updateForInstallation, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { useT } from "@/lib/useT";
 import type { CategoryType } from "@/types";
 
@@ -46,7 +46,9 @@ function AppRow({
 }) {
   const t = useT();
   const category = app.category;
-  const canUpdate = app.installed && update?.updateAvailable === true;
+  const desktopManaged = isDesktopManaged(app, selectedPath);
+  const version = update?.localVersion ?? (selectedPath === app.path ? app.version : null);
+  const canUpdate = update?.updateAvailable === true;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
       <div className="flex min-w-0 items-center gap-3">
@@ -78,6 +80,11 @@ function AppRow({
               />
             </div>
           )}
+          {desktopManaged && (
+            <p className="mt-1 text-[11px] leading-4 text-text-secondary">
+              {t("apps.desktopManaged", { name: app.name })}
+            </p>
+          )}
           {update?.error && (
             <p className="mt-1 truncate text-[11px] text-danger" title={update.error}>
               {update.error}
@@ -86,7 +93,7 @@ function AppRow({
         </div>
       </div>
       <div className="hidden text-right text-xs tabular-nums text-text-secondary sm:block">
-        {app.installed ? (app.version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}
+        {app.installed ? (version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}
         {canUpdate && (
           <div className="text-[11px] text-primary">
             {t("apps.newVersion", { version: update?.latestVersion ?? "" })}
@@ -119,7 +126,7 @@ function AppRow({
             appName={app.name}
             hasWindowCommand={app.windowCommand != null}
             hasManage={category != null}
-            canUninstall={app.kind === "cli"}
+            canUninstall={app.kind === "cli" && !desktopManaged}
             uninstallDisabled={updating}
             onShowWindowCommand={() => onShowWindowCommand(app, selectedPath)}
             onManage={() => {
@@ -202,7 +209,7 @@ export function AppSection({
               opening={openingId === app.id}
               updating={updatingId === app.id}
               checkingUpdates={checkingUpdates}
-              update={updates[app.id]}
+              update={updateForInstallation(app, selectedPath, updates[app.id])}
               sidebarVisible={!hiddenSidebarApps.includes(app.id)}
               sidebarLocked={sidebarCount <= 1 && !hiddenSidebarApps.includes(app.id)}
               onInstall={onInstall}

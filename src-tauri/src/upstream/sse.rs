@@ -82,6 +82,7 @@ pub struct SseTranslator {
     model: String,
     /// tool_call 增量按 index 累积 (id, name, arguments)。
     tool_calls: Vec<(String, String, String)>,
+    pending_chat_args: std::collections::HashSet<usize>,
     /// Anthropic 上游的 usage 分散在 message_start（input_tokens）与 message_delta
     /// （output_tokens），需累积后在收尾（Responses response.completed）时统一归位。
     input_tokens: u64,
@@ -158,6 +159,7 @@ impl SseTranslator {
             saw_text: false,
             model: String::new(),
             tool_calls: Vec::new(),
+            pending_chat_args: Default::default(),
             input_tokens: 0,
             output_tokens: 0,
             cache_read: 0,
@@ -200,16 +202,20 @@ impl SseTranslator {
     pub fn push(&mut self, chunk: &[u8]) -> String {
         if self.failed() || self.finished { return String::new() }
         let mut out = String::new();
-        for event in self.decoder.push(chunk) {
+        for mut event in self.decoder.push(chunk) {
+            if self.upstream_protocol() == Protocol::OpenaiChat {
+                if let Some(choices) = event.get_mut("choices").and_then(Value::as_array_mut) {
+                    choices.retain(|choice| choice.get("index").and_then(Value::as_u64).unwrap_or(0) == 0);
+                }
+            }
             let was_terminal = self.status.terminal;
             self.status.observe(self.upstream_protocol(), &event);
             if was_terminal && !self.status.failed {
                 if let Some(usage) = event.get("usage").filter(|usage| !usage.is_null()) {
                     self.capture_openai_usage(usage);
                 }
-                continue;
-            }
-            if let Some(output) = self.process_event(&event) {
+                self.extend_pending_chat_args(&event);
+            } else if let Some(output) = self.process_event(&event) {
                 if self.status.failed {
                     self.ending.clear();
                     out.push_str(&output);
@@ -221,6 +227,13 @@ impl SseTranslator {
                 }
             }
             if let Some(error) = self.take_tool_limit_error() { out.push_str(&error); break; }
+            if !was_terminal && self.status.terminal && self.upstream_protocol() == Protocol::OpenaiChat {
+                self.record_chat_finish(&event);
+            }
+            if !self.pending_chat_args.is_empty() && event["type"] == "synaroute.chat.done" {
+                out.push_str(&self.incomplete_chat_error());
+                break;
+            }
         }
         if self.decoder.failed && !self.status.failed && !self.limit_hit_emitted {
             self.ending.clear();
@@ -284,6 +297,41 @@ impl SseTranslator {
         }
     }
 
+    fn collect_chat_tools(&mut self, delta: Option<&Value>) {
+        let Some(calls) = delta.and_then(|value| value["tool_calls"].as_array()) else { return };
+        for call in calls {
+            let Some(slot) = super::tool_slot(call.get("index")) else { continue };
+            if slot >= self.tool_calls.len() {
+                self.tool_calls.resize_with(slot + 1, Default::default);
+            }
+            if let Some(id) = call["id"].as_str().filter(|value| !value.is_empty()) {
+                self.tool_calls[slot].0 = id.to_owned();
+            }
+            let function = &call["function"];
+            if let Some(name) = function["name"].as_str().filter(|value| !value.is_empty()) {
+                self.tool_calls[slot].1 = name.to_owned();
+            }
+            if let Some(args) = function["arguments"].as_str() {
+                self.push_tool_args(slot, args);
+            }
+        }
+    }
+
+    fn extend_pending_chat_args(&mut self, event: &Value) {
+        if self.pending_chat_args.is_empty() { return; }
+        if event["choices"][0]["finish_reason"] == "length" {
+            self.record_chat_finish(event);
+            return;
+        }
+        let Some(calls) = event["choices"][0]["delta"]["tool_calls"].as_array() else { return };
+        for call in calls {
+            let Some(slot) = super::tool_slot(call.get("index")) else { continue };
+            if self.pending_chat_args.contains(&slot) {
+                self.extend_chat_slot(slot, call);
+            }
+        }
+    }
+
     /// 一个 Chat SSE chunk → Responses 事件序列文本。
     fn chat_chunk_to_responses(&mut self, chunk: &Value) -> String {
         let mut out = String::new();
@@ -321,26 +369,7 @@ impl SseTranslator {
                 out.push_str(&sse("response.output_text.delta", &ev));
             }
         }
-        // tool_call 增量：按 index 累积 name/arguments
-        if let Some(tcs) = delta.and_then(|d| d.get("tool_calls")).and_then(|t| t.as_array()) {
-            for tc in tcs {
-                let Some(idx) = super::tool_slot(tc.get("index")) else { continue };
-                while self.tool_calls.len() <= idx {
-                    self.tool_calls.push((String::new(), String::new(), String::new()));
-                }
-                if let Some(id) = tc.get("id").and_then(|i| i.as_str()) {
-                    if !id.is_empty() { self.tool_calls[idx].0 = id.to_string(); }
-                }
-                if let Some(f) = tc.get("function") {
-                    if let Some(n) = f.get("name").and_then(|n| n.as_str()) {
-                        if !n.is_empty() { self.tool_calls[idx].1 = n.to_string(); }
-                    }
-                    if let Some(a) = f.get("arguments").and_then(|a| a.as_str()) {
-                        self.push_tool_args(idx, a);
-                    }
-                }
-            }
-        }
+        self.collect_chat_tools(delta);
         // finish_reason + usage：Chat 末尾 chunk。usage 常在最后一个（stream_options）chunk。
         let finished = choice0.and_then(|c| c.get("finish_reason")).and_then(|r| r.as_str()).is_some();
         if finished && self.saw_text {
@@ -615,8 +644,7 @@ impl SseTranslator {
 
     /// 一个 Chat SSE chunk → Anthropic SSE 事件文本。覆盖文本增量与**工具调用**。工具必须翻译
     /// （理由同 [`SseTranslator::responses_event_to_anthropic`]）：丢弃 `delta.tool_calls` 增量则
-    /// 下游只见纯文本、工具永不被调用。Chat 的 tool_calls 是**分片增量**（name/arguments 逐块到达），
-    /// 故先按 index 累积到 `tool_calls`，在 finish_reason 到达时才成块发出。
+    /// 下游只见纯文本、工具永不被调用。
     fn chat_chunk_to_anthropic(&mut self, chunk: &Value) -> String {
         let mut out = String::new();
         if self.model.is_empty() {
@@ -637,39 +665,7 @@ impl SseTranslator {
                 })));
             }
         }
-        // tool_call 增量：按 index 累积 (id, name, arguments)，与 chat_chunk_to_responses 同构。
-        if let Some(tcs) = delta.and_then(|d| d.get("tool_calls")).and_then(|t| t.as_array()) {
-            for tc in tcs {
-                let Some(idx) = super::tool_slot(tc.get("index")) else { continue };
-                while self.tool_calls.len() <= idx {
-                    self.tool_calls.push((String::new(), String::new(), String::new()));
-                }
-                if let Some(id) = tc.get("id").and_then(|i| i.as_str()) {
-                    if !id.is_empty() {
-                        self.tool_calls[idx].0 = id.to_string();
-                    }
-                }
-                if let Some(f) = tc.get("function") {
-                    if let Some(n) = f.get("name").and_then(|n| n.as_str()) {
-                        if !n.is_empty() {
-                            self.tool_calls[idx].1 = n.to_string();
-                        }
-                    }
-                    if let Some(a) = f.get("arguments").and_then(|a| a.as_str()) {
-                        self.push_tool_args(idx, a);
-                    }
-                }
-            }
-        }
-        // finish_reason 到达 → tool_calls 已完整，成块发出（收尾事件由 finish()/message_stop 负责）。
-        if let Some(fr) = choice0.and_then(|c| c.get("finish_reason")).and_then(|r| r.as_str()) {
-            // 原先只判 `is_some()` 就把值丢了 → 上游 "length"（输出被上限截断）在下游变成
-            // end_turn，用户看到一段「正常结束」的半截回答，既无提示也不会续写。
-            if fr == "length" {
-                self.upstream_truncated = true;
-            }
-            out.push_str(&self.flush_anthropic_tool_calls());
-        }
+        self.collect_chat_tools(delta);
         // usage（Chat 末尾 chunk，需 stream_options）→ 收尾时由 message_delta 带给 Anthropic 下游。
         if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
             self.capture_openai_usage(u);

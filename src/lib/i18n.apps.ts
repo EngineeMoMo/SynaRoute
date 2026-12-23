@@ -74,6 +74,7 @@ export const appsZh: Dict = {
   "apps.installationLabel": "安装副本",
   "apps.selectInstallation": "选择 {name} 的安装副本",
   "apps.defaultInstallation": "默认",
+  "apps.desktopManaged": "此副本随 {name} Desktop 安装，请通过桌面版升级或卸载。",
   "apps.moreActions": "更多操作",
   "apps.moreActionsFor": "更多操作（{name}）",
 };
@@ -152,6 +153,7 @@ export const appsEn: Dict = {
   "apps.installationLabel": "Installation",
   "apps.selectInstallation": "Select an installation of {name}",
   "apps.defaultInstallation": "Default",
+  "apps.desktopManaged": "Bundled with {name} Desktop. Update or uninstall it through the desktop app.",
   "apps.moreActions": "More actions",
   "apps.moreActionsFor": "More actions for {name}",
 };

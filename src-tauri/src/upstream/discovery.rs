@@ -5,9 +5,87 @@
 use crate::error::{AppError, AppResult};
 use crate::model::ProviderKey;
 use serde_json::Value;
+use std::collections::HashSet;
+use std::time::Duration;
 
 use super::client::{apply_models_auth, build_client, fast_timeout};
 use super::endpoint::model_endpoints;
+
+const MAX_EXTRA_PAGES: usize = 20;
+const PAGING_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn paging_error(reason: impl std::fmt::Display) -> AppError {
+    AppError::upstream_msg(format!("模型列表分页拉取失败（{reason}），未替换现有模型，请重试。"))
+}
+
+async fn collect_model_pages(
+    client: &reqwest::Client,
+    key: &ProviderKey,
+    secret: &str,
+    endpoint: &str,
+    mut page: Value,
+    mut names: Vec<String>,
+    mut remaining_bytes: usize,
+) -> AppResult<Vec<String>> {
+    let mut url = url::Url::parse(endpoint).map_err(|_| paging_error("端点无效"))?;
+    let params: Vec<_> = url.query_pairs().into_owned()
+        .filter(|(name, _)| name != "limit" && name != "after_id")
+        .collect();
+    url.set_query(None);
+    let mut limits = [Some(1000u32), Some(100), None].into_iter();
+    let mut limit = limits.next().flatten();
+    let mut cursors = HashSet::new();
+    let mut seen = HashSet::new();
+    names.retain(|name| seen.insert(name.clone()));
+    for _ in 0..MAX_EXTRA_PAGES {
+        let cursor = page.get("last_id").and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+            .ok_or_else(|| paging_error("缺少有效的分页游标"))?;
+        if !cursors.insert(cursor.to_owned()) {
+            return Err(paging_error("分页游标重复"));
+        }
+        let response = loop {
+            let request = client.get(url.clone()).timeout(fast_timeout(key))
+                .query(&params).query(&[("after_id", cursor)]);
+            let request = match limit {
+                Some(size) => request.query(&[("limit", size)]),
+                None => request,
+            };
+            let response = apply_models_auth(request, secret).send().await
+                .map_err(|_| paging_error("连接失败或超时"))?;
+            let status = response.status();
+            if status.is_success() {
+                break response;
+            }
+            if matches!(status.as_u16(), 400 | 422) {
+                if let Some(smaller) = limits.next() {
+                    limit = smaller;
+                    continue;
+                }
+            }
+            return Err(paging_error(format!("HTTP {status}")));
+        };
+        let bytes = super::response_body::read_limited(response, remaining_bytes, |_| {}).await
+            .map_err(|_| paging_error("读取失败或列表过大"))?;
+        remaining_bytes -= bytes.len();
+        page = serde_json::from_slice(&bytes).map_err(|_| paging_error("响应不是 JSON"))?;
+        let data = page.get("data").and_then(Value::as_array)
+            .ok_or_else(|| paging_error("未返回模型列表"))?;
+        let next = parse_model_names(&page);
+        if next.len() != data.len() || next.iter().any(|name| name.trim().is_empty()) {
+            return Err(paging_error("无效的模型条目"));
+        }
+        let before = names.len();
+        names.extend(next.into_iter().filter(|name| seen.insert(name.clone())));
+        if page.get("has_more").and_then(Value::as_bool) != Some(true) {
+            return Ok(names);
+        }
+        if names.len() == before {
+            return Err(paging_error("未返回新的模型"));
+        }
+    }
+    Err(paging_error("超过分页上限"))
+}
 
 /// 拉取模型列表（FR-004）。返回真实模型名数组。
 pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<String>> {
@@ -23,8 +101,9 @@ pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<Stri
     // 只报最后一条时用户看到的是「返回的是网页，请确认 Base URL 是否以 /v1 结尾」——
     // 而 Base URL 本来就是对的，方向完全错。
     let mut best_err: Option<String> = None;
-    for url in model_endpoints(&key.base_url) {
-        let mut req = client.get(&url).timeout(fast_timeout(key));
+    for endpoint in model_endpoints(&key.base_url) {
+        let url = crate::diagnostics::mask_url_credentials(&endpoint);
+        let mut req = client.get(&endpoint).timeout(fast_timeout(key));
         // /models 用双鉴权头（Bearer + x-api-key），兼容把 Anthropic 挂子路径的 OpenAI 风格 /models
         req = apply_models_auth(req, secret);
         // 客户端身份头（UA 等）由 build_client 装成默认头，这里不再逐请求补 ——
@@ -33,7 +112,6 @@ pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<Stri
         let resp = match req.send().await {
             Ok(r) => r,
             Err(e) => {
-                let url = crate::diagnostics::mask_url_credentials(&url);
                 // 连接层失败：区分「域名解析不了/连不上」与「超时」，并直接给出该查什么。
                 // 原先只有 `e.to_string()`（`error sending request for url (…)`），
                 // 用户看不出是自己网络问题、base_url 写错、还是上游真的挂了。
@@ -50,7 +128,6 @@ pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<Stri
                 continue;
             }
         };
-        let url = crate::diagnostics::mask_url_credentials(&url);
         let status = resp.status();
         if !status.is_success() {
             // 带上状态码的可行动含义：401/403 是密钥问题，404 是路径问题（会自动换下个候选）。
@@ -96,6 +173,15 @@ pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<Stri
         };
         let names = parse_model_names(&body);
         if !names.is_empty() {
+            if body.get("has_more").and_then(Value::as_bool) == Some(true)
+                && body.get("data").is_some_and(Value::is_array)
+            {
+                let remaining = super::response_body::RESPONSE_LIMIT.saturating_sub(text.len());
+                drop(text);
+                let pages = collect_model_pages(&client, key, secret, &endpoint, body, names, remaining);
+                return tokio::time::timeout(PAGING_TIMEOUT, pages).await
+                    .map_err(|_| paging_error("分页总时间超限"))?;
+            }
             return Ok(names);
         }
         last_err = format!("{url} 返回了 JSON 但其中没有模型列表（该站点可能不提供模型查询接口）");
@@ -216,6 +302,111 @@ fn parse_model_names(body: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    async fn fetch_pages(replies: Vec<(u16, &str)>) -> (AppResult<Vec<String>>, Vec<String>) {
+        fetch_pages_at("/v1", replies).await
+    }
+
+    async fn fetch_pages_at(base: &str, replies: Vec<(u16, &str)>) -> (AppResult<Vec<String>>, Vec<String>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let key = ProviderKey {
+            base_url: format!("http://{}{base}", listener.local_addr().unwrap()),
+            ..Default::default()
+        };
+        let mut requests = Vec::new();
+        let serve = async {
+            for (status, body) in replies {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(socket);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert_ne!(reader.read_line(&mut request).await.unwrap(), 0);
+                }
+                requests.push(request);
+                let wire = format!("HTTP/1.1 {status} Fixture\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                reader.get_mut().write_all(wire.as_bytes()).await.unwrap();
+            }
+            drop(listener);
+            std::future::pending::<()>().await;
+        };
+        let result = tokio::select! {
+            result = fetch_models(&key, "fixture-secret") => result,
+            _ = serve => unreachable!(),
+        };
+        (result, requests)
+    }
+
+    #[tokio::test]
+    async fn model_pages_follow_encoded_cursors_and_keep_one_copy_in_order() {
+        let (result, requests) = fetch_pages(vec![
+            (200, r#"{"data":[{"id":"one"}],"has_more":true,"last_id":"a/b&c+"}"#),
+            (400, "limit too large"),
+            (200, r#"{"data":[{"id":"one"},{"id":"two"}],"has_more":true,"last_id":"two"}"#),
+            (200, r#"{"data":[{"id":"three"}],"has_more":false,"last_id":"three"}"#),
+        ]).await;
+        assert_eq!(result.unwrap(), ["one", "two", "three"]);
+        assert_eq!(requests.len(), 4);
+        assert!(requests[0].starts_with("GET /v1/models HTTP/1.1"));
+        assert!(requests[1].contains("after_id=a%2Fb%26c%2B"));
+        assert!(requests[1].contains("limit=1000"));
+        assert!(requests[2].contains("after_id=a%2Fb%26c%2B"));
+        assert!(requests[2].contains("limit=100 "));
+        assert!(requests[3].contains("after_id=two"));
+        assert!(requests[3].contains("limit=100 "));
+        for request in requests {
+            assert!(request.contains("authorization: Bearer fixture-secret"));
+            assert!(request.contains("x-api-key: fixture-secret"));
+        }
+    }
+
+    #[tokio::test]
+    async fn model_pages_preserve_filters_and_bound_the_number_of_requests() {
+        let bodies: Vec<_> = (0..=MAX_EXTRA_PAGES).map(|number| {
+            serde_json::json!({"data":[format!("model{number}")], "has_more":true, "last_id":format!("id{number}")}).to_string()
+        }).collect();
+        let (result, requests) = fetch_pages_at("/v1?type=chat&limit=2&after_id=start",
+            bodies.iter().map(|body| (200, body.as_str())).collect()).await;
+        assert!(result.unwrap_err().to_string().contains("分页上限"));
+        assert_eq!(requests.len(), MAX_EXTRA_PAGES + 1);
+        assert!(requests[0].starts_with("GET /v1/models?type=chat&limit=2&after_id=start HTTP/1.1"));
+        assert!(requests[1].starts_with("GET /v1/models?type=chat&after_id=id0&limit=1000 HTTP/1.1"));
+    }
+
+    #[tokio::test]
+    async fn model_pages_do_not_replace_the_catalog_with_a_partial_result() {
+        let first = (200, r#"{"data":["one"],"has_more":true,"last_id":"private-cursor"}"#);
+        for next in [
+            (503, "fixture-secret"),
+            (429, "slow down"),
+            (200, "not json"),
+            (200, r#"{"data":[{}],"has_more":false}"#),
+            (200, r#"{"data":["two"],"has_more":true}"#),
+            (200, r#"{"data":["two"],"has_more":true,"last_id":"private-cursor"}"#),
+            (200, r#"{"data":["one"],"has_more":true,"last_id":"other"}"#),
+        ] {
+            let (result, requests) = fetch_pages(vec![first, next]).await;
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("分页"), "{error}");
+            assert!(!error.contains("fixture-secret") && !error.contains("private-cursor"));
+            assert_eq!(requests.len(), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn model_pages_keep_single_page_formats_and_support_default_limit() {
+        let (result, requests) = fetch_pages(vec![(200, r#"{"models":[{"name":"one"}],"last_id":"one"}"#)]).await;
+        assert_eq!(result.unwrap(), ["one"]);
+        assert_eq!(requests.len(), 1);
+        let (result, requests) = fetch_pages(vec![
+            (200, r#"{"data":["one"],"has_more":true,"last_id":"one"}"#),
+            (422, "limit rejected"),
+            (400, "limit rejected"),
+            (200, r#"{"data":["two"]}"#),
+        ]).await;
+        assert_eq!(result.unwrap(), ["one", "two"]);
+        assert!(requests[3].starts_with("GET /v1/models?after_id=one HTTP/1.1"));
+    }
 
     /// 多候选端点失败时，报的必须是**最有信息量**的那条，而不是最后一条。
     ///

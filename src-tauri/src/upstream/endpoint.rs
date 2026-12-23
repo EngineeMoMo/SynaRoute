@@ -52,6 +52,7 @@ pub(super) fn ends_with_version_segment(base: &str) -> bool {
 ///
 /// 结果去重且保持顺序。
 pub(super) fn model_endpoints(base: &str) -> Vec<String> {
+    let (base, query) = base.split_at(base.find('?').unwrap_or(base.len()));
     let base = base.trim_end_matches('/');
     let mut c: Vec<String> = Vec::new();
     if ends_with_version_segment(base) {
@@ -72,7 +73,8 @@ pub(super) fn model_endpoints(base: &str) -> Vec<String> {
     }
     // 线性去重（候选很少）
     let mut out: Vec<String> = Vec::with_capacity(c.len());
-    for url in c {
+    for mut url in c {
+        url.push_str(query);
         if !out.iter().any(|u| u == &url) {
             out.push(url);
         }
@@ -105,6 +107,11 @@ pub fn join_endpoint(base: &str, path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_endpoints_append_paths_before_query_parameters() {
+        assert_eq!(model_endpoints("https://example.test/v1?type=chat"), ["https://example.test/v1/models?type=chat"]);
+    }
 
     #[test]
     fn join_endpoint_handles_version_segments() {

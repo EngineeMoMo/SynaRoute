@@ -194,10 +194,7 @@ impl SseTranslator {
     /// 复用 `emit_anthropic_tool_block`（同一套去重/命名/兜底口径），故重复调用安全
     /// （第二次全部命中 `anthropic_tool_seen` 去重、返回空串）。
     ///
-    /// 🔴 **不克隆整份 `tool_calls`**：`arguments` 单条可达 [`MAX_TOOL_ARGS_BYTES`]，
-    /// 而这个函数在流末与**每个** `finish_reason` 都会被调 —— 原实现每次都深拷贝整份，
-    /// 一条带大参数的多工具流会反复拷几 MB。只克隆小的 id/name，把大的 args
-    /// **移走**（`mem::take`）：槽位与下标原样保留，`block_tool_slot` 的映射不受影响。
+    /// 🔴 **不克隆整份 `tool_calls`**：`arguments` 单条可达 [`MAX_TOOL_ARGS_BYTES`]。
     pub(super) fn flush_anthropic_tool_calls(&mut self) -> String {
         let mut out = String::new();
         for i in 0..self.tool_calls.len() {

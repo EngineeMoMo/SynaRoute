@@ -22,6 +22,10 @@ use tokio::process::Command;
 
 pub use crate::app_manager_catalog::AppKind;
 
+#[cfg(windows)]
+#[path = "app_manager_opencode.rs"]
+mod opencode;
+
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 const CAPTURE_LIMIT: usize = 4 * 1024 * 1024;
@@ -54,6 +58,14 @@ pub struct ManagedApp {
     pub window_command: Option<String>,
     /// 探测到的全部可执行文件路径（第一条即 `path`）；多于一条 = 多副本安装。
     pub installations: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub desktop_managed_paths: Vec<String>,
+}
+
+impl ManagedApp {
+    pub(crate) fn desktop_managed(&self, path: &str) -> bool {
+        self.desktop_managed_paths.iter().any(|known| same_path_text(known, path))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +204,12 @@ async fn detect_one(def: &AppDef, dirs: &[PathBuf]) -> ManagedApp {
     let window_command = path
         .as_deref()
         .and_then(|path| app_manager_window::window_command(def.kind, Path::new(path)));
+    #[cfg(windows)]
+    let desktop_managed_paths = installations.iter()
+        .filter(|path| def.id == "opencode" && opencode::is_bundled(Path::new(path)))
+        .cloned().collect();
+    #[cfg(not(windows))]
+    let desktop_managed_paths = Vec::new();
     ManagedApp {
         id: def.id.to_string(),
         name: def.name.to_string(),
@@ -204,6 +222,7 @@ async fn detect_one(def: &AppDef, dirs: &[PathBuf]) -> ManagedApp {
         methods: methods_for(def),
         window_command,
         installations,
+        desktop_managed_paths,
     }
 }
 
@@ -242,6 +261,10 @@ fn find_cli_paths(def: &AppDef, dirs: &[PathBuf]) -> Vec<PathBuf> {
             }
         }
     }
+    #[cfg(windows)]
+    if def.id == "opencode" {
+        opencode::include_desktop_cli(&mut out, dirs);
+    }
     out
 }
 
@@ -265,15 +288,14 @@ pub(crate) fn same_path_text(a: &str, b: &str) -> bool {
 
 /// 多副本安装时只允许前端选择本次探测到的路径；未传时使用列表里的默认副本。
 pub(crate) fn select_installation(app: &ManagedApp, requested: Option<&str>) -> Result<String, String> {
-    if let Some(requested) = requested {
-        if app.installations.iter().any(|path| same_path_text(path, requested)) {
-            return Ok(requested.to_string());
-        }
-        return Err(format!("所选 {} 安装副本已失效，请重新检测。", app.name));
+    let requested = requested.or(app.path.as_deref())
+        .ok_or_else(|| format!("{} 尚未安装。", app.name))?;
+    let selected = app.installations.iter().find(|path| same_path_text(path, requested))
+        .ok_or_else(|| format!("所选 {} 安装副本已失效，请重新检测。", app.name))?;
+    if app.desktop_managed(selected) {
+        return Err(format!("该副本由 {} Desktop 管理，请通过桌面版升级或卸载。", app.name));
     }
-    app.path
-        .clone()
-        .ok_or_else(|| format!("{} 尚未安装。", app.name))
+    Ok(selected.clone())
 }
 
 #[cfg(windows)]
@@ -643,7 +665,7 @@ fn display_name_matches(display_name: &str, product_name: &str) -> bool {
     if rest.is_empty() || rest == " desktop" {
         return true;
     }
-    rest.strip_prefix(' ').is_some_and(|version| {
+    rest.strip_prefix(" desktop ").or_else(|| rest.strip_prefix(' ')).is_some_and(|version| {
         let version = version.trim_start();
         version
             .strip_prefix(['v', 'V'])
@@ -685,22 +707,28 @@ fn uninstaller_dir(raw: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+fn entry_candidates(entry: &UninstallEntry, exe_name: &str) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(icon) = entry.display_icon.as_deref().and_then(|raw| exe_from_display_icon(raw, exe_name)) {
+        candidates.push(icon);
+    }
+    if let Some(location) = entry.install_location.as_deref() {
+        candidates.push(Path::new(location.trim().trim_matches('"')).join(exe_name));
+    }
+    if let Some(dir) = entry.uninstall_string.as_deref().and_then(uninstaller_dir) {
+        candidates.push(dir.join(exe_name));
+    }
+    candidates
+}
+
+#[cfg(windows)]
 fn detect_desktop(product_name: &str) -> Option<(PathBuf, Option<String>)> {
     let exe_name = format!("{product_name}.exe");
     for entry in uninstall_entries() {
         if !display_name_matches(&entry.display_name, product_name) {
             continue;
         }
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Some(icon) = entry.display_icon.as_deref().and_then(|icon| exe_from_display_icon(icon, &exe_name)) {
-            candidates.push(icon);
-        }
-        if let Some(location) = entry.install_location.as_deref() {
-            candidates.push(Path::new(location.trim().trim_matches('"')).join(&exe_name));
-        }
-        if let Some(dir) = entry.uninstall_string.as_deref().and_then(uninstaller_dir) {
-            candidates.push(dir.join(&exe_name));
-        }
+        let candidates = entry_candidates(&entry, &exe_name);
         if let Some(exe) = candidates.iter().find(|candidate| candidate.is_file()) {
             return Some((exe.clone(), entry.display_version.clone()));
         }
@@ -878,6 +906,9 @@ mod tests {
 
     #[test]
     fn display_name_matching_ignores_similar_products() {
+        assert!(display_name_matches("OpenCode Desktop v2.6.4", "OpenCode"));
+        assert!(!display_name_matches("OpenCode Desktop CLI", "OpenCode"));
+        assert!(!display_name_matches("OpenCode DesktopFoo", "OpenCode"));
         for name in ["ZCode", "zcode", " ZCode 4.0.0 ", "ZCode v4.0.0"] {
             assert!(display_name_matches(name, "ZCode"), "{name}");
         }

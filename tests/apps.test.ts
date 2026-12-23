@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { APP_CATEGORY, APP_NAMES, APP_ORDER, CATEGORY_APP, groupManagedApps, isAppId, resolveSelectedInstallation, visibleSidebarCategories, type ManagedApp } from "@/lib/apps";
+import { APP_CATEGORY, APP_NAMES, APP_ORDER, CATEGORY_APP, groupManagedApps, isAppId, isDesktopManaged, resolveSelectedInstallation, updateForInstallation, visibleSidebarCategories, type ManagedApp } from "@/lib/apps";
 import { createAppsApi } from "@/lib/bridge.apps";
 import { ROUTING_CATEGORIES } from "@/lib/clientCategories";
 
@@ -40,6 +40,22 @@ describe("应用页清单（与 CC Switch 的 19 个应用一一对应）", () =
   it("isAppId 只认清单里的 id", () => {
     expect(isAppId("claude")).toBe(true);
     expect(isAppId("claude-typo")).toBe(false);
+  });
+
+  it("只允许升级已检查的独立副本，桌面版附带的 CLI 仍可选中打开", () => {
+    const opencode = app("opencode", true);
+    const bundled = "C:/Desktop/resources/opencode-cli.exe";
+    const second = "C:/other/opencode.exe";
+    opencode.installations.push(bundled, second);
+    opencode.desktopManagedPaths = [bundled];
+    const update = { appId: opencode.id, path: opencode.path, localVersion: "1.2.3", latestVersion: "2.0.0", updateAvailable: true };
+    expect(resolveSelectedInstallation(opencode, bundled)).toBe(bundled);
+    expect(isDesktopManaged(opencode, bundled)).toBe(true);
+    expect(isDesktopManaged(opencode, opencode.path)).toBe(false);
+    expect(updateForInstallation(opencode, opencode.path, update)).toBe(update);
+    expect(updateForInstallation(opencode, bundled, { ...update, path: bundled })).toBeUndefined();
+    expect(updateForInstallation(opencode, second, update)).toBeUndefined();
+    expect(updateForInstallation(opencode, second, { ...update, path: second, localVersion: "1.0.0" })?.localVersion).toBe("1.0.0");
   });
 
   it("groupManagedApps 按 installed 分组且不丢行", () => {

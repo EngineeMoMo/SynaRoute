@@ -1,5 +1,105 @@
 use super::{sse::{SseDirection, SseTranslator}, sse_frames::Monitor};
 use crate::model::Protocol;
+use serde_json::json;
+
+fn chat_tool_frame(index: usize, id: &str, args: &str, finish: Option<&str>) -> String {
+    let event = json!({"choices": [{
+        "index": 0, "finish_reason": finish,
+        "delta": {"tool_calls": [{"index": index, "id": id, "function": {"name": "probe", "arguments": args}}]}
+    }]});
+    format!("data: {event}\n\n")
+}
+
+#[test]
+fn chat_early_finish_accepts_only_missing_arguments_and_keeps_usage() {
+    for direction in [SseDirection::ChatToResponses, SseDirection::ChatToAnthropic] {
+        for reason in [None, Some("tool_calls")] {
+            let wire = [
+                chat_tool_frame(0, "complete", "{}", None),
+                chat_tool_frame(1, "partial", "{", Some("tool_calls")),
+                chat_tool_frame(0, "complete", "ignored", None),
+                chat_tool_frame(1, "different", "ignored", None),
+                chat_tool_frame(1, "", r#""ok":"joined"}"#, reason),
+                chat_tool_frame(1, "partial", "ignored", None),
+                chat_tool_frame(2, "extra", "ignored", None),
+                "data: {\"choices\":[],\"usage\":{\"completion_tokens\":17}}\n\ndata: [DONE]\n\n".into(),
+            ].concat();
+            for width in [1, 17, wire.len()] {
+                let mut translator = SseTranslator::new(direction);
+                for chunk in wire.as_bytes().chunks(width) {
+                    let output = translator.push(chunk);
+                    assert!(!output.contains("tool_use") && !output.contains("function_call"));
+                }
+                let output = translator.finish();
+                assert!(!translator.failed(), "{direction:?}: {output}");
+                assert!(output.contains("joined"), "{direction:?}: {output}");
+                assert!(output.contains("complete") && output.contains("partial"));
+                assert!(!output.contains("ignored") && !output.contains("different") && !output.contains("extra"));
+                assert_eq!(translator.accumulated_usage().unwrap().output, 17);
+                assert!(translator.finish().is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn chat_early_finish_isolates_other_choices_and_out_of_range_slots() {
+    for direction in [SseDirection::ChatToResponses, SseDirection::ChatToAnthropic] {
+        let mut translator = SseTranslator::new(direction);
+        let secondary = json!({"choices":[{"index":1, "finish_reason":"length", "delta":{
+            "tool_calls":[{"index":0,"id":"target","function":{"name":"probe","arguments":"ignored"}}]
+        }}]});
+        let other = format!("data: {secondary}\n\n");
+        let wire = [
+            chat_tool_frame(256, "overflow", "{}", None),
+            other.clone(),
+            chat_tool_frame(0, "target", "{", Some("tool_calls")),
+            other,
+            chat_tool_frame(256, "overflow", "ignored", None),
+            chat_tool_frame(0, "target", r#""result":"primary"}"#, None),
+            "data: [DONE]\n\n".into(),
+        ].concat();
+        let mut output = translator.push(wire.as_bytes());
+        output.push_str(&translator.finish());
+        assert!(!translator.failed(), "{output}");
+        assert!(output.contains("primary"), "{output}");
+        assert!(!output.contains("ignored") && !output.contains("overflow"));
+    }
+}
+
+#[test]
+fn chat_early_finish_rejects_partial_json_at_done_or_eof() {
+    for direction in [SseDirection::ChatToResponses, SseDirection::ChatToAnthropic] {
+        for reason in [Some("tool_calls"), Some("stop"), None] {
+            for suffix in ["", "data: [DONE]\n\n"] {
+                let mut translator = SseTranslator::new(direction);
+                let mut output = translator.push(chat_tool_frame(0, "partial", "{", reason).as_bytes());
+                output.push_str(&translator.push(suffix.as_bytes()));
+                if !suffix.is_empty() {
+                    output.push_str(&translator.push(chat_tool_frame(0, "partial", "}", None).as_bytes()));
+                }
+                output.push_str(&translator.finish());
+                assert!(translator.failed(), "{direction:?}: {output}");
+                assert!(output.contains("event: error") || output.contains("event: response.failed"));
+                for forbidden in ["response.completed", "message_stop", "tool_use", "function_call"] {
+                    assert!(!output.contains(forbidden), "{direction:?}: {output}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn chat_early_finish_does_not_execute_truncated_calls() {
+    for direction in [SseDirection::ChatToResponses, SseDirection::ChatToAnthropic] {
+        let mut translator = SseTranslator::new(direction);
+        let mut output = translator.push(chat_tool_frame(0, "partial", "{", Some("length")).as_bytes());
+        output.push_str(&translator.push(chat_tool_frame(0, "partial", "}", Some("stop")).as_bytes()));
+        output.push_str(&translator.finish());
+        assert!(output.contains("incomplete") || output.contains("max_tokens"), "{output}");
+        assert!(!output.contains("tool_use") && !output.contains("function_call"), "{output}");
+    }
+}
 
 fn cases() -> [(Protocol, SseDirection, &'static str, &'static str); 6] {
     use SseDirection::*;

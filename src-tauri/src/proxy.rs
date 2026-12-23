@@ -952,17 +952,14 @@ async fn handle_request_inner(
                 }
                 // 上游非 2xx：记录并切下一个
                 Ok(StreamAttempt::HttpError {
-                    status,
-                    body,
-                    url,
-                    real_model,
-                    retry_after,
-                    request_body: upstream_request_body,
+                    status, body, url, real_model, retry_after, request_body: upstream_request_body,
                 }) => {
-
                     let elapsed = started.elapsed().as_millis() as u64;
                     // 诊断头：本次（失败的）尝试耗时，供失败出口的响应头使用。
                     meta.latency_ms = elapsed;
+                    if let Some(reply) = soft_error::refusal_response(&store, key, meta, status, body.as_bytes()) {
+                        return Ok(reply);
+                    }
                     let snippet: String = body.trim().chars().take(400).collect();
                     last_err = if snippet.is_empty() {
                         format!("HTTP {status}")
@@ -1113,6 +1110,9 @@ async fn handle_request_inner(
             }
             // 上游有响应但非 2xx：记完整快照（含上游返回的真实错误体），再切下一个
             Ok(outcome) => {
+                if let Some(reply) = soft_error::refusal_response(&store, key, meta, outcome.status, &outcome.bytes) {
+                    return Ok(reply);
+                }
                 // snippet 必须**无条件**产生：它进 `last_err`，最终作为错误信息返回给客户端，
                 // 与日志开关无关。但不必为此先把整个响应体 to_string()——直接在借用的
                 // Cow 上 trim + 取前 400 **字符**（`chars()` 而非字节切片：上游错误体常含中文，
@@ -1532,7 +1532,8 @@ async fn try_stream_to_key(
         let body = read_err_body(resp).await;
         // 整流链（同 Key 立即重试）：预算 400 或图片 400，命中任一就改 payload 重发一次。
         // `||` 短路保证每趟最多一个命中、只重发一次（详见非流式路径同款说明）。
-        if tokio::time::Instant::now() < deadline && (crate::upstream::rectify_thinking_budget(status.as_u16(), &body, &mut payload, store, category, key)
+        if tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), body.as_bytes()).is_none()
+            && (crate::upstream::rectify_thinking_budget(status.as_u16(), &body, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &body, &mut payload, store, category, key)
             || rectify_cache_rejection(status.as_u16(), &body, &mut payload, store, category, key, &cache_injection))
         {
@@ -1871,7 +1872,7 @@ async fn forward_to_key(
     // 整流链（同 Key 立即重试）：预算 400 或图片 400 命中任一就改 payload 重发一次。
     // `||` 短路 → 每趟最多一个命中 → 总共只重发一次；两者判据互斥（预算查 budget_tokens，
     // 图片查 image+unsupported），顺序不影响。都幂等（改完再遇同错无可改、返回 false）。
-    if !status.is_success() && tokio::time::Instant::now() < deadline && {
+    if !status.is_success() && tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), &bytes).is_none() && {
         let err = String::from_utf8_lossy(&bytes).into_owned();
         crate::upstream::rectify_thinking_budget(status.as_u16(), &err, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &err, &mut payload, store, category, key)
@@ -3814,6 +3815,41 @@ mod tests {
 
         pm.stop(CategoryType::ClaudeCli);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn explicit_policy_refusal_never_fails_over_or_cools_a_key() {
+        let refusal = spawn_mock_with_headers(
+            400,
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"Output blocked by content filtering policy"}}"#,
+            &[("retry-after", "120")],
+        ).await;
+        let fallback = spawn_mock(200, r#"{"ok":true}"#).await;
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::credential_fixture(
+            directory.path().join("config.json"), directory.path().join("secrets.enc"),
+        ).unwrap());
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        for candidate in [key(&first, 0, &refusal), key(&second, 1, &fallback)] {
+            store.secrets.write().set(&candidate.id, "fixture-secret").unwrap();
+            store.upsert_key(candidate).unwrap();
+        }
+        let manager = ProxyManager::new(store.clone());
+        let port = manager.start(CategoryType::ClaudeCli).await.unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        for stream in [false, true] {
+            let response = client.post(format!("http://127.0.0.1:{port}/v1/messages"))
+                .json(&json!({"model":"m","max_tokens":32,"stream":stream,"messages":[{"role":"user","content":"test"}]}))
+                .send().await.unwrap();
+            assert_eq!(response.status().as_u16(), 400);
+            assert_eq!(response.headers()["x-synaroute-attempts"], "1");
+            assert!(!response.headers().contains_key("retry-after"));
+            let body: Value = response.json().await.unwrap();
+            assert_eq!(body["error"]["message"], "Output blocked by content filtering policy");
+            assert!(!health::quota_window::active(&first));
+        }
+        manager.stop(CategoryType::ClaudeCli);
     }
 
     /// 端到端：高优先 Key 返 401 → 自动故障转移到低优先 Key 返 200，响应来自后者。
