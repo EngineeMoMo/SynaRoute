@@ -66,7 +66,7 @@ src/
 - **加文档**：上面两处不用动路由表，只改 `routes.mjs` 和 `src/data/docs.ts`，再放好两种语言的 Markdown。
 - **程序加了客户端**：改 `src/data/clients.ts`，漏了 `tests/siteFacts.test.ts` 会报错。
 - **发了新平台的安装包**：改 `src/data/platforms.ts`，确认 `assetPattern` 能认出 Release 里的文件名，再补 `platform.<id>.*` 和 `hero.*.<id>` 词条。
-- **发新版本**：不用改官网。页面打开后会向 GitHub 确认有没有更新的版本；想让静态页面也写上新版本号，手动运行一次部署。
+- **发新版本**：不用改官网。页面打开后会向 GitHub 确认有没有更新的版本。静态页面里的版本号、下载链接和更新日志要重新部署一次才会变：等 Release 公开后，在 Actions 里手动运行 Deploy site，或者推送一个改了 `site/**` 的提交。公开之前部署，写进页面的还是旧版本。
 - **程序界面变了**：重拍截图，见下一节。
 - **改颜色**：桌面应用的 `src/styles.css` 和这里的 `src/styles.css` 各有一份同样的变量，仓库根目录的 `npm run check:forbidden` 会核对。只有整页的底色 `--page` 和色块 `--tile` 是网站自己的。没有直接引用应用那份，是因为里面的 `body { overflow: hidden }` 会让网页滚不动。
 - **客户端图标**：和程序共用 `src/assets/apps`，在 `src/components/ui/AppIcon.tsx` 里登记。
