@@ -161,7 +161,7 @@ export const zh: Dict = {
   "art.decider": "决策者",
   "art.week": "本周花费",
 
-  "data.heading": "密钥存在你的电脑上",
+  "data.heading": "密钥存在本机",
   "data.source": "在 GitHub 核对源码",
   "data.stored.name": "存在哪",
   "data.stored.desc":

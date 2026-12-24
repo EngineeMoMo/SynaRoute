@@ -246,7 +246,19 @@
     @apply font-sans;
   }
 
-  /* 中文在标点处换行，不把一个词拆到两行；一句话比整行还长时照常断开 */
+  /*
+    中文在标点处换行，不把一个词拆到两行；一句话比整行还长时照常断开。
+    Safari 的 keep-all 只在空格处换行，标点后面也不换，一个 Key 字就会单独占一行，所以它用普通换行。
+    只有它支持 hanging-punctuation，借这一条认出来。
+  */
+  :root {
+    --phrases: keep-all;
+  }
+  @supports (hanging-punctuation: first) {
+    :root {
+      --phrases: normal;
+    }
+  }
   .clauses,
   .lead,
   .title-hero,
@@ -255,8 +267,11 @@
   .title-section,
   .title-group,
   .title-tile {
-    word-break: keep-all;
+    word-break: var(--phrases);
     overflow-wrap: anywhere;
+  }
+  .clauses {
+    text-wrap-style: pretty;
   }
 
   /* 子页面：标题上方的留白，和页脚之间的留白 */
