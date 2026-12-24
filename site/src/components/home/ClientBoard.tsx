@@ -25,9 +25,13 @@ export function ClientBoard() {
     const id = automatic ? "board-automatic" : "board-confirm";
     return (
       <div className={cn("pl-10", !automatic && "mt-9")}>
-        <h3 id={id} className="text-lg font-bold">
-          {t(automatic ? "board.automatic" : "board.confirm")}
-        </h3>
+        <div className="flex items-baseline justify-between gap-4">
+          <h3 id={id} className="text-lg font-bold">
+            {t(automatic ? "board.automatic" : "board.confirm")}
+          </h3>
+          {/* 端口那一列的表头。和标题排在同一行，手机上标题长了会换行，不会压住它 */}
+          {automatic && <span className="shrink-0 text-sm text-text-secondary">{t("board.port")}</span>}
+        </div>
         <p className="text-[0.94rem] text-text-secondary">{t(automatic ? "board.automaticNote" : "board.confirmNote")}</p>
         {/* 每行高 48px，线从第一站的中心画到最后一站的中心，上面的说明换几行都不影响 */}
         <div className="relative mt-2" style={{ "--stop": "1.5rem" } as React.CSSProperties}>
@@ -83,8 +87,7 @@ export function ClientBoard() {
             </Link>
           </p>
         </div>
-        <div className="relative">
-          <div className="absolute right-0 top-1 text-sm text-text-secondary">{t("board.port")}</div>
+        <div>
           {group(true)}
           {group(false)}
         </div>

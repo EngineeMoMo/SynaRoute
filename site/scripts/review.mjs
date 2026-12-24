@@ -1,7 +1,7 @@
 /**
  * 改完页面后核对排版。先运行 npm run build，再在另一个终端运行 npm run preview（端口 1430）。
  *
- *   npm run review                      每个页面在五种宽度下有没有横向溢出
+ *   npm run review                      每个页面在五种宽度下有没有横向溢出、文字重叠
  *   npm run review -- zh en/download    另外把这几页拍成长图，写进 .shots-review/（不入库）
  *
  * 路径不带开头的斜杠：Git Bash 会把以斜杠开头的参数改写成本机路径。
@@ -48,6 +48,48 @@ const FIND_OVERFLOW = `(() => {
     .slice(0, 5);
 })()`;
 
+/** 叠在一起的文字。折叠起来的、滚动到框外的看不见，不算。 */
+const FIND_OVERLAP = `(() => {
+  const lines = [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node; (node = texts.nextNode()); ) {
+    const element = node.parentElement;
+    const label = node.nodeValue.trim().slice(0, 30);
+    const visible = { contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true };
+    if (!label || !element.checkVisibility(visible)) continue;
+    const frames = [];
+    for (let box = element; box !== document.body; box = box.parentElement) {
+      if (getComputedStyle(box).overflow !== "visible") frames.push(box.getBoundingClientRect());
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      // 行高里有空白，只比较字本身占的高度
+      const gap = Math.max(0, (rect.height - parseFloat(getComputedStyle(element).fontSize)) / 2);
+      const line = {
+        element,
+        label,
+        left: Math.max(rect.left, ...frames.map((frame) => frame.left)),
+        right: Math.min(rect.right, ...frames.map((frame) => frame.right)),
+        top: Math.max(rect.top + gap, ...frames.map((frame) => frame.top)),
+        bottom: Math.min(rect.bottom - gap, ...frames.map((frame) => frame.bottom)),
+      };
+      if (line.right - line.left > 2 && line.bottom - line.top > 2) lines.push(line);
+    }
+  }
+  lines.sort((a, b) => a.top - b.top);
+  const found = new Set();
+  lines.forEach((a, index) => {
+    for (const b of lines.slice(index + 1)) {
+      if (b.top >= a.bottom) break;
+      const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const height = Math.min(a.bottom, b.bottom) - b.top;
+      if (a.element !== b.element && width > 2 && height > 3) found.add("「" + a.label + "」和「" + b.label + "」");
+    }
+  });
+  return [...found].slice(0, 5);
+})()`;
+
 const LOAD_IMAGES = `(async () => {
   for (const image of document.querySelectorAll("img[loading=lazy]")) image.loading = "eager";
   await Promise.all([...document.images].filter((image) => image.offsetParent).map((image) => image.decode().catch(() => {})));
@@ -66,14 +108,21 @@ async function withTab(options, job) {
 }
 
 let overflows = 0;
+let overlaps = 0;
 const checks = WIDTHS.map((width) =>
   withTab({ width, height: 800, mobile: width < 700 }, async (tab) => {
     for (const route of routes) {
       await open(tab, route);
-      const elements = await tab.evaluate(FIND_OVERFLOW);
-      if (!elements.length) continue;
-      overflows += 1;
-      console.error(`${route} 在 ${width} 像素宽时横向溢出：${elements.join("，")}`);
+      const wide = await tab.evaluate(FIND_OVERFLOW);
+      if (wide.length) {
+        overflows += 1;
+        console.error(`${route} 在 ${width} 像素宽时横向溢出：${wide.join("，")}`);
+      }
+      const covered = await tab.evaluate(FIND_OVERLAP);
+      if (covered.length) {
+        overlaps += 1;
+        console.error(`${route} 在 ${width} 像素宽时文字重叠：${covered.join("；")}`);
+      }
     }
   }),
 );
@@ -98,6 +147,6 @@ const shots = wanted.length
   : [];
 await Promise.all([...checks, ...shots]);
 
-console.log(`查了 ${routes.length} 个页面 × ${WIDTHS.length} 种宽度，${overflows} 处横向溢出`);
+console.log(`查了 ${routes.length} 个页面 × ${WIDTHS.length} 种宽度，${overflows} 处横向溢出，${overlaps} 处文字重叠`);
 if (wanted.length) console.log(`长图在 ${OUT}`);
-if (overflows) process.exitCode = 1;
+if (overflows || overlaps) process.exitCode = 1;
