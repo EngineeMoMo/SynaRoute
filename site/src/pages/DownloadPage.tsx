@@ -11,9 +11,9 @@ const MAC_UNQUARANTINE = 'sudo xattr -rd com.apple.quarantine "/Applications/Syn
 
 function Note({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-2 border-b border-border py-7 md:grid-cols-[15rem_minmax(0,1fr)]">
-      <h2 className="text-lg font-bold leading-relaxed">{title}</h2>
-      <div className="min-w-0 max-w-[46em] space-y-3 leading-relaxed text-text-secondary">{children}</div>
+    <section className="grid gap-x-16 gap-y-3 border-b border-border py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <h2 className="title-tile">{title}</h2>
+      <div className="min-w-0 space-y-3.5 text-text-secondary">{children}</div>
     </section>
   );
 }
@@ -24,15 +24,15 @@ export default function DownloadPage() {
   useSeo({ title: t("download.seoTitle"), description: t("download.seoDesc"), lang: useLang() });
 
   return (
-    <div className="wrap pt-12 lg:pt-16">
-      <h1 className="title-page">{t("download.heading")}</h1>
-      <p className="mt-5 text-lg">{t("download.lead")}</p>
-      <VersionLine className="mt-1" />
-      <div className="mt-9">
-        <DownloadList />
+    <div className="wrap page">
+      <div className="mx-auto max-w-[44rem] text-center">
+        <h1 className="title-page">{t("download.heading")}</h1>
+        <p className="lead mt-5">{t("download.lead")}</p>
+        <VersionLine className="mt-1.5 text-text-secondary" />
       </div>
+      <DownloadList />
 
-      <div className="mt-14">
+      <div className="mt-16 border-t border-border lg:mt-20">
         <Note title={t("download.windowsTitle")}>
           <p>{t("download.windowsNote")}</p>
         </Note>
@@ -49,7 +49,7 @@ export default function DownloadPage() {
           <p>{t("download.updateOld")}</p>
         </Note>
       </div>
-      <p className="mt-8 flex flex-wrap gap-x-7 gap-y-2">
+      <p className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-2">
         <Link to={path("docs/cli")} className="link">
           {t("download.next")}
         </Link>

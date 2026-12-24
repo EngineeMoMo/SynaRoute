@@ -38,8 +38,13 @@ function link(rel: string, href: string, hreflang?: string): HeadTag {
   };
 }
 
+/** useT 给页面文字用了不换行的空格，标题和描述里换回普通空格 */
+const plainSpaces = (text: string) => text.replace(/\u00a0/g, " ");
+
 /** 一个页面的标题和 <head> 标签。预渲染和浏览器内导航都用它，两边不会各写一份。 */
-export function describePage({ title, description, lang, pathname, type = "website", indexable = true }: HeadInput): PageHead {
+export function describePage({ title: pageTitle, description: summary, lang, pathname, type = "website", indexable = true }: HeadInput): PageHead {
+  const title = plainSpaces(pageTitle);
+  const description = plainSpaces(summary);
   const fullTitle = title.includes(siteConfig.name) ? title : `${title} | ${siteConfig.name}`;
   const path = pathname === "/" ? `/${DEFAULT_LANG}` : pathname;
   const canonical = `${siteConfig.url}${path}`;

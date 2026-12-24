@@ -338,7 +338,7 @@ fn parse_import_url(url_str: &str) -> AppResult<ParsedImport> {
 fn parse_category(s: &str) -> AppResult<CategoryType> {
     // 借 serde 的 rename 表（claude-cli/claude-desktop/codex），保持单一事实来源。
     serde_json::from_value::<CategoryType>(serde_json::Value::String(s.to_string()))
-        .map_err(|_| AppError::Invalid(format!("未知分类：{s}（应为 claude-cli / claude-desktop / codex）")))
+        .map_err(|_| AppError::Invalid(format!("未知客户端：{s}（应为 claude-cli / claude-desktop / codex）")))
 }
 
 fn parse_protocol(s: &str) -> AppResult<Protocol> {

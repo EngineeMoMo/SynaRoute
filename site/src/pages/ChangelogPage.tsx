@@ -13,42 +13,40 @@ export default function ChangelogPage() {
   useSeo({ title: t("changelog.heading"), description: t("changelog.seoDesc"), lang });
 
   return (
-    <div className="wrap pt-12 lg:pt-16">
-      <h1 className="title-page">{t("changelog.heading")}</h1>
-      <p className="mt-5 max-w-[44em] text-text-secondary">
-        {t("changelog.lead")}{" "}
-        <a href={siteConfig.github.releases} {...externalLinkProps} className="link">
-          {t("download.releases")}
-        </a>
-      </p>
-      {checkFailed && <p className="mt-2 text-text-secondary">{t("changelog.checkFailed")}</p>}
+    <div className="wrap page">
+      <div className="mx-auto max-w-[44rem] text-center">
+        <h1 className="title-page">{t("changelog.heading")}</h1>
+        <p className="lead mt-5">
+          {t("changelog.lead")}{" "}
+          <a href={siteConfig.github.releases} {...externalLinkProps} className="link">
+            {t("download.releases")}
+          </a>
+        </p>
+        {checkFailed && <p className="mt-2 text-text-secondary">{t("changelog.checkFailed")}</p>}
+      </div>
 
-      <div className="mt-10">
+      <div className="mx-auto mt-12 max-w-[60rem] divide-y divide-border border-t border-border sm:mt-16">
         {notes.map(({ version, publishedAt, html }) => (
-          <article
-            key={version}
-            id={version}
-            className="grid gap-x-12 gap-y-4 border-t border-border py-9 lg:grid-cols-[13rem_minmax(0,1fr)]"
-          >
-            <header className="self-start lg:sticky lg:top-8">
-              <h2 className="font-label text-[2rem] font-semibold leading-none">
-                <a href={releaseUrl(version)} {...externalLinkProps} className="underline-offset-4 hover:underline">
+          <article key={version} id={version} className="grid gap-x-12 gap-y-4 py-10 sm:py-14 md:grid-cols-[11rem_minmax(0,1fr)]">
+            <header className="self-start md:sticky md:top-24">
+              <h2 className="text-[1.6rem] font-semibold leading-tight tracking-[-0.024em] tabular-nums">
+                <a href={releaseUrl(version)} {...externalLinkProps} className="transition-colors hover:text-primary">
                   {version}
                 </a>
               </h2>
-              <time dateTime={publishedAt} className="mt-2 block text-[0.94rem] text-text-secondary">
+              <time dateTime={publishedAt} className="mt-1 block text-[0.94rem] text-text-secondary">
                 {formatDate(publishedAt, lang)}
               </time>
             </header>
             {html ? (
               // 构建时渲染的内容已转义原文里的 HTML；浏览器里补的新版本还过了 DOMPurify
-              <div className="prose-doc max-w-prose" dangerouslySetInnerHTML={{ __html: html }} />
+              <div className="prose-doc prose-notes min-w-0" dangerouslySetInnerHTML={{ __html: html }} />
             ) : (
               <p className="text-text-secondary">{t("changelog.noNotes")}</p>
             )}
           </article>
         ))}
-        {!notes.length && <p className="border-t border-border py-9 text-text-secondary">{t("changelog.empty")}</p>}
+        {!notes.length && <p className="py-10 text-center text-text-secondary">{t("changelog.empty")}</p>}
       </div>
     </div>
   );

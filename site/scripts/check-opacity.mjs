@@ -22,13 +22,14 @@ if (!cssName) {
 }
 const css = readFileSync(join(assets, cssName), "utf8");
 
-// 收集源码里出现的透明度类
+// 收集源码里出现的透明度类。只看 tsx / ts：样式表里 `@apply` 用了不存在的类，Tailwind 自己就会让构建失败，
+// 而且那些类展开后不会以类名的形式留在产物里，拿去查只会误报。
 const files = [];
 (function walk(dir) {
   for (const e of readdirSync(dir)) {
     const p = join(dir, e);
     if (statSync(p).isDirectory()) walk(p);
-    else if (/\.(tsx?|css)$/.test(e)) files.push(p);
+    else if (/\.tsx?$/.test(e)) files.push(p);
   }
 })(join(root, "src"));
 

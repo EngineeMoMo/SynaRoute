@@ -114,7 +114,7 @@ function TokenPanel({
   };
 
   return (
-    <div className="bg-surface-hover px-3 py-2.5">
+    <div className="mt-[13px] border-t border-border pt-[13px]">
       <div className="mb-1 flex items-center justify-between gap-2">
         <span>{t("lanToken.label")}</span>
         <div className="flex items-center">

@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Loader2, ArrowUpCircle, Download, SquareTerminal } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppInstallationPicker } from "@/components/AppInstallationPicker";
 import { AppRowMenu } from "@/components/AppRowMenu";
@@ -51,23 +51,19 @@ function AppRow({
   const version = update?.localVersion ?? (selectedPath === app.path ? app.version : null);
   const canUpdate = update?.updateAvailable === true;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
-      <div className="flex min-w-0 items-center gap-3">
-        <AppIcon app={app.id} size={24} />
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+      <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
+        <span className="sr-app-tile h-12 w-12"><AppIcon app={app.id} size={30} /></span>
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <h3 className="truncate font-bold" title={app.name}>{app.name}</h3>
-            {category && (
-              <Badge className="hidden shrink-0 sm:inline-flex">
-                {t("apps.routable")}
-              </Badge>
-            )}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h3 className="truncate text-[15px] font-semibold leading-6" title={app.name}>{app.name}</h3>
+            {category && <Badge>{t("apps.routable")}</Badge>}
           </div>
-          {app.installed && selectedPath && (
-            <p className="truncate font-mono text-xs text-text-secondary" title={selectedPath}>
-              {selectedPath}
-            </p>
-          )}
+          <p className="flex min-w-0 gap-x-3 text-xs text-text-secondary">
+            <span className="shrink-0 tabular-nums">{app.installed ? (version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}</span>
+            {canUpdate && <span className="shrink-0 font-medium text-primary">{t("apps.newVersion", { version: update?.latestVersion ?? "" })}</span>}
+            {app.installed && selectedPath && <span className="truncate" title={selectedPath}>{selectedPath}</span>}
+          </p>
           {app.installed && app.installations.length > 1 && (
             <div className="mt-1 space-y-1">
               <p className="text-xs leading-4 text-warning">
@@ -93,24 +89,16 @@ function AppRow({
           )}
         </div>
       </div>
-      <div className="hidden text-right text-xs tabular-nums text-text-secondary sm:block">
-        {app.installed ? (version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}
-        {canUpdate && (
-          <div className="text-xs text-primary">
-            {t("apps.newVersion", { version: update?.latestVersion ?? "" })}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex items-center justify-end gap-1.5">
         {canUpdate && (
           <Button size="sm" onClick={() => onUpdate(app, selectedPath)} disabled={updating}>
-            {updating && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+            {updating ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ArrowUpCircle size={14} aria-hidden />}
             {updating ? t("apps.updating") : t("apps.update")}
           </Button>
         )}
         {app.installed && app.windowCommand && (
           <Button size="sm" variant="outline" onClick={() => onOpenWindow(app, selectedPath)} disabled={opening}>
-            {opening && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+            {opening ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <SquareTerminal size={14} aria-hidden />}
             {app.kind === "desktop" ? t("apps.openApp") : t("apps.openTerminal")}
           </Button>
         )}
@@ -129,23 +117,20 @@ function AppRow({
           />
         ) : (
           <Button size="sm" variant="outline" onClick={() => onInstall(app)}>
-            {t("apps.install")}
+            <Download size={14} aria-hidden />{t("apps.install")}
           </Button>
         )}
-        {category && (
-          <label
-            className="flex items-center gap-2 pl-2 text-xs text-text-secondary"
-            title={sidebarLocked ? t("apps.keepOneSidebar") : t("apps.showInSidebar", { name: app.name })}
-          >
-            {t("apps.sidebar")}
+        {/* 这一列是什么写在列表上面一次，不在每一行重复。没有开关的行也留出这一列，按钮才对得齐。 */}
+        <span className="flex w-16 justify-end" title={category ? t(sidebarLocked ? "apps.keepOneSidebar" : "apps.showInSidebar", { name: app.name }) : undefined}>
+          {category && (
             <Switch
               checked={sidebarVisible}
               disabled={sidebarLocked}
               onCheckedChange={(checked) => onToggleSidebar(app, checked)}
               aria-label={t("apps.showInSidebar", { name: app.name })}
             />
-          </label>
-        )}
+          )}
+        </span>
       </div>
     </div>
   );
@@ -188,9 +173,14 @@ export function AppSection({
   onSelectInstallation: (app: ManagedApp, path: string) => void;
   onToggleSidebar: (app: ManagedApp, visible: boolean) => void;
 }) {
+  const t = useT();
   if (apps.length === 0) return null;
   return (
-    <Section wide title={title}>
+    <Section
+      title={title}
+      className="py-1"
+      actions={apps.some((app) => app.category) && <span className="pr-4 text-xs text-text-secondary">{t("apps.sidebar")}</span>}
+    >
       <div className="sr-rows">
         {apps.map((app) => {
           const selectedPath = resolveSelectedInstallation(app, selectedInstallations[app.id]);

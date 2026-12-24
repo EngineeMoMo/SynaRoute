@@ -12,12 +12,10 @@ const stop = (id: string, state: KeyStop["state"], over: Partial<KeyStop> = {}):
 const draw = (keys: ProviderKey[], row?: { stops: KeyStop[]; latest: LatestAttempt | null }, over = {}) =>
   [...keyTracks(keys, row, { running: true, vaultLocked: false, now: NOW, ...over }, t).values()];
 
-describe("Key 列表左边的线路", () => {
-  it("亮着的线从上往下穿过走不通和停用的，在第一条能用的 Key 拐进去", () => {
+describe("Key 列表里每条 Key 的处境", () => {
+  it("跳过走不通和停用的，标出第一条能用的 Key", () => {
     const rows = draw([key("a", {}, NOW + 42_000), key("off", { enabled: false }), key("b"), key("c"), key("tail", { enabled: false })]);
-    expect(rows.map((row) => row.lit)).toEqual(["through", "through", "here", "off", "off"]);
-    // 主线只通到最后一条启用的 Key，停用的排在末尾时没有轨道通过去。
-    expect(rows.map((row) => row.rail)).toEqual(["through", "through", "through", "end", "none"]);
+    expect(rows.map((row) => row.lit)).toEqual([false, false, true, false, false]);
     expect(rows.map((row) => row.blocked)).toEqual([true, false, false, false, false]);
     expect(rows[0].note).toEqual({ text: t("overview.stop.paused", { time: t("overview.seconds", { s: 42 }) }), tone: "danger" });
     expect(rows[1].note).toBeNull();
@@ -28,7 +26,7 @@ describe("Key 列表左边的线路", () => {
     const keys = [key("a"), key("b"), key("c")];
     const row = { stops: [stop("a", "rateLimited", { resumeAt: NOW + 5_000 }), stop("b", "exhausted"), stop("c", "ready", { inFlight: 1 })], latest: null };
     const rows = draw(keys, row);
-    expect(rows.map((item) => item.lit)).toEqual(["through", "through", "here"]);
+    expect(rows.map((item) => item.lit)).toEqual([false, false, true]);
     expect(rows.map((item) => item.note?.tone)).toEqual(["danger", "warning", "live"]);
   });
 
@@ -36,13 +34,13 @@ describe("Key 列表左边的线路", () => {
     const row = { stops: [stop("a", "paused", { resumeAt: NOW + 30_000 }), stop("b", "rateLimited", { resumeAt: NOW - 1 })], latest: null };
     const rows = draw([key("a"), key("b")], row);
     expect(rows.map((item) => item.blocked)).toEqual([false, false]);
-    expect(rows[0].lit).toBe("here");
+    expect(rows[0].lit).toBe(true);
   });
 
-  it("没有在跑、或密钥库锁着时，一段都不亮", () => {
+  it("没有在跑、或密钥库锁着时，一条都不标", () => {
     for (const over of [{ running: false }, { vaultLocked: true }]) {
-      expect(draw([key("a"), key("b")], undefined, over).map((row) => row.lit)).toEqual(["off", "off"]);
+      expect(draw([key("a"), key("b")], undefined, over).map((row) => row.lit)).toEqual([false, false]);
     }
-    expect(draw([key("a", { enabled: false })]).map((row) => [row.rail, row.lit])).toEqual([["none", "off"]]);
+    expect(draw([key("a", { enabled: false })]).map((row) => row.lit)).toEqual([false]);
   });
 });

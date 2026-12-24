@@ -315,8 +315,8 @@ fn apply_desktop_at(groups: &[crate::store::routing::config::RouteGroup], normal
     // → 连会话都开不起来，症状与「卡在 get-started」同样难排查。宁可明确报错，让用户先配模型。
     if effective.is_empty() {
         return Err(AppError::ToolConfig(
-            "桌面端接入需要至少一个可服务模型：当前分类启用的 Key 一个模型都没有配置。\
-             请先在「模型映射」里为该分类配置模型后重试。"
+            "桌面端接入需要至少一个可服务模型：这个客户端启用的 Key 一个模型都没有配置。\
+             请先在「模型映射」里配置模型后重试。"
                 .into(),
         ));
     }

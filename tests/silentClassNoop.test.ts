@@ -92,8 +92,8 @@ const sel = (cls: string) => "." + cls.replace(/[/:]/g, "\\$&");
 describe("静默失效的类名（判据取自产物 CSS）", () => {
   const css = readBuiltCss();
 
-  // 只列代码里真在用的：提醒条的 12% 底色，危险按钮悬停时的 8%。
-  it.each(["hover:bg-danger/8", "bg-info/12", "bg-success/12", "bg-warning/12", "bg-danger/12", "bg-primary/12"])(
+  // 只列代码里真在用的：标签、选中项的 12% 底色。
+  it.each(["bg-info/12", "bg-success/12", "bg-danger/12", "bg-primary/12"])(
     "透明度修饰符 %s 生成了真实 CSS 规则",
     (cls) => {
       // 若有人把 tailwind.config.js 里 opacity 的 8 / 12 两档删掉，这里会红。
@@ -116,7 +116,7 @@ describe("静默失效的类名（判据取自产物 CSS）", () => {
     expect(css).toContain(sel(cls));
   });
 
-  it.each(["bg-primary-solid", "text-danger-foreground", "text-primary-foreground"])("带下级的颜色 %s 已在 Tailwind 注册（未注册则零 CSS）", (cls) => {
+  it.each(["bg-primary-solid", "bg-warning-soft", "text-danger-foreground", "text-primary-foreground"])("带下级的颜色 %s 已在 Tailwind 注册（未注册则零 CSS）", (cls) => {
     // 下级颜色没在 tailwind.config.js 里注册时不报错，也不生成任何规则：
     // 实心按钮会变成没有底色、只剩白字。
     expect(css).toContain(sel(cls));
@@ -139,6 +139,15 @@ describe("静默失效的类名（判据取自产物 CSS）", () => {
     expect(mq, "未找到 prefers-reduced-motion 媒体查询块").not.toBeNull();
     expect(mq![1]).toMatch(/status-pulse/);
     expect(mq![1]).toMatch(/status-shake/);
+  });
+
+  it("一直循环的动画（转圈、脉冲），开了「减少动态效果」都会停", () => {
+    const selectors = (text: string, rule: RegExp) => [...text.matchAll(rule)].flatMap((m) => m[1].split(",").map((s) => s.trim().replace("::", ":")));
+    const reduced = [...css.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{((?:[^{}]*\{[^{}]*\})*)/g)].map((m) => m[1]).join("");
+    const looping = selectors(css, /([^{}]+)\{[^{}]*animation:[^;{}]*infinite/g);
+    const stopped = selectors(reduced, /([^{}]+)\{[^{}]*animation:\s*none/g);
+    expect(looping, "一条循环动画都没找到，是写法变了，不是真的没有").toContain(".animate-spin");
+    expect(looping.filter((selector) => !stopped.includes(selector))).toEqual([]);
   });
 
   it("动效类引用的 keyframes 都真的有定义（不能只引用不定义）", () => {

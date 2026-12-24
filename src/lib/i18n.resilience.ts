@@ -132,7 +132,7 @@ export const resilienceEn: Dict = {
   "share.undone": "Import undone. Existing routes are unchanged.",
   "nav.resilience": "Reliability",
   "resilience.title": "Reliability",
-  "resilience.subtitle": "Which keys work, which are resting, and why. A key with problems steps aside and requests go to the next one.",
+  "resilience.subtitle": "Which keys work, which are resting, and why. Requests skip a key that has problems.",
   "resilience.loading": "Loading…",
   "resilience.empty": "No keys configured yet",
   "resilience.proxyRunning": "Proxy running",

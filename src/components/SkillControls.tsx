@@ -21,8 +21,8 @@ export function SkillActionButton({ activity, children, disabled, ...props }: Bu
 export function SkillActivity() {
   const pending = useContext(SkillActivityContext);
   if (!pending) return null;
-  return <div role="status" aria-live="polite" className="sticky top-0 z-10 flex items-center gap-2 border-b border-border-strong bg-background py-2">
-    <LoaderCircle size={16} aria-hidden className="shrink-0 animate-spin motion-reduce:animate-none" />
+  return <div role="status" aria-live="polite" className="sticky top-2 z-10 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-surface-overlay px-4 py-2 text-xs shadow-elevated ring-1 ring-text-primary/[0.07]">
+    <LoaderCircle size={15} aria-hidden className="shrink-0 animate-spin text-primary motion-reduce:animate-none" />
     <span>{pending.message}</span>
   </div>;
 }
@@ -33,10 +33,10 @@ export function SkillSwitch({ label, ...props }: { label: string; checked: boole
 
 export function SkillTargetsPicker({ value, onChange, disabled, roots }: { value: SkillTargets; onChange: (value: SkillTargets) => void; disabled: boolean; roots: SkillRoot[] }) {
   const t = useT();
-  return <fieldset disabled={disabled}>
+  return <fieldset disabled={disabled} className="min-w-0">
     <legend className="sr-only">{t("skills.targets")}</legend>
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-    <span aria-hidden>{t("skills.targets")}</span>
+    <p aria-hidden className="font-medium">{t("skills.targets")}</p>
+    <div className="my-2 flex flex-wrap items-center gap-x-6 gap-y-2">
     {SKILL_TARGETS.map((target) => {
       const name = t(`skills.target.${target}`);
       const root = roots.find((item) => item.target === target);
@@ -46,8 +46,8 @@ export function SkillTargetsPicker({ value, onChange, disabled, roots }: { value
         <SkillSwitch checked={available && targetEnabled(value, target)} onCheckedChange={(enabled) => onChange(withTarget(value, target, enabled))} disabled={disabled || !available} label={name} />
       </span>;
     })}
-    <span className="text-xs text-text-secondary">{t("skills.targetsHint")}</span>
     </div>
+    <p className="text-xs text-text-secondary">{t("skills.targetsHint")}</p>
   </fieldset>;
 }
 

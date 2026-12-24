@@ -3,19 +3,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap border border-transparent text-sm transition-[background-color,border-color,color] duration-150 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 select-none",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 select-none",
   {
     variants: {
       variant: {
-        primary: "bg-primary-solid font-bold text-primary-foreground hover:bg-primary-solid/90",
-        outline: "border-border-strong text-text-primary hover:border-text-primary",
-        ghost: "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
-        danger: "bg-danger font-bold text-danger-foreground hover:bg-danger/90",
-        "danger-outline": "border-danger/60 text-danger hover:border-danger hover:bg-danger/8",
+        // 不能点的时候换成灰底，不用淡紫色：淡紫色看着像另一种能点的按钮。
+        primary: "bg-primary-solid text-primary-foreground hover:bg-primary-deep dark:hover:bg-primary-solid/85 disabled:bg-text-primary/[0.07] disabled:text-text-muted disabled:opacity-100 dark:disabled:bg-text-primary/10",
+        outline: "bg-text-primary/[0.07] text-text-primary hover:bg-text-primary/[0.12] dark:bg-text-primary/10 dark:hover:bg-text-primary/[0.16]",
+        ghost: "text-text-secondary hover:bg-text-primary/[0.07] hover:text-text-primary",
+        danger: "bg-danger text-danger-foreground hover:bg-danger/90",
+        "danger-outline": "bg-danger/10 text-danger hover:bg-danger/[0.16] dark:bg-danger/[0.18] dark:hover:bg-danger/25",
       },
       size: {
-        sm: "h-8 px-3 text-xs",
-        md: "h-9 px-4",
+        sm: "h-8 px-3.5 text-xs",
+        md: "h-9 px-5",
         icon: "h-8 w-8 p-0",
       },
     },

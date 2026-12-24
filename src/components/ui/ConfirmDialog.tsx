@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
+import { AlertTriangle, Info } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle, type DialogSize } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, DialogTitle, type DialogSize } from "@/components/ui/DialogFrame";
 
 export function ConfirmDialog({
   title,
@@ -37,7 +38,7 @@ export function ConfirmDialog({
       onClose={busy ? undefined : onCancel}
     >
       <DialogHeader>
-        <h2 id={titleId} className={dialogTitle}>{title}</h2>
+        <DialogTitle id={titleId} icon={tone === "danger" ? AlertTriangle : Info} tone={tone}>{title}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <div id={descriptionId} className="leading-relaxed text-text-secondary">{description}</div>

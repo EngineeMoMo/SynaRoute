@@ -18,7 +18,7 @@ export function RouteProfiles({ data }: { data: ResilienceOverview }) {
   const visible = rows.filter(r => (mode === "all" || r.streaming === (mode === "stream")) &&
     [names.get(r.keyId) ?? r.keyId, r.requestedModel, r.realModel, t(`nav.${r.categoryId}`)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const recent = data.recent;
-  return <Section wide title={t("profiles.title")}>
+  return <Section plain title={t("profiles.title")}>
     <div className="max-w-[46rem] space-y-1 text-xs leading-relaxed text-text-secondary">
       {recent.totalEvents > 0 && <p>{t("resilience.recent", {
         n: recent.totalEvents, routes: recent.routes, failovers: recent.failovers, errors: recent.errors, warnings: recent.warnings,

@@ -1,156 +1,165 @@
 #!/usr/bin/env node
 /**
- * 生成网站和程序自带的标题字体，分别写进 site/public/fonts/ 与仓库根目录的 public/fonts/。
+ * 网站和程序自带的字体：两边的西文都用 Inter，中文都是思源黑体（Noto Sans SC）。
  *
- *   npm run fonts                          重新生成（需要联网）
- *   node scripts/gen-fonts.mjs --check     检查网站的字体够不够用，网站构建时会跑
+ *   npm run fonts                              改了网站的中文文案后重新生成 title.woff2（需要联网）
+ *   node scripts/gen-fonts.mjs --check         检查网站的字体够不够用，网站构建时会跑
  *   node scripts/gen-fonts.mjs --check --app   连程序的一起检查，仓库根目录的 npm run gates 会跑
  *
- * - `han-900.woff2`：Noto Sans SC 的特粗字重，只含中文标题里出现的字，所以改了标题要重跑。
- *   整套特粗中文字体有几 MB，标题用到的只有一百多个字。网站和程序的标题不同，各有一份。
- * - `barlow-*.woff2`：Barlow 的拉丁字母、数字和标点，和文案无关，一般不用重跑。
+ * 文件：
+ * - `inter.woff2`（两边相同，以程序的为准）：拉丁字母、数字和常用符号，字重 400 到 700。
+ * - `title.woff2`（只有网站）：思源黑体的 600 字重，给标题、按钮和加粗的文字用，只含网站文案里
+ *   出现的字，所以改了文案要重跑。正文的汉字用访客系统里的字体，不下载。
+ * - `han.woff2`（只有程序）：思源黑体的全部常用汉字，1.7 MB。程序装在本地，不用省这点大小。
  *
- * 字体从 Google Fonts 取，只在运行这个脚本时联网，请求里只有去重排序后的字符表。
+ * title.woff2 从 Google Fonts 取，只在运行这个脚本时联网，请求里只有去重排序后的字符表。
  * 访客打开网站、用户打开程序时字体都来自本地，不会连接 Google。
+ *
+ * 程序的两个字体和文案无关，一般不用重做。要重做时先从 github.com/google/fonts 的
+ * ofl/notosanssc 和 ofl/inter 下载可变字体，再用 fonttools（pip install fonttools brotli）：
+ *
+ *   node scripts/gen-fonts.mjs --characters <目录>      写出 han.txt 和 latin.txt
+ *   python -m fontTools.subset NotoSansSC.ttf --text-file=han.txt --layout-features= \
+ *     --no-hinting --notdef-outline --name-IDs=1,2,3,4,5,6,13,14 --output-file=han-sub.ttf
+ *   python -m fontTools.subset Inter.ttf --text-file=latin.txt \
+ *     --layout-features=kern,calt,ccmp,locl,mark,mkmk,tnum,case,zero,ss03,cv11 \
+ *     --no-hinting --notdef-outline --name-IDs=1,2,3,4,5,6,13,14 --output-file=inter-sub.ttf
+ *   python -m fontTools.varLib.instancer han-sub.ttf wght=400:600 -o han.ttf
+ *   python -m fontTools.varLib.instancer inter-sub.ttf wght=400:700 -o inter.ttf
+ *   python -m fontTools.ttLib.woff2 compress -o han.woff2 han.ttf        （inter 相同）
  */
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDictionary } from "./check-i18n.mjs";
+import { inspectableLines } from "../../scripts/lib/rust-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = resolve(here, "..");
 const appRoot = resolve(siteRoot, "..");
+const siteFonts = join(siteRoot, "public/fonts");
+const appFonts = join(appRoot, "public/fonts");
 const coverageFile = join(here, "fonts-covered.json");
-const FONTS = ["han-900", "barlow-500", "barlow-600", "barlow-800"];
 
-/** styles.css 里 Barlow 特粗的 unicode-range 之外的字符都由汉字字体来画。 */
-const byBarlow = (char) => {
-  const code = char.codePointAt(0);
-  return (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || code === 0x2013;
-};
+/** 由 Inter 来画的字符，与两份 styles.css 里 Inter 的 unicode-range 一致。其余的归汉字字体。 */
+const INTER_RANGES = readFileSync(join(siteRoot, "src/styles.css"), "utf8")
+  .match(/font-family: "Inter";[\s\S]*?unicode-range:([^;]+);/)?.[1]
+  .split(",")
+  .map((part) => part.trim().replace("U+", "").split("-").map((hex) => Number.parseInt(hex, 16)))
+  .map(([from, to = from]) => [from, to]);
+if (!INTER_RANGES?.length) throw new Error("styles.css 里找不到 Inter 的 unicode-range，先改 gen-fonts.mjs 的取法");
+const byInter = (char) => INTER_RANGES.some(([from, to]) => char.codePointAt(0) >= from && char.codePointAt(0) <= to);
 
-const LATIN = [
-  ...Array.from({ length: 0x7e - 0x20 + 1 }, (_, i) => String.fromCodePoint(0x20 + i)),
-  ..."©·×–—‘’“”…",
-].join("");
+const characters = (texts) => [...new Set(texts.join("").replace(/\s/g, ""))].filter((char) => !byInter(char)).sort();
 
-const characters = (texts) =>
-  [...new Set(texts.join("").replace(/\s/g, ""))].filter((char) => !byBarlow(char)).sort();
-
-/** 网站里用标题字体显示的所有中文：以 .heading、.title 结尾的词条，加上出错页写死的那句。 */
-function siteHeadings() {
-  const zh = readDictionary("zh");
-  const texts = Object.entries(zh)
-    .filter(([key]) => /\.(heading|title)$/.test(key))
-    .map(([, value]) => value);
-  const errorPage = readFileSync(join(siteRoot, "src/components/ErrorBoundary.tsx"), "utf8");
-  const heading = errorPage.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
-  if (!heading) throw new Error("ErrorBoundary.tsx 里找不到标题，先改 gen-fonts.mjs 的取法");
-  texts.push(heading[1].replace(/<[^>]*>/g, ""));
-  if (texts.length < 20) throw new Error(`只找到 ${texts.length} 个标题词条，检查 gen-fonts.mjs 的取法`);
-  return characters(texts);
+/**
+ * 网站里可能显示成半粗体的中文：全部词条，文档和条款里的标题与加粗文字，出错页写死的那几句。
+ * 词条不区分哪些是标题，全都算上只多十几 KB，换来的是改样式时不用想着这张表。
+ * 更新日志的内容来自 GitHub，事先不知道有哪些字，所以那里的标题用系统字体（见 styles.css 的 .prose-notes）。
+ */
+function siteTitles() {
+  const words = Object.values(readDictionary("zh"));
+  const directory = join(siteRoot, "src/content/zh");
+  const documents = readdirSync(directory)
+    .filter((name) => name.endsWith(".md"))
+    .flatMap((name) => readFileSync(join(directory, name), "utf8").match(/^#{1,4} .+$|\*\*.+?\*\*|^\|.+\|$/gm) ?? []);
+  const errorPage = readFileSync(join(siteRoot, "src/components/ErrorBoundary.tsx"), "utf8").match(/render\(\) \{[\s\S]*$/)?.[0];
+  if (words.length < 200 || documents.length < 60 || !errorPage) throw new Error("取到的文案太少，检查 gen-fonts.mjs 的取法");
+  return characters([...words, ...documents, errorPage.replace(/\/\/.*$/gm, "")]).filter((char) => char > "~");
 }
 
-/** 程序的页面标题：导航里的名字（各客户端页用它当标题），加上各页 PageHeader 的 title，和首启向导的标题。 */
-function appTitles() {
-  const sources = (dir, wanted) =>
-    readdirSync(join(appRoot, dir))
-      .filter(wanted)
-      .map((name) => readFileSync(join(appRoot, dir, name), "utf8"));
-  const titleKeys = new Set(
-    sources("src/pages", (name) => name.endsWith(".tsx")).flatMap((code) =>
-      [...code.matchAll(/<PageHeader\b[\s\S]*?\btitle=\{t\("([^"]+)"\)\}/g)].map(([, key]) => key),
-    ),
-  );
-  if (titleKeys.size < 8) throw new Error(`只找到 ${titleKeys.size} 个页面标题，检查 gen-fonts.mjs 的取法`);
-  const texts = sources("src/lib", (name) => /^i18n.*\.ts$/.test(name) && !name.endsWith(".test.ts")).flatMap((code) =>
-    [...code.matchAll(/"([\w.-]+)":\s*"((?:[^"\\]|\\.)*)"/g)]
-      .filter(([, key]) => key.startsWith("nav.") || key === "onboarding.title" || titleKeys.has(key))
-      .map(([, , value]) => value),
-  );
-  return characters(texts);
-}
-
-const TARGETS = {
-  网站: { dir: join(siteRoot, "public/fonts"), covered: "han900", wanted: siteHeadings },
-  程序: { dir: join(appRoot, "public/fonts"), covered: "app900", wanted: appTitles },
-};
-
-function check(names) {
-  const coverage = existsSync(coverageFile) ? JSON.parse(readFileSync(coverageFile, "utf8")) : {};
-  let failed = false;
-  for (const name of names) {
-    const { dir, covered, wanted } = TARGETS[name];
-    const all = wanted();
-    const missing = all.filter((char) => !(coverage[covered] ?? "").includes(char));
-    const absent = FONTS.filter((font) => {
-      const file = join(dir, `${font}.woff2`);
-      return !existsSync(file) || readFileSync(file).subarray(0, 4).toString("latin1") !== "wOF2";
-    });
-    if (absent.length) console.error(`${name}缺少字体文件：${absent.join("、")}`);
-    if (missing.length) console.error(`${name}的标题字体里没有这些字：${missing.join("")}`);
-    if (absent.length || missing.length) failed = true;
-    else console.log(`${name}的标题字体：${all.length} 个字都有`);
+/** han.woff2 里有哪些字：GB2312 的 6763 个汉字和全部符号，另加几个常用的。 */
+function appCovered() {
+  const decoder = new TextDecoder("gb2312");
+  const set = new Set("啰，。、；：？！“”‘’（）《》〈〉「」『』【】—…·～￥％＋－＝／＜＞①②③④⑤⑥⑦⑧⑨⑩");
+  for (let high = 0xa1; high <= 0xf7; high++) {
+    for (let low = 0xa1; low <= 0xfe; low++) {
+      const char = decoder.decode(Uint8Array.of(high, low));
+      if (char.length === 1 && char !== "\ufffd") set.add(char);
+    }
   }
-  if (failed) {
-    console.error("在 site 目录运行 npm run fonts 重新生成，再提交两个 public/fonts 和 scripts/fonts-covered.json。");
+  return set;
+}
+
+/** 程序界面会显示的中文：词条，加上后端返回给界面的消息。注释和测试里的字用户看不到，不算。 */
+function appTexts() {
+  const files = (dir, wanted) =>
+    readdirSync(join(appRoot, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && wanted(entry.name))
+      .map((entry) => inspectableLines(readFileSync(join(entry.parentPath ?? entry.path, entry.name), "utf8"), entry.name))
+      .map((lines) => lines.map(({ text }) => text).join("\n"));
+  const texts = [
+    ...files("src/lib", (name) => /^i18n.*\.ts$/.test(name) && !name.endsWith(".test.ts")),
+    ...files("src-tauri/src", (name) => name.endsWith(".rs")),
+  ];
+  if (texts.length < 50) throw new Error(`只找到 ${texts.length} 个文案文件，检查 gen-fonts.mjs 的取法`);
+  return [...new Set(texts.join(""))].filter((char) => /\p{Script=Han}/u.test(char));
+}
+
+const isFont = (file, bytes) =>
+  existsSync(file) && statSync(file).size >= bytes && readFileSync(file).subarray(0, 4).toString("latin1") === "wOF2";
+
+function check(app) {
+  const problems = [];
+  const covered = existsSync(coverageFile) ? JSON.parse(readFileSync(coverageFile, "utf8")).title : "";
+  const titles = siteTitles();
+  const missing = titles.filter((char) => !covered.includes(char));
+  if (missing.length) problems.push(`网站的标题字体里没有这些字：${missing.join("")}`);
+  if (!isFont(join(siteFonts, "title.woff2"), 10_000)) problems.push("网站缺少 title.woff2");
+  const same = ["inter.woff2", "LICENSE.txt"].filter(
+    (name) => !existsSync(join(siteFonts, name)) || !readFileSync(join(siteFonts, name)).equals(readFileSync(join(appFonts, name))),
+  );
+  if (same.length) problems.push(`网站的 ${same.join("、")} 和程序的不一样`);
+  if (app) {
+    const has = appCovered();
+    const absent = appTexts().filter((char) => !has.has(char));
+    if (absent.length) problems.push(`程序的字体里没有这些字：${absent.join("")}（换一个常用字，或照脚本开头的命令重做字体）`);
+    if (!isFont(join(appFonts, "han.woff2"), 1_000_000) || !isFont(join(appFonts, "inter.woff2"), 30_000)) {
+      problems.push("程序缺少 han.woff2 或 inter.woff2");
+    }
+  }
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    console.error("网站的字体在 site 目录运行 npm run fonts 重新生成，再提交 public/fonts 和 scripts/fonts-covered.json。");
     process.exit(1);
   }
+  console.log(`字体检查通过：网站文案的 ${titles.length} 个字都有${app ? "，程序文案里的汉字也都有" : ""}`);
 }
 
-async function subset(family, weights, text) {
+async function subset(family, weight, text) {
   const url = new URL("https://fonts.googleapis.com/css2");
-  url.searchParams.set("family", `${family}:wght@${weights.join(";")}`);
+  url.searchParams.set("family", `${family}:wght@${weight}`);
   url.searchParams.set("text", text);
   // 接口按 User-Agent 决定返回哪种格式，新浏览器才给 woff2
   const headers = { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${family}: HTTP ${response.status}`);
-  const css = await response.text();
-  const files = new Map();
-  for (const [, block] of css.matchAll(/@font-face\s*{([^}]*)}/g)) {
-    const weight = block.match(/font-weight:\s*(\d+)/)?.[1];
-    const source = block.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)\s*format\('woff2'\)/)?.[1];
-    if (weight && source) files.set(weight, source);
-  }
-  return Promise.all(
-    weights.map(async (weight) => {
-      const source = files.get(String(weight));
-      if (!source) throw new Error(`${family} ${weight}: 返回的样式里没有 woff2`);
-      const font = await fetch(source, { signal: AbortSignal.timeout(30_000) });
-      const bytes = Buffer.from(await font.arrayBuffer());
-      if (!font.ok || bytes.subarray(0, 4).toString("latin1") !== "wOF2") throw new Error(`${family} ${weight}: 下载的不是 woff2`);
-      return bytes;
-    }),
-  );
+  const source = (await response.text()).match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)\s*format\('woff2'\)/)?.[1];
+  if (!source) throw new Error(`${family} ${weight}: 返回的样式里没有 woff2`);
+  const font = await fetch(source, { signal: AbortSignal.timeout(30_000) });
+  const bytes = Buffer.from(await font.arrayBuffer());
+  if (!font.ok || bytes.subarray(0, 4).toString("latin1") !== "wOF2") throw new Error(`${family} ${weight}: 下载的不是 woff2`);
+  return bytes;
 }
 
 async function generate() {
-  const weights = [500, 600, 800];
-  const names = Object.keys(TARGETS);
-  const wanted = names.map((name) => TARGETS[name].wanted().join(""));
-  const [barlow, ...han] = await Promise.all([
-    subset("Barlow", weights, LATIN),
-    ...wanted.map((text) => subset("Noto Sans SC", [900], text)),
-  ]);
-  names.forEach((name, index) => {
-    const { dir } = TARGETS[name];
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "han-900.woff2"), han[index][0]);
-    weights.forEach((weight, at) => writeFileSync(join(dir, `barlow-${weight}.woff2`), barlow[at]));
-    for (const font of FONTS) {
-      console.log(`${name}  ${font}.woff2  ${(statSync(join(dir, `${font}.woff2`)).size / 1024).toFixed(1)} KB`);
-    }
-  });
+  const text = siteTitles().join("");
+  const title = await subset("Noto Sans SC", 600, text);
+  writeFileSync(join(siteFonts, "title.woff2"), title);
   // 字体的许可要求随文件一起分发
-  copyFileSync(join(TARGETS.网站.dir, "LICENSE.txt"), join(TARGETS.程序.dir, "LICENSE.txt"));
-  writeFileSync(
-    coverageFile,
-    `${JSON.stringify(Object.fromEntries(names.map((name, index) => [TARGETS[name].covered, wanted[index]])), null, 2)}\n`,
-  );
-  check(names);
+  for (const name of ["inter.woff2", "LICENSE.txt"]) copyFileSync(join(appFonts, name), join(siteFonts, name));
+  writeFileSync(coverageFile, `${JSON.stringify({ title: text }, null, 2)}\n`);
+  console.log(`title.woff2  ${(title.length / 1024).toFixed(1)} KB`);
+  check(false);
 }
 
-if (process.argv.includes("--check")) check(process.argv.includes("--app") ? ["网站", "程序"] : ["网站"]);
-else await generate();
+const target = process.argv[process.argv.indexOf("--characters") + 1];
+if (process.argv.includes("--check")) check(process.argv.includes("--app"));
+else if (process.argv.includes("--characters")) {
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => String.fromCodePoint(from + index)).join("");
+  writeFileSync(join(target, "han.txt"), [...appCovered()].filter((char) => char > "~").join(""));
+  writeFileSync(
+    join(target, "latin.txt"),
+    `${range(0x20, 0x7e)}${range(0xa0, 0x17f)}–—‘’“”•…‰′″‹›€™←↑→↓↔↵−∞≈≠≤≥◌✓✕⌃⌘⌥⇧`,
+  );
+} else await generate();

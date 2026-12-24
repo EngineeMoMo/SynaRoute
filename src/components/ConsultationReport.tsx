@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
+import { Check, Copy } from "lucide-react";
 import type { AggregateResult } from "@/types";
 import { useT } from "@/lib/useT";
 import { parseConsultationReport } from "@/lib/consultation";
@@ -28,7 +29,7 @@ export function ConsultationReport({ answer }: { answer: AggregateResult }) {
           </Badge>}
         </div>
         <Button size="sm" variant="outline" onClick={() => void copy()}>
-          {t(copied ? "brain.reportCopied" : "brain.reportCopy")}
+          {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{t(copied ? "brain.reportCopied" : "brain.reportCopy")}
         </Button>
       </div>
       {error && <p role="alert" className="text-xs text-danger">{t("brain.reportCopyFailed")}</p>}
@@ -41,7 +42,7 @@ export function ConsultationReport({ answer }: { answer: AggregateResult }) {
             </section>
           ))}
         </div>
-      ) : <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words bg-surface p-4 font-sans leading-relaxed">{content}</pre>}
+      ) : <pre className="sr-code max-h-96 overflow-auto whitespace-pre-wrap break-words font-sans leading-relaxed">{content}</pre>}
       {sections && <details>
         <summary className="cursor-pointer text-xs text-text-secondary">{t("brain.runDeciderOutput")}</summary>
         <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-text-secondary">{content}</pre>

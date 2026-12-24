@@ -75,15 +75,15 @@ export function RoutingPoliciesPage() {
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   // 底部的保存栏会盖住内容：滚动时留出它的高度，Tab 走到的控件才不会藏在它下面。
-  return <div className="h-full scroll-pb-20 overflow-y-auto" data-testid="routing-policies">
+  return <div className="sr-scroll h-full scroll-pb-20" data-testid="routing-policies">
     <PageHeader
       title={t("nav.policies")}
       description={t("routing.description")}
       actions={<RefreshButton onRefresh={refresh} disabled={loading || busy} idleLabel={t("common.refresh")} busyLabel={t("usage.refreshing")} />}
       tabs={<Tabs id="routing" label={t("nav.policies")} value={tab} disabled={busy} onChange={setTab} items={["scenes", "affinity", "intent", "privacy"].map((value) => ({ value, label: t(`routing.${value}`) }))} />}
     />
-    <div className="sr-page-body pb-0">
-      {(failed || error || note || sync.length > 0) && <div className="space-y-3 pb-5">
+    <div className="sr-page-body pb-3.5">
+      {(failed || error || note || sync.length > 0) && <div className="space-y-3 pb-3">
         {failed && <InlineAlert tone="warning" role="alert">{t(data ? "routing.stale" : "routing.loadFailed")}</InlineAlert>}
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
         {note && <InlineAlert tone="success" role="status">{note}</InlineAlert>}
@@ -91,9 +91,9 @@ export function RoutingPoliciesPage() {
       </div>}
       {!data && !failed && <p role="status" className="text-text-secondary">{t("common.loading")}</p>}
       {data && <>
-        <div hidden={tab !== "scenes"} {...(tab === "scenes" && tabPanelProps("routing", tab))} className="pb-8"><SceneProfilesPanel data={data} accept={accept} onResult={result} busy={busy || dirty} run={run} /></div>
+        <div hidden={tab !== "scenes"} {...(tab === "scenes" && tabPanelProps("routing", tab))} className="pb-4"><SceneProfilesPanel data={data} accept={accept} onResult={result} busy={busy || dirty} run={run} /></div>
         <div hidden={tab === "scenes"} {...(tab !== "scenes" && tabPanelProps("routing", tab))}>
-          <div role="group" className="flex flex-wrap items-center gap-x-5 pb-5" aria-label={t("routing.category")}>
+          <div role="group" className="sr-chips pb-5" aria-label={t("routing.category")}>
             {listed.map((item) => <button type="button" key={item.categoryId} aria-pressed={category === item.categoryId} disabled={busy} data-label={t(`nav.${item.categoryId}`)} className="sr-tab" onClick={() => selectCategory(item.categoryId)}>{t(`nav.${item.categoryId}`)}</button>)}
             {unlisted.length > 0 && <div className="relative">
               <button ref={others.trigger} type="button" disabled={busy} aria-haspopup="menu" aria-expanded={others.open} onClick={others.toggle} className="sr-tab"><span className="flex items-center gap-1">{t("routing.otherClients")}<ChevronDown size={14} aria-hidden /></span></button>
@@ -102,12 +102,13 @@ export function RoutingPoliciesPage() {
               </PopoverPanel>}
             </div>}
           </div>
-          <div className="space-y-3 empty:hidden [&:not(:empty)]:pb-5">
+          <div className="space-y-3 empty:hidden [&:not(:empty)]:pb-3">
             {stale && <InlineAlert tone="warning">{t("routing.changed")}</InlineAlert>}
             {data.vaultLocked && <InlineAlert tone="warning">{t("routing.locked")}</InlineAlert>}
             {row && !row.keys.length && <InlineAlert>{t("routing.noKeys")}</InlineAlert>}
             {row?.issues.map((issue) => <InlineAlert key={issue} tone="warning">{issue}</InlineAlert>)}
           </div>
+          <div className="space-y-7">
           {row && policy && <>
             <div hidden={tab !== "affinity"}><SessionAffinityPanel value={policy.affinity} onChange={(affinity) => change({ ...policy, affinity })} busy={busy} onClear={() => run(async () => { await api.clearRoutingSessions(category); setNote(t("routing.affinity.cleared")); void refresh(); })} /></div>
             <div hidden={tab !== "intent"}><IntentRoutingPanel key={category} row={row} groups={policy.groups} onChange={(groups) => change({ ...policy, groups })} busy={busy} onError={onError} /></div>
@@ -129,11 +130,12 @@ export function RoutingPoliciesPage() {
               ].map(([label, value], index) => <div key={index} className="contents"><dt className="text-text-secondary">{label}</dt><dd className="min-w-0 break-words [overflow-wrap:anywhere]">{value}</dd></div>)}
             </dl> : <p className="text-text-secondary">{t("routing.activity.empty")}</p>}
           </Section>
-          <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-border-strong bg-background py-3">
-            <Button disabled={busy || failed || !dirty || stale} onClick={() => notices.length ? setConfirm("save") : void run(savePolicy)}>{t("routing.save")}</Button>
-            <Button variant="ghost" disabled={busy || (!draft && terms === null)} onClick={() => dirty ? setConfirm("discard") : discard()}>{t("routing.discard")}</Button>
-            <span className="text-xs text-text-secondary">{t(dirty ? "routing.dirty" : "common.saved")}</span>
           </div>
+          {(dirty || stale) && <div className="sr-dock">
+            <Button disabled={busy || failed || !dirty || stale} onClick={() => notices.length ? setConfirm("save") : void run(savePolicy)}>{t("routing.save")}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => dirty ? setConfirm("discard") : discard()}>{t("routing.discard")}</Button>
+            <span role="status" className="text-xs text-text-secondary">{t("routing.dirty")}</span>
+          </div>}
         </div>
       </>}
     </div>

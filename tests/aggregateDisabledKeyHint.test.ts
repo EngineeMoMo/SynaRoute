@@ -142,12 +142,12 @@ describe("「Key 已禁用」报错必须指向真正能改那个开关的界面
     expect(box, "找不到那个 checkbox —— 判据失去目标，先修判据").toBeGreaterThan(0);
     // 它整段被 `{!k.enabled && (...)}` 包着。去掉这道门，启用状态下也会冒出一个开关，
     // 而那时它对聚合毫无影响（启用的 Key 本来就能参与）—— 文案随之变成假话。
-    // 取「紧邻上方那个 <Switch>（启用开关）到 checkbox 之间」这一段，门必须在其中。
-    const from = card.lastIndexOf("<Switch", box);
-    expect(from, "找不到启用开关 <Switch> —— 判据失去参照物").toBeGreaterThan(0);
+    // 包住 checkbox 的那个 <label> 前面紧挨着的必须就是这道门。
+    const label = card.lastIndexOf("<label", box);
+    expect(label, "checkbox 外面没有 <label> —— 判据失去参照物").toBeGreaterThan(0);
     expect(
-      card.slice(from, box),
+      card.slice(0, label).trimEnd().endsWith("{!k.enabled && ("),
       "KeyCard 里那个 checkbox 必须被 `{!k.enabled && …}` 门住，否则文案在撒谎",
-    ).toContain("!k.enabled &&");
+    ).toBe(true);
   });
 });

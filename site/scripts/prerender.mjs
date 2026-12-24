@@ -58,7 +58,7 @@ async function renderPages() {
       const { body, head, htmlLang } = await render(route);
       assert.match(body, /<main[\s\S]*<h1/, `${route} 渲染出来没有正文`);
       const scripts = chunksFor(manifest, [module, ...(content ? [`src/content/${lang}/${content}.md`] : [])], shell);
-      const fonts = ["barlow-800", ...(lang === "zh" ? ["han-900"] : [])];
+      const fonts = ["inter", ...(lang === "zh" ? ["title"] : [])];
       const preloads = [
         ...fonts.map((font) => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${font}.woff2" crossorigin>`),
         ...scripts.map((file) => `<link rel="modulepreload" crossorigin href="/${file}">`),

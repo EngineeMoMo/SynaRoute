@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { api } from "@/lib/bridge";
-import { Loader2, X } from "lucide-react";
+import { ArrowUpCircle, Loader2, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 
 /**
@@ -44,22 +44,24 @@ export function UpdateBanner({ onOpenSettings }: { onOpenSettings: () => void })
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border-strong bg-surface py-1.5 pl-5 pr-3">
+    <div className="mx-2 mt-2 flex shrink-0 items-center gap-2.5 rounded-card bg-primary/12 py-1 pl-4 pr-1.5">
+      <ArrowUpCircle size={17} className="shrink-0 text-primary" aria-hidden />
       {/* 文案整块可点：跳设置页看更新说明。比单独一个「详情」链接更好点中。 */}
       <button
         onClick={onOpenSettings}
         className="group min-w-0 flex-1 truncate py-1 text-left"
         title={t("update.viewNotes")}
       >
-        <span className="font-bold">{t("update.bannerTitle", { version: ver })}</span>
-        <span className="ml-4 text-xs text-primary underline underline-offset-4 group-hover:no-underline">{t("update.viewNotes")}</span>
+        <span className="font-semibold">{t("update.bannerTitle", { version: ver })}</span>
+        <span className="ml-3 text-xs text-primary underline-offset-4 group-hover:underline">{t("update.viewNotes")}</span>
       </button>
 
       <Button
         size="sm"
+        variant="outline"
         onClick={() => void install()}
         disabled={installing}
-        className="shrink-0"
+        className="shrink-0 bg-surface text-primary hover:bg-surface/70 dark:bg-surface dark:hover:bg-surface/70"
       >
         {installing && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
         {installing ? t("update.installing") : t("update.installNow")}

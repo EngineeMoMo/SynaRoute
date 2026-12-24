@@ -73,7 +73,8 @@ describe("active proxy requests", () => {
     // 列表只有点了才展开或收起：跟着请求自动开合会让下面的 Key 上下跳
     expect(component).toContain("const [expanded, setExpanded] = useState(keepOpen);");
     expect(component.match(/setExpanded\(/g)).toHaveLength(1);
-    expect(component).toContain("onClick={toggle} aria-expanded={expanded}");
+    expect(component).toContain("open={expanded} onToggle={toggle}");
+    expect(read("src/components/ui/RowToggle.tsx")).toMatch(/aria-expanded=\{open\}[\s\S]*onClick=\{onToggle\}/);
     expect(component).toContain("feed.current.invalidate()");
     expect(component).toContain("api.listActiveRequests(category)");
     expect(component).toContain("<ConfirmDialog");

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { Sidebar, type NavKey } from "@/components/Sidebar";
+import { WorkspaceChrome } from "@/components/WorkspaceChrome";
 import { RoutingOverviewPage } from "@/pages/RoutingOverviewPage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toast } from "@/components/Toast";
@@ -200,7 +201,7 @@ export default function App() {
 
   const mainRef = React.useRef<HTMLElement>(null);
   /**
-   * 切页。包在视图过渡里：旧页面的快照盖在上面淡出，侧栏选中条滑到新的一项
+   * 切页。包在视图过渡里：旧页面的快照盖在上面淡出，侧栏选中项的底色滑到新的一项
    *（编排见 styles.css 末尾的 ::view-transition-* 段）。
    *
    * 🔴 两个状态更新必须在**同一个** mutate 里：分开调会让过渡截到中间态
@@ -258,7 +259,7 @@ export default function App() {
 
   const renderMain = () => {
     if (nav === "policies") return <RoutingPoliciesPage />;
-    if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} />;
+    if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenPolicies={() => handleNav("policies")} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} />;
     if (nav === "brain") return <BrainPage />;
     if (nav === "skills") return <SkillsPage />;
     if (nav === "sessions") return <SessionsPage />;
@@ -275,29 +276,32 @@ export default function App() {
   };
 
   return (
-    <div className="sr-app-frame relative flex h-screen w-screen flex-col overflow-hidden bg-background text-text-primary">
+    <div className="sr-app-frame relative flex h-screen w-screen flex-col overflow-hidden bg-window text-text-primary">
       {/* 更新横幅：整宽置顶、跨所有页面。原先只有侧栏 Logo 右上角一个小角标，不显眼。 */}
       <UpdateBanner onOpenSettings={() => { if (nav !== "settings" || !jumpToSetting("about")) handleNav("settings"); }} />
 
       <div className="flex min-h-0 flex-1">
-        <Sidebar
+        <Sidebar active={nav} onSelect={handleNav} collapsed={sidebarCollapsed} />
+        <div className="flex min-w-0 flex-1 flex-col">
+        <WorkspaceChrome
           active={nav}
           onSelect={handleNav}
-          collapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed((collapsed) => !collapsed)}
           onOpenPalette={() => setPaletteOpen(true)}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((collapsed) => !collapsed)}
         />
         {/* 页面级错误边界：任何一个页面 render 抛异常时，此前会**整窗口白屏**
             （React 卸载整棵树，连侧栏都没了）—— 真机反馈的「用量统计整页空白」就是
             这个形态。套上边界后异常收敛成一段可读的错误说明，侧栏与导航照常可用，
             用户能切走、也能把错误信息截图反馈。`resetKey={nav}` 使切页自动复位。 */}
-        <main ref={mainRef} className="min-w-0 flex-1 overflow-hidden outline-none">
+        <main ref={mainRef} className="sr-panel min-h-0 flex-1 overflow-hidden outline-none">
           <ErrorBoundary resetKey={nav} label={t(`nav.${nav}`)}>
-            <React.Suspense fallback={<div role="status" className="px-[var(--workspace-inset)] py-5 text-text-secondary">{t("common.loading")}</div>}>
+            <React.Suspense fallback={<div role="status" className="px-[var(--workspace-inset)] py-6 text-text-secondary">{t("common.loading")}</div>}>
               {renderMain()}
             </React.Suspense>
           </ErrorBoundary>
         </main>
+        </div>
       </div>
 
       {editorOpen && (

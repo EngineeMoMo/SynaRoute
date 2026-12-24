@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { CornerDownLeft, FolderOpen, KeyRound, Play, Plus, Search, Square, Star } from "lucide-react";
 import { Kbd } from "@/components/ui/Kbd";
 import type { CategoryType, ProviderKey } from "@/types";
 import { readProxyState, useProxyStates } from "@/lib/proxyStates";
-import { NAV_KEYS, type NavKey } from "@/components/Sidebar";
+import { NAV_ICONS, NAV_KEYS, NAV_TINTS, NavTile, type NavKey } from "@/components/Sidebar";
+import type { CategoryIcon } from "@/lib/categoryIcons";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
@@ -16,6 +18,11 @@ import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 /** 一条候选项。`run` 返回 false 表示执行失败（调用方据此不弹成功提示）。 */
 interface Item {
   id: string;
+  icon: CategoryIcon;
+  /** 图标小方块的底色，和侧栏一致。 */
+  tint?: string;
+  /** 客户端用自己的图标，不垫小方块。 */
+  bare?: boolean;
   title: string;
   /** 写在右边：这条 Key、这个操作属于哪个客户端，或者代理现在的状态。 */
   subtitle?: string;
@@ -115,6 +122,9 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     for (const key of NAV_KEYS) {
       out.push({
         id: `nav:${key}`,
+        icon: NAV_ICONS[key],
+        tint: NAV_TINTS[key],
+        bare: !NAV_TINTS[key],
         title: t(`nav.${key}`),
         group: t("palette.groupNav"),
         haystack: [{ label: "", value: t(`nav.${key}`) }],
@@ -129,6 +139,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
         const outward = k.mappings.map((m) => m.expectedName).filter(Boolean);
         out.push({
           id: `key:${k.id}`,
+          icon: KeyRound,
           title: k.name,
           // 不同客户端下的 Key 常常同名
           subtitle: t(`nav.${cat}`),
@@ -146,6 +157,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
         if (k.enabled) {
           actions.push({
             id: `primary:${k.id}`,
+            icon: Star,
             title: t("palette.setPrimary", { name: k.name }),
             subtitle: t(`nav.${cat}`),
             group: t("palette.groupActions"),
@@ -172,6 +184,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       const title = t(restorePending ? "palette.retryRestore" : running ? "palette.stopProxy" : "palette.startProxy", { cat: t(`nav.${cat}`) });
       actions.push({
         id: `proxy:${cat}`,
+        icon: running ? Square : Play,
         title,
         subtitle: running ? t("proxy.running") : t("proxy.stopped"),
         group: t("palette.groupActions"),
@@ -192,6 +205,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     // ---- 新建 Key / 打开日志目录 ----
     actions.push({
       id: "action:addKey",
+      icon: Plus,
       title: t("palette.addKey"),
       group: t("palette.groupActions"),
       haystack: [{ label: "", value: t("palette.addKey") }],
@@ -199,6 +213,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     });
     actions.push({
       id: "action:logDir",
+      icon: FolderOpen,
       title: t("settings.logOpenDir"),
       group: t("palette.groupActions"),
       haystack: [{ label: "", value: t("settings.logOpenDir") }],
@@ -294,7 +309,8 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
         aria-modal="true"
         aria-label={t("palette.title")}
       >
-        <div className="flex items-center gap-3 border-b border-border-strong px-4 py-3.5">
+        <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
+          <Search size={18} aria-hidden className="shrink-0 text-text-muted" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -309,14 +325,15 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
           <Kbd>Esc</Kbd>
         </div>
 
-        <div ref={listRef} id="palette-list" role="listbox" aria-label={t("palette.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
-          {filtered.length === 0 && <p className="px-4 py-5 text-text-secondary">{t("palette.noResults")}</p>}
+        <div ref={listRef} id="palette-list" role="listbox" aria-label={t("palette.title")} className="min-h-0 flex-1 scroll-py-2 overflow-y-auto px-2 pb-2">
+          {filtered.length === 0 && <p className="px-2.5 py-5 text-text-secondary">{t("palette.noResults")}</p>}
           {filtered.map((f, i) => {
             const selected = i === cursor;
+            const Icon = f.it.icon;
             return (
               <div key={f.it.id}>
                 {filtered[i - 1]?.it.group !== f.it.group && (
-                  <div className="px-4 pb-1 pt-3 text-xs text-text-secondary">{f.it.group}</div>
+                  <div className="px-2.5 pb-1 pt-3 text-xs font-semibold text-text-muted">{f.it.group}</div>
                 )}
                 <div
                   id={`palette-opt-${i}`}
@@ -331,15 +348,16 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
                     setCursor(i);
                   }}
                   onClick={() => exec(f.it.run)}
-                  className={cn("relative flex cursor-pointer items-baseline gap-4 px-4 py-1.5", selected && "bg-surface-hover")}
+                  className={cn("flex h-9 cursor-pointer items-center gap-2.5 rounded-control px-2.5", selected && "bg-primary/12")}
                 >
-                  {selected && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-primary" />}
+                  <span className="grid h-[22px] w-[22px] shrink-0 place-items-center">{f.it.bare ? <Icon size={19} aria-hidden /> : <NavTile icon={Icon} tint={f.it.tint} />}</span>
                   <span className="min-w-0 truncate" title={f.it.title}>{f.it.title}</span>
                   <span className="ml-auto flex min-w-0 max-w-[60%] shrink-0 gap-4 text-xs text-text-secondary">
                     {/* 用户搜模型名时最想确认的就是「这条 Key 是因为哪个模型被搜出来的」 */}
                     {f.hitField && <span className="truncate" title={f.hitValue}>{`${f.hitField} ${f.hitValue}`}</span>}
                     {f.it.subtitle && <span className="shrink-0">{f.it.subtitle}</span>}
                   </span>
+                  {selected && <CornerDownLeft size={14} aria-hidden className="shrink-0 text-text-secondary" />}
                 </div>
               </div>
             );

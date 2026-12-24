@@ -62,7 +62,7 @@ export function SensitiveContentPanel({ category, value, onChange, terms, onTerm
         {Object.keys(result.counts).length
           ? <dl className="grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1">{Object.entries(result.counts).map(([kind, count]) => <div key={kind} className="contents"><dt className="text-text-secondary">{t(`routing.finding.${CREDENTIALS.includes(kind) ? "credential" : kind}`)}</dt><dd className="font-bold tabular-nums">{count}</dd></div>)}</dl>
           : <p>{t("routing.privacy.testEmpty")}</p>}
-        {result.limited ? <p>{t("routing.privacy.testLimited")}</p> : <pre className="whitespace-pre-wrap break-all bg-surface p-3 text-xs leading-relaxed">{result.redacted}</pre>}
+        {result.limited ? <p>{t("routing.privacy.testLimited")}</p> : <pre className="sr-code whitespace-pre-wrap break-all text-xs leading-relaxed">{result.redacted}</pre>}
       </div>}
     </Section>
     <Section title={t("routing.privacy.notCovered")} className="space-y-3">

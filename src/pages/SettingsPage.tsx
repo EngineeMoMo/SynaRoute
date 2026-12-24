@@ -6,7 +6,7 @@ import { api } from "@/lib/bridge";
 import { Section } from "@/components/ui/Section";
 import { Button, IconButton } from "@/components/ui/Button";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
-import { Badge } from "@/components/ui/Badge";
+import { Status } from "@/components/ui/Badge";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { LanSection } from "@/components/LanSection";
 import { useLanSettings } from "@/lib/useLanSettings";
@@ -35,7 +35,7 @@ import type {
   ImportReport,
   MasterPasswordState,
 } from "@/types";
-import { RefreshCw, BookOpen, Copy, Check, X } from "lucide-react";
+import { RefreshCw, BookOpen, Copy, Check, X, Upload, Download } from "lucide-react";
 
 /** 设置页。区块顺序与 SettingsJumpMenu 一致；能独立的都拆成了自己的组件。 */
 export function SettingsPage() {
@@ -322,7 +322,7 @@ export function SettingsPage() {
     <div className="flex h-full flex-col">
       <PageHeader title={t("settings.title")} actions={<SettingsJumpMenu />} />
 
-      <div className="sr-page-body min-h-0 flex-1 overflow-y-auto">
+      <div className="sr-page-body sr-scroll min-h-0 flex-1">
         {updateFirst && <UpdateSettings />}
         <AppearanceSettings />
 
@@ -363,7 +363,7 @@ export function SettingsPage() {
             <div className="flex flex-wrap items-center gap-2">
               {master.locked ? (
                 <>
-                  <Badge variant="warning" className="mr-1">{t("master.lockedBadge")}</Badge>
+                  <Status tone="warning" className="mr-1 text-xs">{t("master.lockedBadge")}</Status>
                   <Button size="sm" variant="outline" onClick={() => setMasterDialog("unlock")}>
                     {t("master.unlockAction")}
                   </Button>
@@ -502,7 +502,7 @@ export function SettingsPage() {
               <div>
                 <p className="flex items-baseline gap-2.5">
                   {t("settings.mcpAddress")}
-                  <Badge variant={mcp?.running ? "success" : "neutral"}>{t(mcp?.running ? "settings.mcpRunning" : "settings.mcpStopped")}</Badge>
+                  <Status tone={mcp?.running ? "success" : "neutral"} className="text-xs text-text-secondary">{t(mcp?.running ? "settings.mcpRunning" : "settings.mcpStopped")}</Status>
                 </p>
                 <McpAddressList port={mcpPort} t={t} />
                 {mcp?.running && mcp.port != null && mcp.port !== (settings?.mcpPort ?? 9527) && (
@@ -532,10 +532,10 @@ export function SettingsPage() {
         <Section id="settings-backup" title={t("settings.backup")} className="space-y-2">
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
-              {t("settings.export")}
+              <Download size={14} aria-hidden />{t("settings.export")}
             </Button>
             <Button variant="outline" size="sm" onClick={() => void startImport()}>
-              {t("settings.import")}
+              <Upload size={14} aria-hidden />{t("settings.import")}
             </Button>
           </div>
           <div className="text-xs text-text-secondary">{t("settings.backupHint")}</div>
@@ -645,10 +645,10 @@ function McpWizard({
 
 function WizardStep({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <div className="mb-5 grid grid-cols-[1.5rem_minmax(0,1fr)]">
-      <span className="font-label text-base font-semibold leading-snug text-primary">{n}</span>
+    <div className="mb-5 grid grid-cols-[2rem_minmax(0,1fr)]">
+      <span className="sr-step__order">{n}</span>
       <div>
-        <h3 className="mb-1.5 font-bold">{title}</h3>
+        <h3 className="mb-1.5 font-semibold">{title}</h3>
         {children}
       </div>
     </div>
@@ -666,12 +666,12 @@ function WizardCode({ text }: { text: string }) {
   };
   return (
     <div className="relative">
-      <pre className="overflow-x-auto whitespace-pre-wrap break-all bg-background p-2.5 pr-10 font-mono text-xs leading-relaxed text-text-primary">
+      <pre className="sr-code overflow-x-auto whitespace-pre-wrap break-all pr-10 font-mono text-xs leading-relaxed text-text-primary">
         {text}
       </pre>
       <button
         onClick={copy}
-        className="absolute right-1 top-1 grid h-7 w-7 place-items-center text-text-secondary hover:text-text-primary"
+        className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-[7px] text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         title={t("common.copy")}
         aria-label={t("common.copy")}
       >
@@ -680,7 +680,6 @@ function WizardCode({ text }: { text: string }) {
     </div>
   );
 }
-
 
 /** 导出配置弹窗：先选「是否含密钥」，含则要求设口令并二次确认。 */
 function ExportDialog({

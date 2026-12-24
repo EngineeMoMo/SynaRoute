@@ -3,6 +3,7 @@ import { api } from "@/lib/bridge";
 import { defaultAgentFilters, filterAgentSessions, sessionClientName, SESSION_CLIENTS, type AgentSession, type SessionClientTab } from "@/lib/agentSessions";
 import { agentSessionStore, querySignature, sessionView } from "@/lib/agentSessionStore";
 import { useT } from "@/lib/useT";
+import { Undo2 } from "lucide-react";
 import { CodexSessionsPage } from "./CodexSessionsPage";
 import { AgentSessionBrowser } from "@/components/AgentSessionBrowser";
 import { SessionClientTabs } from "@/components/SessionClientTabs";
@@ -73,7 +74,7 @@ export function SessionsPage() {
     finally { await refresh(); setBusy(false); }
   };
   if (advanced) return <CodexSessionsPage clientTabs={tabs} />;
-  return <div className="h-full overflow-y-auto">
+  return <div className="sr-scroll h-full">
     <PageHeader title={t("agents.title")} description={t("agents.subtitle")} tabs={tabs(busy || pending !== null)}
       actions={<>
         {(client === "all" || client === "codex") && <Button variant="outline" size="sm" disabled={busy || pending !== null} onClick={() => { setClient("codex"); setAdvanced(true); }}>{t("agents.manageCodex")}</Button>}
@@ -86,7 +87,7 @@ export function SessionsPage() {
         <Button size="sm" variant="outline" className="mt-2" disabled={busy || loading} onClick={() => void agentSessionStore.load([...new Set([...failed, ...wanted.filter((item) => state.lists[item]?.warnings.length)])], filters, true)}>{t("agents.retryFailed")}</Button>
       </InlineAlert>}
       {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
-      {(notice || undo) && <InlineAlert tone="success" role="status" action={undo && <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}>{t("agents.undo")}</Button>}><p className="break-all">{notice}</p></InlineAlert>}
+      {(notice || undo) && <InlineAlert tone="success" role="status" action={undo && <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}><Undo2 size={14} aria-hidden />{t("agents.undo")}</Button>}><p className="break-all">{notice}</p></InlineAlert>}
     </div>
     <AgentSessionBrowser rows={rows} filters={filters} onFilters={(next) => { sessionView.query = next.query; setFilters(next); }}
       disabled={busy} loading={loading} failed={failed.length === wanted.length} total={wanted.reduce((sum, item) => sum + (counts[item] ?? 0), 0)}

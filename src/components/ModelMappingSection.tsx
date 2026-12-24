@@ -261,7 +261,7 @@ export function ModelMappingSection({
           仅 Claude CLI / 桌面端有意义：Claude Code 按任务发带档位子串的模型名才触发改写。
           Codex 发 GPT 名匹配不到档位，且若 models 里有 claude-*opus* 之类名字反而会被误改写 → 故 Codex 隐藏。 */}
       {usesClaudeTiers(category) && (
-        <Section wide title={t("editor.tierTitle")} className="space-y-3">
+        <Section title={t("editor.tierTitle")} className="space-y-3">
           <p className="text-xs leading-relaxed text-text-secondary">{t("editor.tierHint")}</p>
           <div className="space-y-2">
             {TIERS.map((tier) => (
@@ -283,7 +283,6 @@ export function ModelMappingSection({
       )}
 
       <Section
-        wide
         title={t("editor.mappingTitle")}
         className="space-y-3"
         actions={

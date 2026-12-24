@@ -5,9 +5,10 @@
  * 组件自身的取舍与那条「目录一律由后端判定」的缺陷记录都在下面的函数文档里。
  */
 import { useEffect, useState } from "react";
+import { RefreshCw, Wand2 } from "lucide-react";
 import { api } from "@/lib/bridge";
 import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
+import { Status } from "@/components/ui/Badge";
 import type { TFunc } from "@/lib/i18n";
 import type { CategoryType, CodegraphState } from "@/types";
 /**
@@ -85,15 +86,15 @@ export function CodegraphPanel({
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-baseline gap-2.5">
+          <div className="flex items-baseline gap-3">
             <span>{t("brain.cgTitle")}</span>
             {s === "ready" && (
-              <Badge variant="success">{state && "version" in state ? `v${state.version}` : ""}</Badge>
+              <Status tone="success" className="text-xs text-text-secondary">{state && "version" in state ? `v${state.version}` : ""}</Status>
             )}
-            {s === "notIndexed" && <Badge variant="warning">{t("brain.cgBadgeNotIndexed")}</Badge>}
-            {s === "indexUnknown" && <Badge variant="neutral">{t("brain.cgBadgeIndexUnknown")}</Badge>}
-            {s === "stranded" && <Badge variant="warning">PATH</Badge>}
-            {s === "notInstalled" && <Badge variant="neutral">{t("brain.cgBadgeNotInstalled")}</Badge>}
+            {s === "notIndexed" && <Status tone="warning" className="text-xs">{t("brain.cgBadgeNotIndexed")}</Status>}
+            {s === "indexUnknown" && <Status className="text-xs text-text-secondary">{t("brain.cgBadgeIndexUnknown")}</Status>}
+            {s === "stranded" && <Status tone="warning" className="text-xs">PATH</Status>}
+            {s === "notInstalled" && <Status className="text-xs text-text-secondary">{t("brain.cgBadgeNotInstalled")}</Status>}
           </div>
           <div className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{desc}</div>
           {/* 判定到的目录必须显示：自动跟随下它来自会话历史，用户看到「未索引」时第一个问题是「哪个项目」 */}
@@ -104,7 +105,7 @@ export function CodegraphPanel({
           )}
         </div>
         <Button size="sm" variant="outline" onClick={() => void check()} disabled={checking}>
-          {t("brain.cgRecheck")}
+          <RefreshCw size={14} aria-hidden />{t("brain.cgRecheck")}
         </Button>
       </div>
 
@@ -112,7 +113,7 @@ export function CodegraphPanel({
       {(s === "notInstalled" || s === "stranded") && (
         <div className="space-y-1">
           <div className="text-xs text-text-secondary">{t("brain.cgInstallHint")}</div>
-          <code className="block select-all bg-surface px-2.5 py-1.5 font-mono text-xs">
+          <code className="sr-code block select-all py-1.5 font-mono text-xs">
             npm i -g @colbymchenry/codegraph
           </code>
         </div>
@@ -121,7 +122,7 @@ export function CodegraphPanel({
       {/* 已安装且**目录已判定**但项目未索引：一键建索引（纯本地）。后端已给出 dir，按钮永不禁用 */}
       {s === "notIndexed" && (
         <Button size="sm" onClick={() => void build()} disabled={building}>
-          {building ? t("brain.cgBuilding") : t("brain.cgBuildIndex")}
+          <Wand2 size={14} aria-hidden />{building ? t("brain.cgBuilding") : t("brain.cgBuildIndex")}
         </Button>
       )}
 

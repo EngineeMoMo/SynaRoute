@@ -38,7 +38,7 @@ fn transform(cfg: &mut AppConfig, routes: &[SceneRoute]) -> AppResult<()> {
     for route in routes {
         let enabled: Vec<_> = cfg.keys.iter().filter(|k| k.category_id == route.category_id && k.enabled).cloned().collect();
         if let Some(primary) = &route.primary_key_id {
-            if !enabled.iter().any(|k| &k.id == primary) { return Err(invalid("场景中的主 Key 已删除、停用或不属于该分类")); }
+            if !enabled.iter().any(|k| &k.id == primary) { return Err(invalid("场景中的主 Key 已删除、停用或不属于该客户端")); }
         }
         if let Some(model) = &route.model {
             let available = super::catalog::advertised_for(&enabled, super::catalog::groups(&routing, route.category_id));
@@ -185,7 +185,7 @@ pub async fn apply_routing_scene(app: tauri::AppHandle, state: tauri::State<'_, 
 }
 #[tauri::command]
 pub async fn sync_routing_clients(state: tauri::State<'_, crate::AppState>, categories: Vec<CategoryType>) -> Result<Vec<SyncResult>, String> {
-    if categories.len() > CategoryType::ALL.len() || categories.iter().collect::<HashSet<_>>().len() != categories.len() { return Err("分类列表无效".into()); }
+    if categories.len() > CategoryType::ALL.len() || categories.iter().collect::<HashSet<_>>().len() != categories.len() { return Err("客户端列表无效".into()); }
     let store = state.store.clone(); let proxy = state.proxy.clone();
     tauri::async_runtime::spawn_blocking(move || { let _edit = store.routing_runtime.edit.lock(); scene_config::sync_current(&store, &proxy, &categories) }).await.map_err(|_| "模型同步失败".into())
 }

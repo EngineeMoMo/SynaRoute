@@ -10,6 +10,6 @@ export function SessionClientTabs({ value, disabled, onChange, counts = {} }: {
     { value: "all", label: t("agents.all") }, { value: "codex", label: "Codex" },
     { value: "claude", label: "Claude Code / Desktop" }, { value: "grok", label: "Grok" },
   ];
-  return <Choices label={t("agents.clients")} value={value} disabled={disabled} onChange={onChange}
+  return <Choices chips label={t("agents.clients")} value={value} disabled={disabled} onChange={onChange}
     items={tabs.filter((tab) => tab.value === "all" || SESSION_CLIENTS.includes(tab.value)).map((tab) => ({ ...tab, count: counts[tab.value] }))} />;
 }

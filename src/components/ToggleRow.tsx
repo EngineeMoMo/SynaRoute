@@ -31,7 +31,7 @@ export function ToggleRow({
 }) {
   const id = useId();
   return (
-    <div className={`flex items-start justify-between gap-4 ${disabled ? "opacity-60" : ""}`}>
+    <div className={`sr-setting ${disabled ? "opacity-60" : ""}`}>
       <div className="min-w-0">
         <div className="flex items-baseline gap-2.5">
           <span id={`${id}-title`}>{title}</span>

@@ -8,7 +8,7 @@ import { Section } from "@/components/ui/Section";
 import { SettingRow } from "@/components/ui/SettingRow";
 import { Switch } from "@/components/ui/Switch";
 import { Button, IconButton } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
+import { Status } from "@/components/ui/Badge";
 import { Choices } from "@/components/ui/Choices";
 import { Field } from "@/components/ui/Field";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -29,7 +29,7 @@ import { formatRelativeTime } from "@/lib/utils";
 import type { TFunc } from "@/lib/i18n";
 import type { AggregateMode, BrainConfig, CategoryType, ProviderKey } from "@/types";
 import type { RecentWorkdir } from "@/types";
-import { Check, History, Plus, X } from "lucide-react";
+import { Check, History, Plus, X, Save, Wand2, FolderOpen } from "lucide-react";
 
 const CATEGORIES = ["claude-cli", "claude-desktop", "codex"] as const satisfies readonly CategoryType[];
 
@@ -52,6 +52,7 @@ export function BrainPage() {
   const configRef = useRef(config);
   configRef.current = config;
   const dirty = config !== savedConfig;
+  const noDecider = config?.enabled && !config.deciderRef;
 
   // 本分类是否已把 synaroute MCP 写进对应客户端配置（Codex config.toml / CLI ~/.claude.json）。
   // 与聚合配置分开：聚合配好只是「有内容」，还得接入客户端，客户端才能调 synaroute_ai。
@@ -207,7 +208,7 @@ export function BrainPage() {
 
   if (!config || config.categoryId !== category) {
     return (
-      <div className="h-full overflow-y-auto">
+      <div className="sr-scroll h-full">
         <BrainHeader category={category} setCategory={setCategory} />
         <div className="sr-page-body">
           {loadError ? (
@@ -234,10 +235,10 @@ export function BrainPage() {
   }
 
   return (
-    <div className="h-full scroll-pb-20 overflow-y-auto">
+    <div className="sr-scroll h-full scroll-pb-20">
       <BrainHeader category={category} setCategory={setCategory} enabled={config.enabled} onToggle={(enabled) => update({ enabled })} />
 
-      <div className="sr-page-body pb-0">
+      <div className="sr-page-body pb-3.5">
         <BrainRunPanel key={category} config={config} keys={keys} dirty={dirty} saving={saving} onSave={save} />
 
         <Section id="brain-project" title={t("brain.projectTitle")}>
@@ -253,9 +254,9 @@ export function BrainPage() {
             </p>
             <div className="flex items-center gap-3">
               {mcpRegistered != null && (
-                <Badge variant={mcpRegistered ? "success" : "neutral"}>
+                <Status tone={mcpRegistered ? "success" : "neutral"} className="text-xs text-text-secondary">
                   {mcpRegistered ? t("brain.mcpConnected") : t("brain.mcpNotConnected")}
-                </Badge>
+                </Status>
               )}
               <Button
                 size="sm"
@@ -281,7 +282,7 @@ export function BrainPage() {
                说明较长（要交代它会动哪些字段、还得点保存），原生 title 承载不住：
                无换行控制、字号由系统定，长句会挤成一坨。 */
             <Tooltip content={t("brain.quickFillHint")} side="right">
-              <Button size="sm" variant="outline" onClick={quickFill}>{t("brain.quickFill")}</Button>
+              <Button size="sm" variant="outline" onClick={quickFill}><Wand2 size={14} aria-hidden />{t("brain.quickFill")}</Button>
             </Tooltip>
           }
         >
@@ -300,7 +301,15 @@ export function BrainPage() {
                         <BrandIcon hint={k?.vendor ?? m.modelName} fallbackLabel={k?.name} iconUrl={k?.icon ?? vendorIcon(k?.vendor)} size={24} />
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
                           {/* 🔴 禁用标识：聚合会**静默跳过**禁用成员，而此前只有「添加时」的选择器带它（2026-08-29 真实踩坑：两个成员实际只有一个参与） */}
-                          <div className="min-w-0 flex-1 basis-32 truncate" title={k?.name ?? m.keyId}>{k && !k.enabled && !k.allowInAggregate ? `${k.name}${t("brain.keyDisabledSuffix")}` : (k?.name ?? m.keyId)}</div>
+                          <div className="min-w-0 flex-1 basis-32">
+                            <div className="truncate" title={k?.name ?? m.keyId}>{k && !k.enabled && !k.allowInAggregate ? `${k.name}${t("brain.keyDisabledSuffix")}` : (k?.name ?? m.keyId)}</div>
+                            {/* 成员的健康状态最容易被误读：「连不上」不会让整轮聚合失败，只是这个成员可能没有结果。 */}
+                            {k && (
+                              <Tooltip content={t("brain.memberHealthTip")} side="top">
+                                <span className="block w-fit text-xs leading-4"><HealthBadge health={k.health} /></span>
+                              </Tooltip>
+                            )}
+                          </div>
                           {k && k.models.length > 0 ? (
                             // 就地改模型：下拉选该 Key 的模型（含当前值，手动加的也保底可见）。
                             // 提示要点明「改完要保存」——本页改动只进内存，不说清会有人改完就关页面。
@@ -323,16 +332,6 @@ export function BrainPage() {
                             <div className="min-w-0 truncate text-xs text-text-secondary" title={m.modelName}>{m.modelName}</div>
                           )}
                         </div>
-                        {/* 成员上的健康状态：本页最容易被误读的一处 ——
-                            「不可用」不会让整轮聚合失败，只是这个成员可能无结果。 */}
-                        {k && (
-                          <Tooltip content={t("brain.memberHealthTip")} side="top">
-                            {/* 固定宽度：状态文字长短不一，不能让左边的下拉框跟着左右错位。 */}
-                            <span className="w-24 shrink-0">
-                              <HealthBadge health={k.health} />
-                            </span>
-                          </Tooltip>
-                        )}
                         <Tooltip content={t("brain.memberRemoveTip")} side="top">
                           <IconButton variant="ghost" label={t("common.remove")} onClick={() => removeMember(m.keyId, m.modelName)} icon={<X size={15} />} />
                         </Tooltip>
@@ -484,13 +483,11 @@ export function BrainPage() {
         <DecisionPanel key={`decision-${category}`} category={category} brain={config} keys={keys} />
         <NativeEffortPanel key={`native-${category}`} category={category} workDir={config.workDir} autoFollowActive={config.autoFollowActive} />
 
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-border-strong bg-background py-3">
-          <Button onClick={() => void save(config)} disabled={!dirty || saving}>{t("brain.saveConfig")}</Button>
-          <span className="text-xs text-text-secondary">{t(dirty ? "brain.unsaved" : "common.saved")}</span>
-          {config.enabled && !config.deciderRef && (
-            <span className="text-xs text-warning">{t("brain.noDecider")}</span>
-          )}
-        </div>
+        {(dirty || noDecider) && <div className={dirty ? "sr-dock" : "sr-dock pl-5"}>
+          {dirty && <Button onClick={() => void save(config).then((ok) => { if (ok) showToast("success", t("common.saved")); })} disabled={saving}><Save size={15} aria-hidden />{t("brain.saveConfig")}</Button>}
+          {dirty && <span role="status" className="text-xs text-text-secondary">{t("brain.unsaved")}</span>}
+          {noDecider && <span className="text-xs text-warning">{t("brain.noDecider")}</span>}
+        </div>}
       </div>
     </div>
   );
@@ -523,6 +520,7 @@ function BrainHeader({
       }
       tabs={
         <Choices
+          chips
           label={t("routing.category")}
           value={category}
           items={CATEGORIES.map((value) => ({ value, label: t(`nav.${value}`) }))}
@@ -773,7 +771,7 @@ function WorkDirBlock({
                 if (dir) update({ workDir: dir });
               }}
             >
-              {t("settings.logBrowse")}
+              <FolderOpen size={14} aria-hidden />{t("settings.logBrowse")}
             </Button>
           </div>
         </Field>

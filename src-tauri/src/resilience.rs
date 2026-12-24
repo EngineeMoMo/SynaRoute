@@ -86,10 +86,11 @@ pub(crate) struct ResilienceOverview {
 }
 
 /// 组装当前快照（纯只读，可脱离 tauri 单测）。
-pub(crate) fn build(store: &Store) -> ResilienceOverview {
+///
+/// 代理在不在跑由调用方如实给出。别改成读设置里的「上次运行的客户端」：那一份每分钟才记一次，
+/// 刚启动或停止之后最多一分钟里，页面会说反。
+pub(crate) fn build(store: &Store, proxy_running: impl Fn(CategoryType) -> bool) -> ResilienceOverview {
     let now = jiff::Timestamp::now().as_millisecond();
-    let running: std::collections::HashSet<CategoryType> =
-        store.get_settings().proxy_running_categories.into_iter().collect();
     let mut categories = Vec::new();
     for cat in CategoryType::ALL {
         let cfg_keys = store.list_keys(cat);
@@ -118,7 +119,7 @@ pub(crate) fn build(store: &Store) -> ResilienceOverview {
         let en: Vec<&KeyResilience> = keys.iter().filter(|r| r.enabled).collect();
         categories.push(CategoryResilience {
             category_id: cat,
-            proxy_running: running.contains(&cat),
+            proxy_running: proxy_running(cat),
             enabled_count: en.len(),
             healthy_count: en
                 .iter()
@@ -155,7 +156,7 @@ pub(crate) fn build(store: &Store) -> ResilienceOverview {
 pub async fn resilience_overview(
     state: tauri::State<'_, crate::AppState>,
 ) -> crate::error::AppResult<ResilienceOverview> {
-    Ok(build(&state.store))
+    Ok(build(&state.store, |category| state.proxy.is_running(category)))
 }
 
 #[cfg(test)]
@@ -194,7 +195,7 @@ mod tests {
             Some(crate::upstream::TokenUsage { input: 100_000, output: 10_000, ..Default::default() }),
         );
 
-        let ov = build(&store);
+        let ov = build(&store, |_| false);
         let cli = ov
             .categories
             .iter()
@@ -211,6 +212,42 @@ mod tests {
         // 🔴 超预算 ≠ 不健康：healthy 只排除熔断/限流/余额耗尽/Down。res_capped 只是软上限超了、
         // 健康态没问题，仍算健康；只有 res_broke（熔断）不健康 → healthy = ok + capped = 2。
         assert_eq!(cli.healthy_count, 2, "只有熔断的那条不健康，超预算的仍健康");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 真机走查抓到的：刚点「启动」，这一页却写「代理已停」，过一分钟才变。
+    /// 当时读的是设置里那份每分钟才记一次的名单。
+    #[tokio::test]
+    async fn the_proxy_state_is_live_not_the_minute_old_snapshot() {
+        let (store, dir) = temp_store("resilience_live");
+        for category in [CategoryType::ClaudeCli, CategoryType::Codex] {
+            let mut k = key(category);
+            k.id = format!("res_live_{}", category.as_str());
+            store.upsert_key(k).unwrap();
+        }
+        // 上次记下的名单里只有 Codex；此刻真正在跑的是 Claude CLI。
+        store.set_proxy_running_categories(&[CategoryType::Codex]).unwrap();
+        // 选一个不太可能被占的端口，别去碰本机正在用的那几个。
+        store.set_proxy_port(CategoryType::ClaudeCli, 47193).unwrap();
+        let proxy = crate::proxy::ProxyManager::new(store.clone());
+        proxy.start(CategoryType::ClaudeCli).await.unwrap();
+
+        let shown = |proxy: &crate::proxy::ProxyManager| {
+            build(&store, |category| proxy.is_running(category))
+                .categories
+                .into_iter()
+                .map(|c| (c.category_id, c.proxy_running))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&proxy), [(CategoryType::ClaudeCli, true), (CategoryType::Codex, false)]);
+        proxy.stop(CategoryType::ClaudeCli);
+        assert_eq!(shown(&proxy), [(CategoryType::ClaudeCli, false), (CategoryType::Codex, false)]);
+
+        // 上面自己传了读法，拦不住命令那一行改回去，所以再看一眼源码。
+        let code = crate::proxy::custom_headers::production_code_only(include_str!("resilience.rs"));
+        assert!(code.contains("state.proxy.is_running("), "命令必须传代理的实时状态");
+        assert!(!code.contains("proxy_running_categories"), "别再读每分钟才记一次的名单");
 
         std::fs::remove_dir_all(&dir).ok();
     }

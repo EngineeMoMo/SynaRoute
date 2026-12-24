@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { X, Copy, Trash2, Download, Archive, ArchiveRestore } from "lucide-react";
 import type { CodexSessionRow } from "@/types";
 import { useT } from "@/lib/useT";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -45,18 +45,18 @@ export function SessionDetailDialog({ row, disabled, onClose, onExport, onArchiv
       </dl>
       {command && <div className="space-y-2 border-t border-border pt-4">
         <p className="text-xs text-text-secondary">{t("sessions.resumeHint")}</p>
-        <code className="block break-all bg-background p-3 text-xs">{command}</code>
+        <code className="sr-code block break-all text-xs">{command}</code>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void copy(command)}>{t("sessions.copyResume")}</Button>
-          <Button variant="outline" size="sm" onClick={() => void copy(row.threadId)}>{t("sessions.copyId")}</Button>
+          <Button variant="outline" size="sm" onClick={() => void copy(command)}><Copy size={14} aria-hidden />{t("sessions.copyResume")}</Button>
+          <Button variant="outline" size="sm" onClick={() => void copy(row.threadId)}><Copy size={14} aria-hidden />{t("sessions.copyId")}</Button>
           {notice && <p role="status" className="text-xs text-text-secondary">{notice}</p>}
         </div>
       </div>}
     </DialogBody>
     <DialogFooter className="flex-wrap">
-      <Button variant="danger-outline" size="sm" className="mr-auto" disabled={disabled || row.databaseOnly} onClick={() => onDelete(row)}>{t("sessions.delete")}</Button>
-      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onArchive(row)}>{t(row.archived ? "sessions.restore" : "sessions.archive")}</Button>
-      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onExport(row)}>{t("sessions.export")}</Button>
+      <Button variant="danger-outline" size="sm" className="mr-auto" disabled={disabled || row.databaseOnly} onClick={() => onDelete(row)}><Trash2 size={14} aria-hidden />{t("sessions.delete")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onArchive(row)}>{row.archived ? <ArchiveRestore size={14} aria-hidden /> : <Archive size={14} aria-hidden />}{t(row.archived ? "sessions.restore" : "sessions.archive")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled || row.databaseOnly} onClick={() => onExport(row)}><Download size={14} aria-hidden />{t("sessions.export")}</Button>
     </DialogFooter>
   </DialogFrame>;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { litStop, overviewSummary, overviewTasks, remainingText, shownStops, stopNote } from "@/lib/routeStops";
+import { detourAt, litStop, overviewNumbers, overviewTasks, remainingText, shownStops, stopNote } from "@/lib/routeStops";
 import { overviewEn, overviewZh } from "@/lib/i18n.overview";
 import { translate, type TFunc } from "@/lib/i18n";
 import type { CategoryOverview, KeyStop, LatestAttempt, RoutingOverview, StopState } from "@/lib/routingOverview";
@@ -16,7 +16,7 @@ const row = (stops: KeyStop[], over: Partial<CategoryOverview> = {}): CategoryOv
 });
 const data = (categories: CategoryOverview[], vaultLocked = false): RoutingOverview => ({ capturedAt: NOW, vaultLocked, categories });
 
-describe("which stop is lit", () => {
+describe("which key takes the request", () => {
   it("prefers what is really happening over the configured order", () => {
     const stops = [stop("a"), stop("b"), stop("c")];
     expect(litStop(row(stops), false)).toBe(0);
@@ -48,7 +48,7 @@ describe("which stop is lit", () => {
   });
 });
 
-describe("what a stop says", () => {
+describe("what is written under a key", () => {
   const note = (state: CategoryOverview, target: KeyStop, lit = false) => stopNote(state, target, lit, NOW, t);
   it("puts what changes the route first", () => {
     expect(note(row([], { latest: latest("a", false) }), stop("a", "paused", { inFlight: 1 }))).toEqual({ text: "暂停，42 秒后重试", tone: "danger" });
@@ -80,16 +80,22 @@ describe("what a stop says", () => {
   });
 });
 
-describe("summary and tasks", () => {
-  it("names the detour only when a single client is routing around paused keys", () => {
+describe("numbers and tasks", () => {
+  it("names the detour only when every earlier key is down", () => {
     const around = row([stop("a", "paused"), stop("b")]);
-    expect(overviewSummary(data([around]), [around])).toEqual({ running: 1, paused: 1, detour: { categoryId: "claude-cli", position: 2 } });
-    const other = { ...around, categoryId: "codex" as const };
-    expect(overviewSummary(data([around, other]), [around, other])).toMatchObject({ running: 2, paused: 2, detour: null });
+    expect(detourAt(around, false)).toBe(2);
+    expect(detourAt(around, true)).toBeNull();
+    expect(detourAt({ ...around, running: false }, false)).toBeNull();
     // 走第 2 条是因为上次用的是它，第 1 条并没有断
-    const chosen = row([stop("a"), stop("b")], { latest: latest("b") });
-    expect(overviewSummary(data([chosen]), [chosen]).detour).toBeNull();
-    expect(overviewSummary(data([around]), [{ ...around, running: false }])).toMatchObject({ running: 0, paused: 0 });
+    expect(detourAt(row([stop("a"), stop("b")], { latest: latest("b") }), false)).toBeNull();
+  });
+
+  it("counts keys of every connected client but blocked ones only where the proxy runs", () => {
+    const around = row([stop("a", "paused"), stop("b")], { latest: latest("b") });
+    const newer = { ...latest("x"), observedAt: NOW + 5 };
+    const other = row([stop("x", "rateLimited")], { categoryId: "codex", latest: newer });
+    expect(overviewNumbers([around, other])).toEqual({ running: 2, keys: 3, blocked: 2, latest: newer });
+    expect(overviewNumbers([{ ...around, running: false, latest: null }])).toEqual({ running: 0, keys: 2, blocked: 0, latest: null });
   });
 
   it("lists what breaks requests first and leaves out what recovers by itself", () => {

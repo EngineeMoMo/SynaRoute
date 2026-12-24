@@ -23,7 +23,7 @@ export function SettingRow({
 }) {
   const id = useId();
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="sr-setting">
       <div className="min-w-0">
         <label htmlFor={id} className="text-text-primary">{title}</label>
         {desc && <p id={`${id}-desc`} className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{desc}</p>}

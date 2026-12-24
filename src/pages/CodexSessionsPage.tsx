@@ -4,6 +4,7 @@ import type { SessionMaintenanceProgress as Progress } from "@/lib/sessionMainte
 import { SessionMaintenanceProgress } from "@/components/SessionMaintenanceProgress";
 import { SessionIdRepairPanel } from "@/components/SessionIdRepairPanel";
 import { useT } from "@/lib/useT";
+import { FolderOpen } from "lucide-react";
 import type {
   CodexProviderTargetList,
   CodexSessionIndexAudit,
@@ -278,7 +279,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
   };
 
   return (
-    // 🔴 **`overflow-y-auto`：整页一起滚。** `App` 的 `<main>` 是
+    // 🔴 **`sr-scroll`：整页一起滚。** `App` 的 `<main>` 是
     // `flex-1 overflow-hidden`，子页面自己不滚动的话内容一长就被裁掉 ——
     // 用户 2026-09-10 实报的「没有滚动条、页面不自适应」就是这个（此前本页外壳只有
     // `space-y-4`，一个高度约束都没有）。
@@ -286,7 +287,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
     // ⚠️ **刻意不用日志页那套「固定头部 + 内层滚动」**：那套要求头部恒定矮，而本页
     // 「会话修复与同步」展开后比整个窗口还高，表格区会被压到一行都看不见。
     // `scroll-pb`：勾选会话后底部会贴一条操作栏，Tab 走到的控件不能藏在它下面。
-    <div className="h-full scroll-pb-20 overflow-y-auto">
+    <div className="sr-scroll h-full scroll-pb-20">
       <PageHeader
         title={t("sessions.title")}
         description={data ? (
@@ -300,7 +301,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void doOpenExports()}>
-              {t("sessions.openExports")}
+              <FolderOpen size={14} aria-hidden />{t("sessions.openExports")}
             </Button>
             <RefreshButton
               onRefresh={load}
@@ -316,7 +317,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
       {note && <InlineAlert role="status"><p className="whitespace-pre-wrap break-words">{note}</p></InlineAlert>}
       {error && <InlineAlert tone="danger" role="alert"><p className="break-words">{t("sessions.loadFailed")}: {error}</p></InlineAlert>}
 
-      <details className="sr-fold sr-fold--first">
+      <details className="sr-fold">
         <summary>{t("sessions.maintenance")}</summary>
         <div>
           {(maintenanceError || mismatched > 0 || modelGone > 0) && <div className="space-y-2 pb-5">
@@ -404,7 +405,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
 
           {data && (
             <Section title={t("sessions.statDb")} className="space-y-1">
-              <p className="break-all font-mono text-xs">{data.stats.dbPath || t("sessions.dbNone")}</p>
+              <p className="break-all text-xs">{data.stats.dbPath || t("sessions.dbNone")}</p>
               {data.stats.inDb < data.stats.total && (
                 <p className="text-xs text-text-secondary">{t("sessions.inDbHint", { n: data.stats.inDb, total: data.stats.total })}</p>
               )}
@@ -418,7 +419,7 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
       {data === null && !error ? (
         <p role="status" className="text-text-secondary">{t("sessions.loading")}</p>
       ) : data?.stats.total === 0 ? (
-        <p className="border-t border-border pt-4">{t("sessions.empty")}</p>
+        <p className="sr-group px-4 py-3.5">{t("sessions.empty")}</p>
       ) : data ? <SessionBrowser data={data} picked={picked} disabled={disabled}
         onQuery={setQuery}
         onSelect={(paths, selected) => setPicked((previous) => selectSessionPaths(previous, paths, selected))}

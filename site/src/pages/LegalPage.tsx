@@ -21,13 +21,13 @@ export default function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   useSeo({ title: t(`${i18nPrefix}.title`), description: t(`${i18nPrefix}.seoDesc`), lang, type: "article" });
 
   return (
-    <div className="wrap grid gap-x-16 pt-12 lg:grid-cols-[minmax(0,1fr)_16rem] lg:pt-16">
+    <div className="wrap page grid gap-x-16 lg:grid-cols-[minmax(0,1fr)_15rem]">
       {Content && (
         <Content>
           {({ html, toc }) => (
             <>
               <article className="min-w-0 max-w-prose">
-                <h1 className="title-page">{t(`${i18nPrefix}.title`)}</h1>
+                <h1 className="title-doc">{t(`${i18nPrefix}.title`)}</h1>
                 <p className="mt-4 text-text-secondary">
                   {t("common.updated", { date: formatDate(updated, lang) })}
                 </p>
@@ -41,10 +41,7 @@ export default function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
                   </a>
                 </p>
               </article>
-              <SideIndex
-                items={toc.filter(({ level }) => level === 2)}
-                className="sticky top-8 hidden max-h-[calc(100vh-4rem)] self-start overflow-y-auto lg:block"
-              />
+              <SideIndex items={toc.filter(({ level }) => level === 2)} className="lg:block" />
             </>
           )}
         </Content>

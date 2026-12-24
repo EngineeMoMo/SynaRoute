@@ -56,7 +56,7 @@ export function BrandIcon({ hint, fallbackLabel, iconUrl, size = 18, className }
   if (iconUrl && !explicit) {
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-hover ${className ?? ""}`}
+        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[25%] bg-surface-hover ${className ?? ""}`}
         style={{ width: size, height: size }}
         title={hint ?? fallbackLabel}
       >
@@ -69,7 +69,7 @@ export function BrandIcon({ hint, fallbackLabel, iconUrl, size = 18, className }
     const color = dark && isNearBlack(brand.color) ? "#E4E4E7" : brand.color;
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center rounded-full ${className ?? ""}`}
+        className={`inline-flex shrink-0 items-center justify-center rounded-[25%] ${className ?? ""}`}
         style={{
           width: size,
           height: size,
@@ -93,7 +93,7 @@ export function BrandIcon({ hint, fallbackLabel, iconUrl, size = 18, className }
   const bg = brand ? brand.color : fallbackColor(label);
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white ${className ?? ""}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[25%] font-semibold text-white ${className ?? ""}`}
       style={{
         width: size,
         height: size,
@@ -217,7 +217,7 @@ export function BrandPresetPicker({
             type="button"
             onClick={() => setQ("")}
             aria-label={t("common.clear")}
-            className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center text-text-secondary hover:text-text-primary"
+            className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-surface-hover hover:text-text-primary"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -232,7 +232,7 @@ export function BrandPresetPicker({
             <div className="mb-1 text-xs text-text-secondary">
               {t(`brandPicker.group.${group}`)}
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {items.map((b) => {
                 const active = value === b.key;
                 return (
@@ -244,10 +244,10 @@ export function BrandPresetPicker({
                     disabled={disabled}
                     // 点已选中的 = 取消选择，回到自动匹配
                     onClick={() => onChange(active ? undefined : b.key)}
-                    className={`inline-flex min-h-7 items-center gap-1.5 border px-1.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-full py-1 pl-2 pr-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                       active
-                        ? "border-primary bg-primary/12 text-text-primary"
-                        : "border-border text-text-secondary hover:border-border-strong hover:text-text-primary"
+                        ? "bg-primary/12 font-medium text-primary"
+                        : "bg-text-primary/[0.06] text-text-primary hover:bg-text-primary/10"
                     }`}
                   >
                     <BrandIcon iconUrl={b.key} fallbackLabel={b.label} size={16} />

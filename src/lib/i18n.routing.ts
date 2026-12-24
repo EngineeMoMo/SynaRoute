@@ -206,7 +206,7 @@ export const routingZh: Dict = {
 
 export const routingEn: Dict = {
   "nav.policies": "Routing policies",
-  "routing.description": "Save common setups, keep sessions on a route, select models by intent, and check sensitive text before forwarding.",
+  "routing.description": "Save setups, keep sessions on one key, pick models by intent, check for sensitive text.",
   "routing.manage": "Manage routing policies",
   "routing.scenes": "Scenes",
   "routing.affinity": "Session affinity",

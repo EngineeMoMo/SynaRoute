@@ -177,7 +177,7 @@ export function Tooltip({
         createPortal(
           <div
             ref={tooltipRef}
-            className="pointer-events-none fixed z-[9999] max-w-xs bg-text-primary px-2.5 py-1.5 text-xs text-background animate-in fade-in-0 zoom-in-95"
+            className="pointer-events-none fixed z-[9999] max-w-xs rounded-control bg-[#26262b] px-2.5 py-1.5 text-xs text-white shadow-elevated animate-in fade-in-0 zoom-in-95 dark:bg-[#3a3a41]"
             style={{
               left: `${pos.x}px`,
               top: `${pos.y}px`,

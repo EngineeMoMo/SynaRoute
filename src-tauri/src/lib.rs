@@ -35,7 +35,7 @@ mod secret;
 mod skills;
 mod store;
 mod tools;
-mod tray_icon;
+mod tray_icon; mod title_bar;
 mod upstream;
 mod vendors;
 mod usage_store;
@@ -1361,7 +1361,7 @@ pub fn run() {
             register_mcp_for_category,
             unregister_mcp_for_category,
             restart_mcp,
-            get_app_version,
+            get_app_version, title_bar::tint_title_bar,
             check_for_updates,
             install_update,
             pick_directory,

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { SideIndex } from "@/components/SideIndex";
+import { PageIcon, type PageIconId } from "@/components/ui/PageIcon";
 import { useLang, useLocalizedPath, useT } from "@/hooks/useLang";
 import { useSeo } from "@/hooks/useSeo";
 
@@ -7,9 +8,10 @@ import { useSeo } from "@/hooks/useSeo";
  * 全部功能，按用途分组。首页「还能做这些」链到这里的锚点，改 id 要同时改 MoreAbilities。
  * 每条的标题和说明在词条 <i18nPrefix>.name / .desc。
  */
-const GROUPS = [
+const GROUPS: { id: string; icon: PageIconId; titleKey: string; guide?: string; items: { i18nPrefix: string }[] }[] = [
   {
     id: "failover",
+    icon: "reliability",
     titleKey: "features.failover.heading",
     guide: "docs/routing",
     items: [
@@ -23,6 +25,7 @@ const GROUPS = [
   },
   {
     id: "clients",
+    icon: "apps",
     titleKey: "features.clients.heading",
     guide: "docs/clients",
     items: [
@@ -36,6 +39,7 @@ const GROUPS = [
   },
   {
     id: "models",
+    icon: "models",
     titleKey: "features.models.heading",
     guide: "docs/cli",
     items: [
@@ -47,6 +51,7 @@ const GROUPS = [
   },
   {
     id: "policies",
+    icon: "policies",
     titleKey: "features.policies.heading",
     guide: "docs/routing",
     items: [
@@ -58,6 +63,7 @@ const GROUPS = [
   },
   {
     id: "brain",
+    icon: "brain",
     titleKey: "features.brain.heading",
     guide: "docs/brain",
     items: [
@@ -70,6 +76,7 @@ const GROUPS = [
   },
   {
     id: "manage",
+    icon: "skills",
     titleKey: "features.manage.heading",
     guide: "docs/skills",
     items: [
@@ -80,6 +87,7 @@ const GROUPS = [
   },
   {
     id: "cost",
+    icon: "usage",
     titleKey: "features.cost.heading",
     items: [
       { i18nPrefix: "features.cost.usage" },
@@ -89,6 +97,7 @@ const GROUPS = [
   },
   {
     id: "logs",
+    icon: "logs",
     titleKey: "features.logs.heading",
     items: [
       { i18nPrefix: "features.logs.requests" },
@@ -99,6 +108,7 @@ const GROUPS = [
   },
   {
     id: "data",
+    icon: "security",
     titleKey: "features.data.heading",
     guide: "privacy",
     items: [
@@ -118,37 +128,39 @@ export default function FeaturesPage() {
   useSeo({ title: t("features.heading"), description: t("features.seoDesc"), lang: useLang() });
 
   return (
-    <div className="wrap grid gap-x-16 pt-12 lg:grid-cols-[minmax(0,1fr)_15rem] lg:pt-16">
-      <div>
+    <div className="wrap page">
+      <div className="mx-auto max-w-[44rem] text-center">
         <h1 className="title-page">{t("features.heading")}</h1>
-        <p className="mt-5 max-w-[40em] text-lg text-text-secondary">{t("features.lead")}</p>
-        {GROUPS.map(({ id, titleKey, guide, items }) => (
-          <section key={id} id={id} aria-labelledby={`${id}-title`} className="mt-14 border-t border-border pt-8 lg:mt-20">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
-              <h2 id={`${id}-title`} className="title-section !text-[clamp(1.6rem,1.3rem+1.2vw,2.2rem)]">
-                {t(titleKey)}
-              </h2>
-              {guide && (
-                <Link to={path(guide)} className="link">
-                  {t(guide === "privacy" ? "privacy.title" : "features.guide")}
-                </Link>
-              )}
-            </div>
-            <dl className="mt-3">
-              {items.map(({ i18nPrefix }) => (
-                <div key={i18nPrefix} className="grid gap-x-8 gap-y-1 border-b border-border py-5 last:border-b-0 md:grid-cols-[13rem_minmax(0,1fr)]">
-                  <dt className="text-lg font-bold leading-relaxed">{t(`${i18nPrefix}.name`)}</dt>
-                  <dd className="max-w-[44em] leading-relaxed text-text-secondary">{t(`${i18nPrefix}.desc`)}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
+        <p className="lead mt-5">{t("features.lead")}</p>
       </div>
-      <SideIndex
-        items={GROUPS.map(({ id, titleKey }) => ({ id, text: t(titleKey) }))}
-        className="sticky top-8 hidden self-start lg:block"
-      />
+      <div className="mt-12 grid gap-x-16 sm:mt-16 xl:grid-cols-[minmax(0,1fr)_11rem]">
+        <div className="divide-y divide-border border-t border-border">
+          {GROUPS.map(({ id, icon, titleKey, guide, items }) => (
+            <section key={id} id={id} aria-labelledby={`${id}-title`} className="py-12 last:pb-0 sm:py-16">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                <PageIcon id={icon} size={44} />
+                <h2 id={`${id}-title`} className="title-group mr-auto">
+                  {t(titleKey)}
+                </h2>
+                {guide && (
+                  <Link to={path(guide)} className="link">
+                    {t(guide === "privacy" ? "privacy.title" : "features.guide")}
+                  </Link>
+                )}
+              </div>
+              <dl className="mt-9 grid gap-x-14 gap-y-9 md:grid-cols-2">
+                {items.map(({ i18nPrefix }) => (
+                  <div key={i18nPrefix}>
+                    <dt className="font-title text-[1.125rem] font-semibold leading-snug">{t(`${i18nPrefix}.name`)}</dt>
+                    <dd className="mt-1.5 text-text-secondary">{t(`${i18nPrefix}.desc`)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+        <SideIndex items={GROUPS.map(({ id, titleKey }) => ({ id, text: t(titleKey) }))} className="xl:block" />
+      </div>
     </div>
   );
 }

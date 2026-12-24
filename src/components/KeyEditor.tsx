@@ -654,7 +654,7 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex h-full w-[min(560px,100vw)] flex-col border-l border-border-strong bg-surface-overlay shadow-elevated"
+        className="sr-drawer"
       >
         <DialogHeader className="border-b border-border pb-3">
           <h2 id={titleId} className={dialogTitle}>
@@ -764,12 +764,11 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
           </div>
 
           <Section
-            wide
             title={t("editor.modelList")}
             className="space-y-2"
             actions={
               <Button type="button" size="sm" variant="outline" onClick={handleFetchModels} disabled={fetching}>
-                {fetching && <RefreshCw size={14} className="animate-spin" aria-hidden="true" />}
+                <RefreshCw size={14} className={fetching ? "animate-spin" : undefined} aria-hidden="true" />
                 {t("editor.fetch")}
               </Button>
             }
@@ -882,7 +881,7 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
           />
 
           {/* 默认兜底模型（选填）：故障转移到本 Key 时，请求模型既无映射、本 Key 又不支持，则改用它。 */}
-          <Section wide title={t("editor.defaultModel")} className="space-y-3">
+          <Section title={t("editor.defaultModel")} className="space-y-3">
             <Combobox
               ariaLabel={t("editor.defaultModel")}
               className={monoInputCls}
@@ -1185,7 +1184,7 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
           </EditorFold>
         </div>
 
-        <DialogFooter className="border-t border-border-strong py-3">
+        <DialogFooter className="border-t border-border py-3">
           <Button type="button" variant="ghost" onClick={requestClose} disabled={saving}>{t("common.cancel")}</Button>
           <Button onClick={save} disabled={saving || (probing && !persistedId)}>{saving ? t("common.saving") : t("common.save")}</Button>
         </DialogFooter>

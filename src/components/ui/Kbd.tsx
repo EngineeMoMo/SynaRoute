@@ -10,7 +10,7 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
     <kbd
       aria-hidden
       className={cn(
-        "inline-flex shrink-0 items-center border border-border-strong/60 px-1 py-0.5 font-label text-xs leading-none text-text-muted",
+        "inline-flex h-5 shrink-0 items-center rounded-[6px] border border-border bg-surface px-1.5 font-sans text-[12px] leading-none text-text-muted",
         className,
       )}
     >

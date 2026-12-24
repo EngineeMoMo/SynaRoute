@@ -10,10 +10,10 @@ import { isAgentCategory } from "@/lib/clientCategories";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { api } from "@/lib/bridge";
 import { withShortcut } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
 // 与状态条共用：两份实现必然漂移，而漂移后果是「界面列出的模型后端压根没宣称过 →
 // 转发时被当成客户端自己编的名字放过、静默降级」。完整理由见 modelSets.ts。
@@ -32,7 +32,7 @@ import { EnvConflictDetails, useEnvConflicts } from "@/components/EnvConflictBan
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
 import { RouteEmptyState } from "@/components/RouteEmptyState";
 
-/** 客户端页：页头、状态条、提醒，然后是按使用顺序排的 Key。 */
+/** 客户端页：页头写清开没开、先走哪条 Key，下面是提醒和按使用顺序排的 Key。 */
 interface CategoryPageProps {
   onAddKey: () => void;
   onEditKey: (k: ProviderKey) => void;
@@ -103,7 +103,7 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
   const now = useNow(keys.some((k) => (k.health.breakerUntil ?? 0) > Date.now()));
   const trippedKeys = keys.filter((k) => (k.health.breakerUntil ?? 0) > now);
 
-  // 左边那条线路：限流、余额、正在传输只有后端知道，和总览用同一份数据、同一套判断。
+  // 每条 Key 现在走不走得通：限流、余额、正在传输只有后端知道，和总览用同一份数据、同一套判断。
   const { data: overview, activeRoutes } = useRoutingOverview();
   const row = overview?.categories.find((item) => item.categoryId === activeCategory);
   const tracks = keyTracks(sorted, row, { running: proxy?.status === "running", vaultLocked, now }, t);
@@ -242,78 +242,73 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
   }
 
   const order = enabledKeys.length > 1 ? "many" : enabledKeys.length === 1 ? "single" : "none";
+  const Icon = CATEGORY_ICONS[activeCategory];
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        icon={CATEGORY_ICONS[activeCategory]}
-        titleId="category-page-title"
-        title={t(`nav.${activeCategory}`)}
-        description={keys.length > 0 && <span className="inline-flex flex-wrap gap-x-4">
-          <Tooltip content={t("category.keyCountTip")} side="bottom">
-            <span className="inline-flex flex-wrap gap-x-4">
-              <span>{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</span>
-              {enabledKeys.length > 0 && downCount === 0 && <span>{t("category.healthyCount", { n: healthyKeys.length })}</span>}
-            </span>
-          </Tooltip>
-          {/* 健康检查连不上：在页头就看得见，不用进列表找。说明里要写清它只是检查结果，
-              请求照样会试 —— 没有这句，用户会以为代理已经不能用了。 */}
-          {downCount > 0 && (
-            <Tooltip content={t(allDown ? "proxy.allKeysDownTip" : "proxy.someKeysDownTip")} side="bottom">
-              <span className={allDown ? "font-bold text-danger" : "font-bold text-warning"}>
-                {allDown ? t("proxy.allKeysDown", { n: downCount }) : t("proxy.someKeysDown", { down: downCount })}
-              </span>
-            </Tooltip>
-          )}
-        </span>}
-        actions={
+      <section aria-labelledby="category-page-title" className="sr-client-head">
+        <header className="flex items-center gap-4">
+          <span aria-hidden className="sr-app-tile h-14 w-14"><Icon size={34} /></span>
+          <div className="min-w-0 flex-1">
+            <h1 id="category-page-title" className="sr-title">{t(`nav.${activeCategory}`)}</h1>
+            {keys.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-text-secondary">
+                <Tooltip content={t("category.keyCountTip")} side="bottom">
+                  <span className="inline-flex flex-wrap gap-x-3">
+                    <span>{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</span>
+                    {enabledKeys.length > 0 && downCount === 0 && <span>{t("category.healthyCount", { n: healthyKeys.length })}</span>}
+                  </span>
+                </Tooltip>
+                {/* 健康检查连不上：在页头就看得见，不用进列表找。说明里要写清它只是检查结果，
+                    请求照样会试 —— 没有这句，用户会以为代理已经不能用了。 */}
+                {downCount > 0 && (
+                  <Tooltip content={t(allDown ? "proxy.allKeysDownTip" : "proxy.someKeysDownTip")} side="bottom">
+                    <span className={cn("font-medium", allDown ? "text-danger" : "text-warning")}>
+                      {allDown ? t("proxy.allKeysDown", { n: downCount }) : t("proxy.someKeysDown", { down: downCount })}
+                    </span>
+                  </Tooltip>
+                )}
+              </div>
+            )}
+          </div>
           <Tooltip content={withShortcut(t("category.addKey"), "N")} side="left">
-            <Button data-page-add size="sm" variant="outline" onClick={onAddKey} aria-label={t("category.addKey")} aria-keyshortcuts="Control+n Meta+n">
-              <Plus size={15} />
+            <Button data-page-add size="sm" variant={proxy?.status !== "running" && enabledKeys.length > 0 ? "outline" : "primary"} onClick={onAddKey} aria-label={t("category.addKey")} aria-keyshortcuts="Control+n Meta+n">
+              <Plus size={15} aria-hidden />
               {t("category.addKey")}
             </Button>
           </Tooltip>
-        }
-      />
-      <ProxyStatusBar proxy={proxy} />
+        </header>
+        <ProxyStatusBar proxy={proxy} />
+      </section>
 
-      <div ref={drag.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="sr-page-body space-y-5">
-          {(vaultLocked || notices.length > 0) && (
-            <div className="space-y-2">
-              {/* 密钥库锁定：让**全部**转发失败，不是某一项配置不完美，所以不收进下面那一行。 */}
-              {vaultLocked && (
-                <InlineAlert tone="danger">
-                  {t("master.lockedBanner")}
-                </InlineAlert>
-              )}
-              <CategoryNotices items={notices} />
-            </div>
-          )}
+      <div ref={drag.scrollRef} className="sr-client-scroll sr-scroll min-h-0 flex-1">
+        <div className="sr-page-body space-y-2.5 pt-2.5">
+          {/* 密钥库锁定：让**全部**转发失败，不是某一项配置不完美，所以不收进下面那一行。 */}
+          {vaultLocked && <InlineAlert tone="danger">{t("master.lockedBanner")}</InlineAlert>}
+          <div className="sr-group sr-rows">
+            <CategoryNotices items={notices} />
+            <ActiveRequestsPanel category={activeCategory} />
+            {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
+          </div>
 
           {gapDialogOpen && (
             <MappingGapDialog gaps={gaps} onClose={() => setGapDialogOpen(false)} />
           )}
 
-          {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
-
           <section aria-labelledby="category-keys-title" aria-busy={loading || undefined}>
-            <div className="sr-keys-head">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
-                <h2 id="category-keys-title" className="sr-section__title">{t("category.keysHeading")}</h2>
-                {sorted.length > 0 && (
-                  <Tooltip content={t("proxy.routeModeTip")} side="bottom">
-                    <span className="text-xs text-text-secondary">{t(`category.order.${order}`)}</span>
-                  </Tooltip>
-                )}
-              </div>
-              <ActiveRequestsPanel category={activeCategory} />
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 pb-1.5 pt-3.5">
+              <h2 id="category-keys-title" className="sr-section__title">{t("category.keysHeading")}</h2>
+              {sorted.length > 0 && (
+                <Tooltip content={t("proxy.routeModeTip")} side="left">
+                  <span className="text-xs text-text-secondary">{t(`category.order.${order}`)}</span>
+                </Tooltip>
+              )}
             </div>
 
             {/* 已经有 Key 时在后台刷新，不插提示：多一行会把整列往下推，马上又弹回来 */}
             {loading && sorted.length === 0 && <KeyListPlaceholder label={t("common.loading")} />}
 
             {keyLoadError && (
-              <InlineAlert tone="danger" className="mt-3" action={<Button variant="outline" size="sm" onClick={() => void refreshCategory()}>{t("common.retry")}</Button>}>
+              <InlineAlert tone="danger" className="mb-2" action={<Button variant="outline" size="sm" onClick={() => void refreshCategory()}>{t("common.retry")}</Button>}>
                 {t("category.keyLoadFailed")} {keyLoadError}
               </InlineAlert>
             )}
@@ -321,11 +316,11 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
               <RouteEmptyState
                 title={t("category.empty")}
                 description={t("category.emptyHint")}
-                action={<Button onClick={onAddKey}>{t("category.addFirst")}</Button>}
+                action={<Button onClick={onAddKey}><Plus size={15} aria-hidden />{t("category.addFirst")}</Button>}
               />
             )}
 
-            <div className="mt-5">
+            <div className="sr-key-list" data-single={sorted.length === 1 || undefined}>
               {sorted.map((k, i) => {
                 const track = tracks.get(k.id)!;
                 return (
@@ -336,11 +331,11 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
                       onDuplicate={onDuplicateKey}
                       isFirst={i === 0}
                       isLast={i === sorted.length - 1}
+                      order={enabledKeys.length > 1 && k.enabled ? sorted.filter((key) => key.enabled).indexOf(k) + 1 : 0}
                       isRoutingPrimary={k.id === routingPrimaryId}
-                      rail={track.rail}
                       lit={track.lit}
                       blocked={track.blocked}
-                      moving={track.lit === "here" && activeRoutes.has(activeCategory)}
+                      moving={track.lit && activeRoutes.has(activeCategory)}
                       note={track.note?.text}
                       noteTone={track.note?.tone}
                       onDragHandleDown={drag.onHandleDown}
@@ -353,7 +348,7 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
               {/* 拖到列表末尾时的指示线（锚点为 null = 放最后）。没有它，「拖到最后」这个
                   完全正常的意图在界面上没有任何反馈，用户会以为拖出范围了。 */}
               {drag.draggingId && drag.anchorId === null && (
-                <div aria-hidden className="h-1 bg-primary" />
+                <div aria-hidden className="mx-1 h-1 rounded-full bg-primary" />
               )}
             </div>
           </section>
@@ -363,16 +358,16 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
   );
 }
 
-/** 读 Key 的时候先画出线路，文字的位置留空。 */
+/** 读 Key 的时候先画出几行，文字的位置留空。 */
 function KeyListPlaceholder({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} className="mt-4">
-      {[52, 40, 46].map((width) => (
-        <div key={width} className="sr-key-card" aria-hidden>
-          <span />
-          <span className="relative"><span className="absolute inset-y-0 left-1 w-2 bg-rail" /></span>
-          <div className="sr-key-card__body">
-            <div className="space-y-3 pb-6 pt-1.5">
+    <div role="status" aria-label={label} className="sr-key-list">
+      {[34, 26, 30].map((width) => (
+        <div key={width} aria-hidden>
+          <div className="sr-key">
+            <span />
+            <span className="sr-placeholder h-10 rounded-[23%]" />
+            <div className="space-y-3 py-2">
               <div className="sr-placeholder" style={{ width: `${width}%` }} />
               <div className="sr-placeholder" style={{ width: `${width + 24}%` }} />
             </div>

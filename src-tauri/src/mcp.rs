@@ -574,7 +574,7 @@ fn warn_unbound_once(store: &Store, resolved: CategoryType) {
         "config",
         None,
         &format!(
-            "MCP 调用方未携带分类标识（客户端配置为旧版），已按「{}」处理。\
+            "MCP 调用方没有说明自己是哪个客户端（客户端配置为旧版），已按「{}」处理。\
              应用启动时会自动重写客户端配置，把该客户端重启一次后此提示消失。",
             resolved.display_name()
         ),
@@ -599,7 +599,7 @@ fn tool_schema() -> Value {
                 },
                 "cwd": {
                     "type": "string",
-                    "description": "项目根目录的绝对路径。省略时沿用当前分类的工作目录设置。"
+                    "description": "项目根目录的绝对路径。省略时沿用这个客户端设置的工作目录。"
                 },
                 "languageHint": {
                     "type": "string",
@@ -720,7 +720,7 @@ fn tool_result(result: &aggregate::McpAggregateResult, elapsed_ms: u64) -> Value
     }
     if result.members_skipped_disabled > 0 {
         note.push_str(&format!(
-            "{} 个成员因所属 Key 已停用而跳过，可在分类页的 Key 卡片上勾选「允许大脑聚合使用」。",
+            "{} 个成员因所属 Key 已停用而跳过，可在客户端页的 Key 卡片上勾选「允许大脑聚合使用」。",
             result.members_skipped_disabled
         ));
     }

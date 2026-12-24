@@ -9,14 +9,12 @@ import { useT } from "@/lib/useT";
 import { usePolling } from "@/lib/usePolling";
 import { discoverableModels, routingPrimaryKey } from "@/lib/modelSets";
 import { cn } from "@/lib/utils";
-import { Copy } from "lucide-react";
+import { Copy, Play } from "lucide-react";
 import { ToolConfigPreviewButton } from "@/components/ToolConfigPreview";
 import { isAgentCategory } from "@/lib/clientCategories";
+import { PROXY_DOT } from "@/components/Sidebar";
 
-/** 状态前的圆环，和线路图上的站点是同一个形状。 */
-const RING: Record<string, string> = { running: "border-primary", error: "border-danger", stale: "border-warning", restorePending: "border-warning" };
-
-/** 页头下面一行：状态、地址、现在用哪条 Key 和哪个模型，右边是启停（FR-008/FR-019、UX#6/#8）。 */
+/** 客户端页头的第二行：状态、本机地址、先用哪条 Key、哪个模型，右边是启停（FR-008/FR-019、UX#6/#8）。 */
 export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   // 细粒度订阅：整店解构（`useStore()`）会订阅**所有**字段，而 LogsPage 每 2s 就
   // `set({ events })` 一次 —— 那会让本组件（以及所有整店解构的组件）每 2s 全量重渲染，
@@ -122,96 +120,98 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   };
 
   return (
-    <div className="sr-client-bar">
-      <div className="flex items-center gap-4">
-        <span role="status" className="flex items-center gap-2 font-bold">
-          <span aria-hidden className={cn("h-3 w-3 rounded-full border-[3px] bg-surface", RING[state] ?? "border-border-strong")} />
-          {t(`sidebar.proxy.${state}`)}
-        </span>
-        {proxy?.port && (
-          <span className="flex items-center gap-1">
-            {/* 端点自身也值得一条：用户常问「这个地址要填到哪」 */}
-            <Tooltip content={t("proxy.endpointTip")} side="bottom">
-              <span className="font-label text-[15px] tabular-nums">127.0.0.1:{proxy.port}</span>
-            </Tooltip>
-            <Tooltip content={t("proxy.copyEndpoint")} side="bottom">
-              <IconButton variant="ghost" label={t("proxy.copyEndpoint")} onClick={copyEndpoint} icon={<Copy size={13} />} />
-            </Tooltip>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
+      <div className="sr-facts">
+        <div className="sr-fact">
+          <span className="sr-fact__label">{t("proxy.state")}</span>
+          <span role="status" className="sr-fact__value">
+            <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", PROXY_DOT[state as keyof typeof PROXY_DOT] || "bg-border-strong/70")} />
+            {t(`sidebar.proxy.${state}`)}
           </span>
+        </div>
+        {proxy?.port && (
+          <div className="sr-fact">
+            <span className="sr-fact__label">{t("proxy.endpoint")}</span>
+            <span className="sr-fact__value">
+              {/* 端点自身也值得一条：用户常问「这个地址要填到哪」 */}
+              <Tooltip content={t("proxy.endpointTip")} side="bottom">
+                <span className="tabular-nums">127.0.0.1:{proxy.port}</span>
+              </Tooltip>
+              <Tooltip content={t("proxy.copyEndpoint")} side="bottom">
+                <IconButton variant="ghost" className="-ml-1 h-6 w-6" label={t("proxy.copyEndpoint")} onClick={copyEndpoint} icon={<Copy size={13} />} />
+              </Tooltip>
+            </span>
+          </div>
+        )}
+        {/* 主 Key 快切（UX#6）：此前只有托盘有，主窗口要进列表找那一条才能改。
+            **必须走 store.setPrimaryKey → 后端 Store::set_primary_key**：重排规则收归后端是
+            修过的历史问题——前端自己算优先级会与托盘漂移，表现为「从托盘设的主」和
+            「从界面设的主」结果不一致。 */}
+        <StatusBarPicker
+          label={t("proxy.primaryKey")}
+          title={t("proxy.primaryKeyHint")}
+          value={primary?.id ?? ""}
+          placeholder={t("proxy.primaryKeyNone")}
+          emptyHint={t("proxy.primaryKeyNone")}
+          options={enabledKeys
+            .slice()
+            .sort((a, b) => a.priority - b.priority)
+            .map((k) => ({
+              value: k.id,
+              label: k.name,
+              hint: k.health.status === "down" ? t("proxy.someKeysDownHint") : undefined,
+            }))}
+          onChange={onPickPrimary}
+        />
+
+        {/* Codex 的「当前模型」「推理强度」（UX#8）只放在这里一处：同一个状态留两处可改，
+            迟早出现「在这边改了、那边还显示旧值」。 */}
+        {isCodex && (
+          <>
+            {/* Codex 自己选的模型（只读），只在**与下拉里的不同**时才出现：相同时多一格纯噪音，
+                不同时它就是「谁在生效」的答案 —— pick 对 Codex 优先尊重客户端发来的名字。
+                🔴 必须醒目，而且下拉同时改叫「兜底模型」：2026-08-31 用户实报「Codex 换了模型、
+                软件里还显示旧的」，根因是下拉醒目地写着「当前模型」，真正在用的那个挤在旁边灰字里。 */}
+            {codexOverrides && (
+              <Tooltip content={t("category.activeModelHint")} side="bottom">
+                <span className="sr-fact text-warning">
+                  <span className="sr-fact__label text-warning">{t("category.codexCurrentModel")}</span>
+                  <span className="sr-fact__value break-all">{codexModel}</span>
+                </span>
+              </Tooltip>
+            )}
+            <StatusBarPicker
+              label={t(codexOverrides ? "category.fallbackModel" : "category.activeModel")}
+              title={t("category.activeModelHint")}
+              value={activeModel}
+              placeholder={t("overview.followClient")}
+              emptyHint={t("category.activeModelEmpty")}
+              options={[
+                { value: "", label: t("category.activeModelAuto") },
+                ...discoverable.map((m) => ({ value: m, label: m })),
+              ]}
+              onChange={onPickModel}
+            />
+            <StatusBarPicker
+              label={t("category.effortTitle")}
+              title={t("category.effortHint")}
+              value={activeEffort}
+              placeholder={t("category.effort.off")}
+              emptyHint={t("category.effort.off")}
+              options={[
+                { value: "", label: t("category.effort.off") },
+                { value: "low", label: t("category.effort.low") },
+                { value: "medium", label: t("category.effort.medium") },
+                { value: "high", label: t("category.effort.high") },
+                { value: "xhigh", label: t("category.effort.xhigh") },
+              ]}
+              onChange={onPickEffort}
+            />
+          </>
         )}
       </div>
 
-      {/* Codex 有三个选择，自己占一行；其他客户端只有主 Key，和状态放在同一行。 */}
-      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-6", isCodex && "order-last basis-full")}>
-      {/* 主 Key 快切（UX#6）：此前只有托盘有，主窗口要进列表找那一条才能改。
-          **必须走 store.setPrimaryKey → 后端 Store::set_primary_key**：重排规则收归后端是
-          修过的历史问题——前端自己算优先级会与托盘漂移，表现为「从托盘设的主」和
-          「从界面设的主」结果不一致。 */}
-      <StatusBarPicker
-        label={t("proxy.primaryKey")}
-        title={t("proxy.primaryKeyHint")}
-        value={primary?.id ?? ""}
-        placeholder={t("proxy.primaryKeyNone")}
-        emptyHint={t("proxy.primaryKeyNone")}
-        options={enabledKeys
-          .slice()
-          .sort((a, b) => a.priority - b.priority)
-          .map((k) => ({
-            value: k.id,
-            label: k.name,
-            hint: k.health.status === "down" ? t("proxy.someKeysDownHint") : undefined,
-          }))}
-        onChange={onPickPrimary}
-      />
-
-      {/* Codex 的「当前模型」「推理强度」（UX#8）只放在这里一处：同一个状态留两处可改，
-          迟早出现「在这边改了、那边还显示旧值」。 */}
-      {isCodex && (
-        <>
-          {/* Codex 自己选的模型（只读），只在**与下拉里的不同**时才出现：相同时多一格纯噪音，
-              不同时它就是「谁在生效」的答案 —— pick 对 Codex 优先尊重客户端发来的名字。
-              🔴 必须醒目，而且下拉同时改叫「兜底模型」：2026-08-31 用户实报「Codex 换了模型、
-              软件里还显示旧的」，根因是下拉醒目地写着「当前模型」，真正在用的那个挤在旁边灰字里。 */}
-          {codexOverrides && (
-            <Tooltip content={t("category.activeModelHint")} side="bottom">
-              <span className="min-w-0 max-w-full text-xs">
-                <span className="text-text-secondary">{t("category.codexCurrentModel")}</span>
-                <span className="ml-1.5 break-all font-bold text-warning">{codexModel}</span>
-              </span>
-            </Tooltip>
-          )}
-          <StatusBarPicker
-            label={t(codexOverrides ? "category.fallbackModel" : "category.activeModel")}
-            title={t("category.activeModelHint")}
-            value={activeModel}
-            placeholder={t("category.activeModelAuto")}
-            emptyHint={t("category.activeModelEmpty")}
-            options={[
-              { value: "", label: t("category.activeModelAuto") },
-              ...discoverable.map((m) => ({ value: m, label: m })),
-            ]}
-            onChange={onPickModel}
-          />
-          <StatusBarPicker
-            label={t("category.effortTitle")}
-            title={t("category.effortHint")}
-            value={activeEffort}
-            placeholder={t("category.effort.off")}
-            emptyHint={t("category.effort.off")}
-            options={[
-              { value: "", label: t("category.effort.off") },
-              { value: "low", label: t("category.effort.low") },
-              { value: "medium", label: t("category.effort.medium") },
-              { value: "high", label: t("category.effort.high") },
-              { value: "xhigh", label: t("category.effort.xhigh") },
-            ]}
-            onChange={onPickEffort}
-          />
-        </>
-      )}
-      </div>
-
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {!explicit && <ToolConfigPreviewButton />}
         {proxy?.restorePending ? (
           <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.retryRestore")}</Button>
@@ -219,7 +219,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
           <>
             {!explicit && (
               <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
-                <Button size="sm" variant="ghost" onClick={() => void switchToOfficial()}>{t("proxy.switchToOfficial")}</Button>
+                <Button size="sm" variant="outline" onClick={() => void switchToOfficial()}>{t("proxy.switchToOfficial")}</Button>
               </Tooltip>
             )}
             <Tooltip content={t(explicit ? "agents.stopTip" : "proxy.stopTip")} side="bottom">
@@ -227,8 +227,9 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
             </Tooltip>
           </>
         ) : (
-          // 停着的时候，启动是这一页的主操作；停止不该比启动更抢眼，所以那边用描边按钮。
-          <Button size="sm" disabled={!proxy || proxy.status === "stale"} onClick={() => void startProxy({ category: activeCategory })}>
+          // 停着的时候，启动是这一页的主操作。一条启用的 Key 都没有时先要加 Key，主操作让给页头那个按钮。
+          <Button size="sm" variant={enabledKeys.length > 0 ? "primary" : "outline"} disabled={!proxy || proxy.status === "stale"} onClick={() => void startProxy({ category: activeCategory })}>
+            <Play size={14} aria-hidden />
             {t("proxy.start")}
           </Button>
         )}

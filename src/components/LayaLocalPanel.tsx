@@ -209,6 +209,6 @@ export function LayaLocalPanel({ onConfigure, replaces }: { onConfigure: (endpoi
       onChange={(v) => void setMirror(v)}
     />}
     {notice && <p role="status" className="text-xs text-text-secondary">{notice}</p>}
-    {!!state?.logs.length && <details className="text-xs text-text-secondary"><summary className="w-fit cursor-pointer">{text("安装与运行记录", "Installation and service log")}</summary><pre className="mb-2 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all bg-surface p-3 font-mono leading-relaxed">{state.logs.join("\n")}</pre><Button size="sm" variant="outline" onClick={() => void copyDiagnostics()}>{text("复制诊断记录", "Copy diagnostics")}</Button></details>}
+    {!!state?.logs.length && <details className="text-xs text-text-secondary"><summary className="w-fit cursor-pointer">{text("安装与运行记录", "Installation and service log")}</summary><pre className="sr-code mb-2 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono leading-relaxed">{state.logs.join("\n")}</pre><Button size="sm" variant="outline" onClick={() => void copyDiagnostics()}>{text("复制诊断记录", "Copy diagnostics")}</Button></details>}
   </section>;
 }

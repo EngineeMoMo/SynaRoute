@@ -60,6 +60,17 @@ function rawText(tokens: Token[]): string {
   return tokens.map((token) => token.raw).join("");
 }
 
+/**
+ * 变量名和路径很长又没有空格，在表格里整串不换行，后面的列就被挤到屏幕外。这里在 `_`、`/`、
+ * `\` 后面标出可以换行的位置；`<wbr>` 看不见，也不会跟着复制走。
+ */
+function breakableCode(html: string): string {
+  return html.replace(
+    /<code>([^<]*)<\/code>/g,
+    (_, code: string) => `<code>${code.replace(/([\w%][_/\\])(?=[^\W_]|[.~%])/g, "$1<wbr>")}</code>`,
+  );
+}
+
 /** 找引用块里第一段加粗文字，判断这是不是一条警示。 */
 function leadOf(tokens: Token[]): string {
   for (const token of tokens) {
@@ -117,13 +128,13 @@ export function renderMarkdown(source: string, { headingOffset = 0 }: MarkdownOp
         const hintAttr = hint ? ` title="${escapeHtml(hint)}"` : "";
         return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${hintAttr} loading="lazy">`;
       },
-      // 宽表格包一层能横向滚动的容器，否则在手机上会把整页撑宽
+      // 放不下的表格在这一层里横向滚动，否则在手机上会把整页撑宽
       table({ header, rows }) {
         const row = (cells: Tokens.TableCell[], tag: "th" | "td") =>
           `<tr>${cells
             .map(
               (cell) =>
-                `<${tag}${cell.align ? ` style="text-align:${cell.align}"` : ""}>${this.parser.parseInline(cell.tokens)}</${tag}>`,
+                `<${tag}${cell.align ? ` style="text-align:${cell.align}"` : ""}>${breakableCode(this.parser.parseInline(cell.tokens))}</${tag}>`,
             )
             .join("")}</tr>`;
         return `<div class="table-wrap"><table><thead>${row(header, "th")}</thead><tbody>${rows

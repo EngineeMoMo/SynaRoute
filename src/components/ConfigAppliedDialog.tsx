@@ -1,7 +1,8 @@
+import { CheckCircle2 } from "lucide-react";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, DialogTitle } from "@/components/ui/DialogFrame";
 
 export function ConfigAppliedDialog() {
   const configAppliedCategory = useStore((s) => s.configAppliedCategory);
@@ -15,7 +16,7 @@ export function ConfigAppliedDialog() {
   return (
     <DialogFrame size="sm" ariaLabelledBy="config-applied-title" ariaDescribedBy="config-applied-desc" onClose={clearConfigApplied}>
       <DialogHeader>
-        <h2 id="config-applied-title" className={dialogTitle}>{t("proxy.configAppliedTitle")}</h2>
+        <DialogTitle id="config-applied-title" icon={CheckCircle2} tone="success">{t("proxy.configAppliedTitle")}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <p id="config-applied-desc" className="leading-relaxed">{t("proxy.configAppliedDesc", { tool: toolName })}</p>

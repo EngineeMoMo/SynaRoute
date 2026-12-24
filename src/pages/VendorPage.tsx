@@ -10,7 +10,7 @@ import { BrandIcon, BrandPresetPicker } from "@/components/BrandIcon";
 import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 import { protocolLabel, type Protocol, type Vendor } from "@/types";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, ImagePlus, X } from "lucide-react";
 
 const inputCls = "sr-control h-9 w-full px-2.5 text-sm";
 
@@ -126,7 +126,7 @@ export function VendorPage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="sr-scroll h-full">
       <PageHeader
         title={t("vendor.title")}
         description={t("vendor.desc")}
@@ -185,11 +185,11 @@ export function VendorPage() {
                   }}
                 />
                 <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-                  {t("vendor.iconPick")}
+                  <ImagePlus size={14} aria-hidden />{t("vendor.iconPick")}
                 </Button>
                 {editing.icon && (
                   <Button variant="ghost" size="sm" onClick={() => setEditing({ ...editing, icon: undefined })}>
-                    {t("vendor.iconClear")}
+                    <X size={14} aria-hidden />{t("vendor.iconClear")}
                   </Button>
                 )}
               </div>
@@ -230,8 +230,7 @@ export function VendorPage() {
           )}
         </Section>
 
-        <Section title={t("vendor.builtin")} className="space-y-2">
-          <p className="text-xs text-text-secondary">{t("vendor.builtinLocked")}</p>
+        <Section title={t("vendor.builtin")} className="py-1" actions={<p className="text-xs text-text-secondary">{t("vendor.builtinLocked")}</p>}>
           <div className="sr-rows">
             {builtin.map((v) => <VendorRow key={v.id} vendor={v} disabled={busy} t={t} />)}
           </div>
@@ -266,11 +265,11 @@ function VendorRow({
   t: (k: string, p?: Record<string, string | number>) => string;
 }) {
   return (
-    <div className="flex items-center gap-3 py-2">
-      <BrandIcon hint={vendor.id || vendor.name} fallbackLabel={vendor.name} iconUrl={vendor.icon} size={24} />
+    <div className="flex items-center gap-3 py-2.5">
+      <BrandIcon hint={vendor.id || vendor.name} fallbackLabel={vendor.name} iconUrl={vendor.icon} size={30} />
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4">
         <span className="w-40 max-w-full truncate" title={vendor.name}>{vendor.name}</span>
-        <span className="min-w-0 flex-1 basis-56 truncate font-mono text-xs text-text-secondary" title={vendor.defaultBaseUrl || undefined}>
+        <span className="min-w-0 flex-1 basis-56 truncate text-xs text-text-secondary" title={vendor.defaultBaseUrl || undefined}>
           {vendor.defaultBaseUrl || "—"}
         </span>
       </div>

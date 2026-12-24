@@ -6,7 +6,7 @@ import type { CategoryType } from "@/types";
 export const isBlocked = (stop: KeyStop) => stop.state === "paused" || stop.state === "rateLimited";
 
 /**
- * 亮起的线路通到第几站；没有请求能走时是 null。
+ * 请求现在走第几条 Key；没有请求能走时是 null。
  *
  * 先看正在传输的，再看上次真正接下请求的那条，都没有才按顺序推断：
  * 实际走哪条还受模型、会话亲和、智能选路影响，排在前面只是其中一项。
@@ -23,7 +23,7 @@ export function litStop({ running, stops, latest }: Pick<CategoryOverview, "runn
     ?? find((stop) => !isBlocked(stop));
 }
 
-/** 一共 `columns` 格，放不下时最后一格写「还有 N 条」。亮着的那一站一定画出来。 */
+/** 一共 `columns` 格，放不下时最后一格写「还有 N 条」。请求现在走的那条一定画出来。 */
 export function shownStops(stops: KeyStop[], lit: number | null, columns: number): { shown: KeyStop[]; hidden: number } {
   if (stops.length <= columns) return { shown: stops, hidden: 0 };
   const room = Math.max(1, columns - 1);
@@ -41,7 +41,7 @@ export interface StopNote {
   tone: "danger" | "warning" | "live" | "quiet";
 }
 
-/** 站名下面那句话。同时有几种情况时，先说会影响请求走向的。 */
+/** Key 名字下面那句话。同时有几种情况时，先说会影响请求走向的。 */
 export function stopNote(row: Pick<CategoryOverview, "running" | "latest">, stop: KeyStop, lit: boolean, now: number, t: TFunc): StopNote | null {
   if (isBlocked(stop)) {
     const time = remainingText((stop.resumeAt ?? now) - now, t);
@@ -57,15 +57,22 @@ export function stopNote(row: Pick<CategoryOverview, "running" | "latest">, stop
   return { text: t(lit ? "overview.stop.next" : "overview.stop.standby"), tone: lit ? "live" : "quiet" };
 }
 
-/** 页头那句话要用的数字。`detour`：只有一个客户端在绕行，而且绕过的全是断了的 Key。 */
-export function overviewSummary(data: RoutingOverview, inUse: CategoryOverview[]) {
+/** 总览顶上那几个数字。 */
+export function overviewNumbers(inUse: CategoryOverview[]) {
   const running = inUse.filter((row) => row.running);
-  const paused = running.flatMap((row) => row.stops.filter(isBlocked));
-  const detours = running.flatMap((row) => {
-    const lit = litStop(row, data.vaultLocked);
-    return lit !== null && lit > 0 && row.stops.slice(0, lit).every(isBlocked) ? [{ categoryId: row.categoryId, position: lit + 1 }] : [];
-  });
-  return { running: running.length, paused: paused.length, detour: detours.length === 1 ? detours[0] : null };
+  const attempts = inUse.flatMap((row) => (row.latest ? [row.latest] : []));
+  return {
+    running: running.length,
+    keys: inUse.reduce((total, row) => total + row.enabledCount, 0),
+    blocked: running.flatMap((row) => row.stops.filter(isBlocked)).length,
+    latest: attempts.length ? attempts.reduce((a, b) => (b.observedAt > a.observedAt ? b : a)) : null,
+  };
+}
+
+/** 排在前面的 Key 全断了、请求改走后面那条时，是第几条；没有绕行就是 null。 */
+export function detourAt(row: CategoryOverview, vaultLocked: boolean): number | null {
+  const lit = litStop(row, vaultLocked);
+  return lit !== null && lit > 0 && row.stops.slice(0, lit).every(isBlocked) ? lit + 1 : null;
 }
 
 export interface OverviewTask {

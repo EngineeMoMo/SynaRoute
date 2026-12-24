@@ -30,7 +30,7 @@ const zh: Dict = {
   "common.cancel": "取消",
   "common.save": "保存",
   // 相对时间（`formatRelativeTime` 专用）。这几条原先是硬编码在 utils.ts 里的中文串，
-  // 外层调用方却套着 t() —— 于是英文界面出现「healthCheckLabel 翻译了、时间还是中文」。
+  // 外层调用方却套着 t() —— 于是英文界面出现「标签翻译了、时间还是中文」。
   "time.never": "从未",
   "time.secondsAgo": "{n} 秒前",
   "time.minutesAgo": "{n} 分钟前",
@@ -43,7 +43,6 @@ const zh: Dict = {
   "common.edit": "编辑",
   "common.delete": "删除",
   "common.add": "添加",
-  "common.confirmDelete": "确认删除",
   "common.confirm": "确定",
   "renderError.title": "「{name}」没有显示出来",
   "renderError.titlePlain": "这个页面没有显示出来",
@@ -97,7 +96,7 @@ const zh: Dict = {
   // 文案只承诺**已实现**的能力：最早写「显示在 Key 卡片与快捷面板上」是空头承诺（当时没有任何
   // 展示位），随后改成只提「测试查询」；卡片展示已落地故补回那半句，但**仍不提快捷面板/悬浮窗**。
   // 改这句前先确认对应展示位真的存在。
-  "balance.enableHint": "从中转站的计费接口读取剩余额度，显示在这条 Key 的卡片上。各站接口不统一：先选一个模板，用下面的「测试查询」试一次，不行再手填。",
+  "balance.enableHint": "从中转站的计费接口读取剩余额度，显示在这条 Key 右侧。各站接口不统一：先选一个模板，用下面的「测试查询」试一次，不行再手填。",
   "balance.template": "预设模板",
   "balance.tpl.auto": "自动（推荐）",
   "balance.tpl.custom": "自定义",
@@ -261,7 +260,7 @@ const zh: Dict = {
   "health.downProbe": "连不上",
   "health.downProbeTitle": "健康检查没有连上。这不代表停用：没有被暂停的 Key 照样会被用到，能不能用以真实请求为准。",
   "health.checking": "检查中…",
-  "health.unknown": "还没有结果",
+  "health.unknown": "还没检查过",
   "health.breakerFromLive": "真实请求连续失败，暂停到 {time}，期间走别的 Key。请检查密钥、额度或模型名；这和健康检查无关。",
   "health.latency": "{ms} ms",
   "health.failedAfter": "{ms} ms 后失败",
@@ -304,10 +303,9 @@ const zh: Dict = {
   "key.setPrimary": "设为主 Key",
   "key.collapse": "收起",
   "key.setPrimaryHint": "移到最前面，请求先走它",
-  "key.protocolSuffix": "协议",
+  "key.checked": "{time}检查",
   "key.openSiteTip": "在浏览器打开 {site}（查额度 / 看公告 / 读文档）",
   "key.mappingTitle": "模型映射",
-  "key.healthCheckLabel": "健康检查",
   "key.enableAria": "启用",
   "key.checkHealth": "健康检查",
 
@@ -365,7 +363,7 @@ const zh: Dict = {
   "brain.loadFailed": "大脑聚合配置加载失败",
   "brain.subtitle": "几个模型各自回答，再由一个做决定。每个客户端单独设置。",
   "brain.enableTitle": "启用大脑聚合",
-  "brain.enableDesc": "控制本分类的会诊和 synaroute_ai 调用。普通转发不受影响。",
+  "brain.enableDesc": "控制这个客户端的会诊和 synaroute_ai 调用。普通转发不受影响。",
   "brain.mcpConnectTitle": "接入到客户端",
   "brain.mcpConnectDesc": "把大脑聚合写入 {client} 的配置，客户端重启后即可调用 synaroute_ai",
   "brain.mcpConnected": "已接入",
@@ -375,9 +373,9 @@ const zh: Dict = {
   "brain.membersTitle": "参与成员",
   "brain.quickFill": "一键配置",
   "brain.quickFillHint": "补充每个可用 Key 的首个模型，保留已有成员和决策者。",
-  "brain.quickFillNoKeys": "请在当前分类添加有凭据和模型的 Key，并启用或允许聚合使用。",
+  "brain.quickFillNoKeys": "请给这个客户端添加有凭据和模型的 Key，并启用或允许聚合使用。",
   "brain.quickFillDone": "已选 {n} 位成员和决策者，可保存或直接会诊。",
-  "brain.noKeys": "当前分类（{category}）暂无 Key，请先在对应分类页添加",
+  "brain.noKeys": "{category} 还没有 Key，请先到它的页面添加",
   "brain.decisionTitle": "决策与汇总",
   "brain.decider": "最终决策者",
   "brain.deciderHint": "必填。综合各成员的回答，给出最终答案。",
@@ -428,7 +426,7 @@ const zh: Dict = {
   "brain.toolsSection": "工具调用",
   "brain.toolsTitle": "允许参与者按需检索",
   "brain.toolsDesc": "给参与者一组只读工具（读文件 / 正则搜索 / 列目录 / 查符号索引），让它自己决定看哪些文件，而不是靠前置检索猜。",
-  "brain.toolsCost": "会明显增加额度消耗：每一轮工具调用都要把完整对话历史重发一次。建议先在单个分类上试。",
+  "brain.toolsCost": "会明显增加额度消耗：每一轮工具调用都要把完整对话历史重发一次。建议先在一个客户端上试。",
   "brain.maxToolRounds": "工具调用轮数上限",
   "brain.toolsRoundsHint": "到上限后会要求模型基于已获得的信息直接出结论，不再调用工具。",
   "brain.toolCtxBudget": "工具历史字符预算",
@@ -639,8 +637,8 @@ const zh: Dict = {
   "backup.modeReplace": "替换",
   "backup.modeReplaceDesc": "清空后按文件重建，还原到导出那一刻。会删除本机独有的条目（导入前自动备份现有配置）。",
   "backup.conflictNote": "其中 {n} 个与本机重复，将被文件版本覆盖",
-  "backup.suspiciousTitle": "{n} 个同编号 Key 的接口或分类发生变化",
-  "backup.suspiciousDesc": "接口地址、协议或分类变化，即使名称相同也需核对。导入不会将本机已有凭证静默绑定到新目标；检测到凭证重绑定将拒绝整次导入。请先取消并在本机显式核对、更新对应 Key 和凭证。",
+  "backup.suspiciousTitle": "{n} 个同编号 Key 的接口或客户端发生变化",
+  "backup.suspiciousDesc": "接口地址、协议或所属客户端变化，即使名称相同也需核对。导入不会将本机已有凭证静默绑定到新目标；检测到凭证重绑定将拒绝整次导入。请先取消并在本机显式核对、更新对应 Key 和凭证。",
   "backup.suspiciousRow": "本机的「{local}」（{localUrl}）会变成「{incoming}」（{incomingUrl}）",
   "backup.removeNote": "替换模式将删除本机独有的 {n} 个 Key",
   "backup.importPassword": "导出时设置的口令",
@@ -657,7 +655,7 @@ const zh: Dict = {
   "settings.mcpEnableDesc": "开启后随应用启动，Codex / Claude Code 可通过 MCP 调用多模型大脑聚合",
   "settings.mcpPort": "端口",
   "settings.mcpPortDesc": "默认 9527；被占用时自动向上寻找空闲端口",
-  "settings.mcpAddress": "接入地址（按分类）",
+  "settings.mcpAddress": "接入地址（按客户端）",
   "settings.mcpCopy": "复制",
   "settings.mcpCopied": "已复制",
   "settings.mcpRunning": "运行中",
@@ -671,7 +669,7 @@ const zh: Dict = {
   "settings.proxyPortDesc": "客户端连接本机 127.0.0.1 上的这些端口，被占用时自动换一个可用的。改端口只重启那个客户端的代理。Claude 和 Codex 的配置会自动更新，其他客户端请到它的页面重新写入。",
   "settings.proxyPortInvalid": "端口无效：请填 1024–65535 之间的数字",
   "settings.proxyPortSaved": "代理端口已改为 {port}，已重写客户端配置（客户端需重启生效）",
-  "settings.proxyPortSavedStopped": "端口已保存为 {port}，将在启动该分类代理时生效（未改动客户端配置）",
+  "settings.proxyPortSavedStopped": "端口已保存为 {port}，启动这个客户端的代理时生效（未改动客户端配置）",
   "settings.mcpWizardTitle": "接入 MCP 客户端",
   "settings.mcpWizardIntro": "最省事的办法是在「大脑聚合」页点「接入」，地址和超时会自动写好。想自己配置，按下面的步骤来。",
   "settings.mcpWizardCodex": "Codex CLI",
@@ -708,7 +706,6 @@ const en: Dict = {
   "common.edit": "Edit",
   "common.delete": "Delete",
   "common.add": "Add",
-  "common.confirmDelete": "Confirm delete",
   "common.confirm": "OK",
   "renderError.title": "\"{name}\" could not be displayed",
   "renderError.titlePlain": "This page could not be displayed",
@@ -719,7 +716,7 @@ const en: Dict = {
   "common.retry": "Retry",
   "common.listSep": ", ",
 
-  "app.tagline": "Local Key Routing",
+  "app.tagline": "Local key routing",
   "app.browserPreview": "Browser preview mode (mock data, not a real proxy)",
   "app.previewBadge": "Mock data",
   "sidebar.groupTools": "Clients",
@@ -758,7 +755,7 @@ const en: Dict = {
   "balance.sectionTitle": "Balance query",
   "balance.on": "Enabled",
   "balance.enable": "Enable balance query",
-  "balance.enableHint": "Reads the remaining credit from the provider's billing endpoint and shows it on this key's card. Endpoints vary: pick a preset, try it with \"Test query\" below, and fill in the fields by hand if that fails.",
+  "balance.enableHint": "Reads the remaining credit from the provider's billing endpoint and shows it next to this key. Endpoints vary: pick a preset, try it with \"Test query\" below, and fill in the fields by hand if that fails.",
   "balance.template": "Preset",
   "balance.tpl.auto": "Auto (recommended)",
   "balance.tpl.custom": "Custom",
@@ -913,7 +910,7 @@ const en: Dict = {
   "proxy.configAppliedDesc": "{tool}'s config file now points to the local proxy. Quit {tool} completely and open it again for the change to take effect.",
   "proxy.stop": "Stop",
   "proxy.start": "Start",
-  "proxy.switchToOfficial": "Use Official",
+  "proxy.switchToOfficial": "Use official",
   "proxy.switchToOfficialHint": "Stop proxy and restore config (MCP brain tool preserved), switch back to direct official API",
 
   "toolConfig.title": "Target tool config (read-only)",
@@ -929,7 +926,7 @@ const en: Dict = {
   "health.downProbe": "No connection",
   "health.downProbeTitle": "The health check could not connect. The key is not disabled: unless it is paused, requests still use it, and only real requests show whether it works.",
   "health.checking": "Checking…",
-  "health.unknown": "No result yet",
+  "health.unknown": "Not checked yet",
   "health.breakerFromLive": "Real requests kept failing, so this key is paused until {time} and others take over. Check its API key, quota or model name. This has nothing to do with the health check.",
   "health.latency": "{ms} ms",
   "health.failedAfter": "failed after {ms} ms",
@@ -947,7 +944,7 @@ const en: Dict = {
     "A key that keeps failing is paused for a short while and requests go to the others. It comes back when the countdown ends, so there is nothing to do and no need to disable or delete it.",
   "category.addKey": "Add provider key",
   "category.mappingGapTitle": "Models that only one key can serve",
-  "category.mappingGapSummary": "Models with only one key: {count}",
+  "category.mappingGapSummary": "{count} {count|model has|models have} only one key",
   "category.mappingGapView": "View",
   "category.mappingGapHint": "Only one key can serve each model below. When that key is paused or out of credit, requests for the model fail: SynaRoute does not quietly switch to a different model. Add a mapping on another key to give it a backup.",
   "category.mappingGapItem": "Only “{keys}”",
@@ -968,13 +965,12 @@ const en: Dict = {
   "category.effort.xhigh": "Max",
 
   "key.primary": "Primary key",
-  "key.setPrimary": "Set as primary",
+  "key.setPrimary": "Make primary",
   "key.collapse": "Collapse",
   "key.setPrimaryHint": "Move to the top, so requests go here first",
-  "key.protocolSuffix": "protocol",
+  "key.checked": "Checked {time}",
   "key.openSiteTip": "Open {site} in your browser (balance / notices / docs)",
   "key.mappingTitle": "Model mapping",
-  "key.healthCheckLabel": "Health check",
   "key.enableAria": "Enable",
   "key.checkHealth": "Health check",
 
@@ -990,8 +986,8 @@ const en: Dict = {
   "editor.baseUrlPlaceholder": "https://api.example.com",
   "editor.protocolMismatch": "This address looks like the {guess} protocol, which isn't what is selected above. With the wrong protocol every request fails.",
   "editor.protocolAdopt": "Use {guess}",
-  "editor.apiKey": "API Key",
-  "editor.apiKeyConfigured": "API Key (configured; leave blank to keep)",
+  "editor.apiKey": "API key",
+  "editor.apiKeyConfigured": "API key (configured; leave blank to keep)",
   "editor.credentialSource": "Credential source",
   "editor.credentialOwn": "Use this key's own credential",
   "editor.credentialReuse": "Reuse {name} ({category})",
@@ -1042,7 +1038,7 @@ const en: Dict = {
   "brain.quickFillHint": "Add the first model of each available key and keep existing members and the decider.",
   "brain.quickFillNoKeys": "Add a key with credentials and models for this client. Enable it or allow it in aggregation.",
   "brain.quickFillDone": "Selected {n} {n|member|members} and a decider. Save or run now.",
-  "brain.noKeys": "No keys in this category ({category}) — add them on the category page first",
+  "brain.noKeys": "{category} has no keys yet. Add one on its page first.",
   "brain.decisionTitle": "Decision & summary",
   "brain.decider": "Final decider",
   "brain.deciderHint": "Required. Combines member answers into the final one.",
@@ -1077,7 +1073,7 @@ const en: Dict = {
   "brain.checkKeyHealth": "Check",
   "brain.keyNoModels": "This key has no models yet — type a model name to include it",
 
-  "brain.workDir": "Working Directory",
+  "brain.workDir": "Working directory",
   "brain.workDirPlaceholder": "e.g. E:\\projects\\my-app",
   "brain.retrievalSection": "File retrieval",
   "brain.retrievalTitle": "Enable file retrieval",
@@ -1308,10 +1304,10 @@ const en: Dict = {
   "backup.modeReplace": "Replace",
   "backup.modeReplaceDesc": "Clear and rebuild from the file, restoring the exported state. Local-only entries are deleted (current config is backed up first).",
   "backup.conflictNote": "{n} of them already {n|exists|exist} locally and will be overwritten",
-  "backup.suspiciousTitle": "{n} existing Key ids have changed endpoints or categories",
+  "backup.suspiciousTitle": "{n} existing key ids have changed endpoints or clients",
   "backup.suspiciousRow": "{local} ({localUrl}) on this computer would become {incoming} ({incomingUrl})",
   "backup.suspiciousDesc":
-    "Check changes to endpoints, protocols or categories even when names match. Existing local credentials are never silently rebound to new targets: such imports are rejected before any changes. Cancel and explicitly review and update the corresponding Key and credential locally first.",
+    "Check changes to endpoints, protocols or clients even when names match. Existing local credentials are never silently rebound to new targets: such imports are rejected before any changes. Cancel and explicitly review and update the corresponding key and credential locally first.",
   "backup.removeNote": "Replace mode will delete {n} local-only {n|key|keys}",
   "backup.importPassword": "Password set at export time",
   "backup.importAction": "Start import",
@@ -1341,7 +1337,7 @@ const en: Dict = {
   "settings.proxyPortDesc": "Clients connect to these ports on 127.0.0.1. If one is busy, a free port is used instead. Changing a port restarts only that client's proxy. Claude and Codex are updated automatically; for other clients, write the configuration again on their page.",
   "settings.proxyPortInvalid": "Invalid port: enter a number between 1024 and 65535",
   "settings.proxyPortSaved": "Proxy port changed to {port}; client config rewritten (restart the client to take effect)",
-  "settings.proxyPortSavedStopped": "Port saved as {port}; takes effect when you start this category's proxy (client config unchanged)",
+  "settings.proxyPortSavedStopped": "Port saved as {port}; takes effect when you start this client's proxy (client config unchanged)",
   "settings.mcpWizardTitle": "Connect an MCP client",
   "settings.mcpWizardIntro": "The easiest way is Connect on the Brain Aggregation page, which fills in the address and timeout for you. To set it up yourself, follow these steps.",
   "settings.mcpWizardCodex": "Codex CLI",
@@ -1367,14 +1363,16 @@ const dicts: Record<Lang, Dict> = { zh, en };
 /**
  * 取词：按当前语言查找，缺失回退 zh，再回退 key。
  * `{name}` 换成对应的值；`{n|key|keys}` 按数量选单复数，是 1 时取前一个，只有英文词条用得到。
+ * 中文词条在值后面留的空格是给英文和数字的；值以汉字结尾时去掉，写成「Claude 桌面端的配置」。
  */
 export function translate(lang: Lang, key: string, vars?: Record<string, string | number>): string {
   const raw = dicts[lang]?.[key] ?? dicts.zh[key] ?? key;
   if (!vars) return raw;
-  return raw.replace(/\{(\w+)(?:\|([^{|}]*)\|([^{|}]*))?\}/g, (whole, name: string, one?: string, many?: string) => {
+  return raw.replace(/\{(\w+)(?:\|([^{|}]*)\|([^{|}]*))?\}( (?=[\u4e00-\u9fff]))?/g, (whole, name: string, one?: string, many?: string, gap = "") => {
     const value = vars[name];
     if (value == null) return whole;
-    return one === undefined ? String(value) : Number(value) === 1 ? one : many!;
+    const text = one === undefined ? String(value) : Number(value) === 1 ? one : many!;
+    return /[\u4e00-\u9fff）」]$/.test(text) ? text : text + gap;
   });
 }
 

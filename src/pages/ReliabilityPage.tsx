@@ -9,6 +9,9 @@ import type { CategoryResilience, KeyResilience, ResilienceOverview } from "@/li
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
+
+import { Status } from "@/components/ui/Badge";
+import { CATEGORY_ICONS } from "@/lib/categoryIcons";
 import { cn } from "@/lib/utils";
 
 /**
@@ -40,7 +43,7 @@ export function ReliabilityPage() {
 
   const cats = data?.categories ?? [];
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="sr-scroll h-full">
       <PageHeader
         title={t("resilience.title")}
         description={t("resilience.subtitle")}
@@ -49,14 +52,14 @@ export function ReliabilityPage() {
         }
       />
       <div className="sr-page-body">
-        {error && <InlineAlert tone="danger" role="alert" className="mb-5">{error}</InlineAlert>}
+        {error && <InlineAlert tone="danger" role="alert" className="mb-3">{error}</InlineAlert>}
         {!data ? (
           !error && <p role="status" className="text-text-secondary">{t("resilience.loading")}</p>
         ) : (
-          <div>
-            {cats.length === 0 && <p className="pb-6 text-text-secondary">{t("resilience.empty")}</p>}
+          <div className="space-y-2.5">
+            {cats.length === 0 && <p className="sr-group px-4 py-3.5 text-text-secondary">{t("resilience.empty")}</p>}
             {cats.map((c) => <ClientKeys key={c.categoryId} c={c} t={t} />)}
-            <RouteProfiles data={data} />
+            <div className="pt-4"><RouteProfiles data={data} /></div>
           </div>
         )}
       </div>
@@ -80,14 +83,21 @@ function ClientKeys({ c, t }: { c: CategoryResilience; t: TFunc }) {
       .filter(([state, n]) => state === "healthy" || n > 0)
       .map(([state, n]) => t("resilience.stateCount", { n, state: t(`resilience.state.${state}`) })),
   ];
+  const Icon = CATEGORY_ICONS[c.categoryId];
   return (
-    <section className="sr-section" aria-labelledby={`reliability-${c.categoryId}`}>
-      <div className="min-w-0 text-xs leading-relaxed text-text-secondary">
-        <h2 id={`reliability-${c.categoryId}`} className="sr-section__title text-text-primary">{t(`nav.${c.categoryId}`)}</h2>
-        <p className={c.proxyRunning ? "text-success" : undefined}>{t(c.proxyRunning ? "resilience.proxyRunning" : "resilience.proxyStopped")}</p>
-        <p>{summary.join(t("common.listSep"))}</p>
+    <section className="sr-group px-4 pb-1.5 pt-3.5" aria-labelledby={`reliability-${c.categoryId}`}>
+      <div className="flex items-center gap-3 pb-3">
+        <span aria-hidden className="sr-app-tile"><Icon size={25} strokeWidth={1.8} /></span>
+        <div className="min-w-0 flex-1">
+          <h2 id={`reliability-${c.categoryId}`} className="text-[15px] font-semibold leading-6">{t(`nav.${c.categoryId}`)}</h2>
+          <p className="flex flex-wrap gap-x-4 text-xs text-text-secondary">
+            <Status tone={c.proxyRunning ? "success" : "neutral"}>{t(c.proxyRunning ? "resilience.proxyRunning" : "resilience.proxyStopped")}</Status>
+            {summary.join(t("common.listSep"))}
+          </p>
+        </div>
       </div>
-      <ul className="sr-rows min-w-0 [&>li:first-child]:pt-0">
+      {/* 细线从名字的左边起，和上面的客户端名字对齐。 */}
+      <ul className="sr-rows ml-[52px] min-w-0 border-t border-border">
         {c.keys.map((k) => <KeyRow key={k.keyId} k={k} t={t} />)}
       </ul>
     </section>
@@ -96,19 +106,19 @@ function ClientKeys({ c, t }: { c: CategoryResilience; t: TFunc }) {
 
 /** 逐 Key 一行：名字、生效中的弹性标记、正在处理的请求。没有标记 = 正常。 */
 function KeyRow({ k, t }: { k: KeyResilience; t: TFunc }) {
-  const flags: { label: string; cls: string }[] = [];
-  if (!k.enabled) flags.push({ label: t("resilience.state.disabled"), cls: "text-text-secondary" });
-  if (k.breakerActive) flags.push({ label: t("resilience.state.breaker"), cls: "font-bold text-danger" });
-  if (k.rateLimited) flags.push({ label: t("resilience.state.rateLimited"), cls: "font-bold text-danger" });
-  if (k.balanceExhausted) flags.push({ label: t("resilience.state.exhausted"), cls: "text-warning" });
-  if (k.overBudget) flags.push({ label: t("resilience.state.overBudget"), cls: "text-warning" });
-  if (k.status === "down" && k.enabled) flags.push({ label: t("resilience.state.down"), cls: "text-warning" });
+  const flags: { label: string; tone: "neutral" | "danger" | "warning" }[] = [];
+  if (!k.enabled) flags.push({ label: t("resilience.state.disabled"), tone: "neutral" });
+  if (k.breakerActive) flags.push({ label: t("resilience.state.breaker"), tone: "danger" });
+  if (k.rateLimited) flags.push({ label: t("resilience.state.rateLimited"), tone: "danger" });
+  if (k.balanceExhausted) flags.push({ label: t("resilience.state.exhausted"), tone: "warning" });
+  if (k.overBudget) flags.push({ label: t("resilience.state.overBudget"), tone: "warning" });
+  if (k.status === "down" && k.enabled) flags.push({ label: t("resilience.state.down"), tone: "warning" });
   const healthy = flags.length === 0;
   return (
-    <li className="flex flex-wrap items-baseline gap-x-5 gap-y-0.5 py-2 text-xs text-text-secondary">
-      <span className={cn("min-w-0 max-w-full truncate font-label text-base font-semibold sm:w-56", k.enabled && "text-text-primary")} title={k.keyName}>{k.keyName}</span>
-      {healthy && <span>{t("resilience.state.healthy")}</span>}
-      {flags.map((f) => <span key={f.label} className={f.cls}>{f.label}</span>)}
+    <li className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 py-2 text-xs text-text-secondary">
+      <span className={cn("min-w-0 max-w-full truncate text-sm sm:w-56", k.enabled && "text-text-primary")} title={k.keyName}>{k.keyName}</span>
+      {healthy && <Status tone="success">{t("resilience.state.healthy")}</Status>}
+      {flags.map((f) => <Status key={f.label} tone={f.tone}>{f.label}</Status>)}
       {k.failCount > 0 && !healthy && <span>{t("resilience.failCount", { n: k.failCount })}</span>}
       {k.inFlight > 0 && (
         <span className="ml-auto tabular-nums">{t("resilience.inFlight", { n: k.inFlight, max: k.maxInFlight })}</span>

@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, Copy, Settings2, Trash2 } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
 import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { useT } from "@/lib/useT";
@@ -16,7 +16,7 @@ interface AppRowMenuProps {
 }
 
 const ITEM =
-  "block w-full px-3 py-1.5 text-left text-xs hover:bg-surface-hover focus:bg-surface-hover focus:outline-none disabled:pointer-events-none disabled:opacity-50";
+  "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-surface-hover focus:bg-surface-hover focus:outline-none disabled:pointer-events-none disabled:opacity-50";
 
 /** 已安装行的次要操作收进「更多」菜单 —— 升级 / 打开终端留在行内，窗口命令、管理、卸载不再把一行撑爆。 */
 export function AppRowMenu({
@@ -53,15 +53,15 @@ export function AppRowMenu({
         icon={<Ellipsis size={16} aria-hidden="true" />}
       />
       {menu.open && (
-        <PopoverPanel popover={menu} role="menu" label={menuLabel} className="right-0 min-w-36 py-1">
+        <PopoverPanel popover={menu} role="menu" label={menuLabel} className="right-0 min-w-40">
           {hasWindowCommand && (
             <button type="button" role="menuitem" className={ITEM} onClick={() => pick(onShowWindowCommand)}>
-              {t("apps.windowCommand")}
+              <Copy size={14} aria-hidden />{t("apps.windowCommand")}
             </button>
           )}
           {hasManage && (
             <button type="button" role="menuitem" className={ITEM} onClick={() => pick(onManage)}>
-              {t("apps.manage")}
+              <Settings2 size={14} aria-hidden />{t("apps.manage")}
             </button>
           )}
           {(hasWindowCommand || hasManage) && canUninstall && (
@@ -75,7 +75,7 @@ export function AppRowMenu({
               disabled={uninstallDisabled}
               onClick={() => pick(onUninstall)}
             >
-              {t("apps.uninstall")}
+              <Trash2 size={14} aria-hidden />{t("apps.uninstall")}
             </button>
           )}
         </PopoverPanel>

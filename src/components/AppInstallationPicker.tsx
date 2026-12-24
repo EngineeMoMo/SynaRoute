@@ -19,7 +19,7 @@ export function AppInstallationPicker({
       <span className="shrink-0">{t("apps.installationLabel")}</span>
       <select
         aria-label={t("apps.selectInstallation", { name: app.name })}
-        className="sr-control min-w-0 flex-1 px-2 py-1 font-mono text-xs"
+        className="sr-control min-w-0 flex-1 px-2 py-1 text-xs"
         value={value ?? ""}
         disabled={disabled}
         onChange={(event) => {

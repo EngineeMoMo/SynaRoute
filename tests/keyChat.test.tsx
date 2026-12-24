@@ -98,7 +98,7 @@ describe("single-Key conversation tests", () => {
 
   it("explains missing credentials without offering a fake successful test", async () => {
     const html = renderToStaticMarkup(createElement(KeyChatDialog, { provider: { ...provider, hasSecret: false }, onClose: () => {} }));
-    expect(html).toContain("Configure this Key");
+    expect(html).toContain("Configure this key");
     await expect(api.testKeyConversation({ keyId: provider.id, baseUrl: provider.baseUrl, protocol: provider.protocol, model: "model-a", messages: [{ role: "user", content: "test" }] }, () => {})).rejects.toThrow("desktop app");
   });
 

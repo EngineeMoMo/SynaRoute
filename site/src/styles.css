@@ -3,81 +3,145 @@
 @tailwind utilities;
 
 /* ============================================================
-   SynaRoute 官网 — 色彩 Token
+   SynaRoute 官网样式
 
-   下面的变量块与桌面应用 src/styles.css 的 :root / .dark 保持一致，
-   改应用主题时两边一起改。
+   白底（深色是纯黑）、大标题、大图。程序窗口摆在壁纸上，其余内容放在灰色的圆角色块里，
+   色块不画边线；表格和列表只用细线隔开。按钮都是胶囊形。实心紫色只给「下载」和演示里
+   接住请求的那条线，绿 / 橙 / 红只表示状态。
 
-   为什么是「抄一份」而不是直接 import 应用那个文件：应用的基础样式里有
-   `body { overflow: hidden }`（桌面端整页不滚动，滚动交给内容区），
-   网站整页必须能滚，整体引入会让页面直接滚不动。
-   Tailwind 层面的令牌（颜色映射、圆角、opacity 8/12 两档）则是真正复用的，
-   见 tailwind.config.js 里 import ../tailwind.config.js。
-
-   文字分级靠字号和字重，不靠越来越浅的灰：标题和引导句用 text-text-primary，
-   说明正文用 text-text-secondary。对比度由仓库根目录的
-   tests/colorContrast.test.ts 计算。
+   中性色、品牌色和状态色与桌面应用 src/styles.css 的 :root / .dark 相同，改应用主题时两边
+   一起改，仓库根目录的 scripts/check-forbidden.mjs 会比对，对比度由 tests/colorContrast.test.ts
+   计算。没有直接引用应用那个文件，是因为里面有 `body { overflow: hidden }`（桌面端整页不滚动），
+   整体引入会让网页滚不动。名字和颜色的对应关系是真正共用的，见 tailwind.config.js。
    ============================================================ */
+
+/*
+  字体都从本站加载，不请求第三方字体服务，文件由 scripts/gen-fonts.mjs 管理。
+  Inter 带拉丁字母、数字和常用符号；SynaRoute Title 是思源黑体的 600 字重，给标题、按钮和
+  加粗的文字用，只含网站文案里出现的字，改了中文文案要重跑那个脚本（构建会检查有没有漏字）。
+
+  弯引号、省略号和破折号中英文共用一个码位，中文里要占满一个字宽，所以默认从汉字字体取；
+  英文页面（:lang(en)）改从 Inter 取。
+*/
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0000-02FF, U+2013, U+2022, U+2030-2033, U+2039-203A, U+20AC, U+2122, U+2190-2194, U+21B5, U+21E7, U+2212, U+221E,
+    U+2248, U+2260, U+2264-2265, U+2303, U+2318, U+2325, U+2713, U+2715;
+}
+@font-face {
+  font-family: "Inter Marks";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+2014, U+2018-201D, U+2026;
+}
+@font-face {
+  font-family: "SynaRoute Title";
+  src: url("/fonts/title.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+/*
+  Windows 的 Cascadia Code 在小字号下，常规字重看着就像粗体。它是可变字体，
+  这里把常规字重换成细半档的 350，加粗的地方仍是 600。没装这个字体的系统会跳过这一条。
+*/
+@font-face {
+  font-family: "SynaRoute Mono";
+  src: local("Cascadia Code");
+  font-weight: 350;
+}
+@font-face {
+  font-family: "SynaRoute Mono";
+  src: local("Cascadia Code");
+  font-weight: 600;
+}
 
 @layer base {
   :root {
-    /* 中性色 - 浅色 */
-    --background: 238 240 244; /* #EEF0F4 场地底色 */
-    --surface: 255 255 255; /* #FFFFFF 输入框、弹窗 */
-    --surface-hover: 227 230 238; /* #E3E6EE */
-    --border: 213 216 224; /* #D5D8E0 分隔线，装饰用 */
-    --border-strong: 130 136 156; /* #82889C 控件边框，在底色上 ≥3:1 */
-    --rail: 205 208 218; /* #CDD0DA 线路图里没有请求经过的轨道 */
-    --text-primary: 21 19 31; /* #15131F */
-    --text-secondary: 87 84 104; /* #575468 */
-    --text-muted: 102 99 122; /* #66637A 也可以用于文字 */
+    /* 网页自己的两种底色：整页和色块 */
+    --page: 255 255 255;
+    --tile: 246 246 249; /* #F6F6F9 */
 
-    /* 品牌色与状态色：--x 用于线、点和底纹，--x-text 用于文字（对比度更高）。 */
+    /* 中性色 - 浅色 */
+    --background: 255 255 255;
+    --group: 246 246 249; /* #F6F6F9 */
+    --surface: 255 255 255; /* 色块里的一行、选中的一段 */
+    --surface-hover: 237 237 242; /* #EDEDF2 */
+    --fill: 230 230 236; /* #E6E6EC 标签和占位 */
+    --border: 228 228 234; /* #E4E4EA 分隔线 */
+    --border-strong: 133 133 142; /* #85858E 在底色上 ≥3:1 */
+    --text-primary: 24 24 27; /* #18181B */
+    --text-secondary: 90 90 100; /* #5A5A64 */
+    --text-muted: 105 105 115; /* #696973 也可以用于文字 */
+
+    /* 品牌色与状态色：--x 用于点、线和底纹，--x-text 用于文字（对比度更高）。 */
     --primary: 109 94 247; /* #6D5EF7 与应用图标同值 */
-    --primary-text: 79 62 219; /* #4F3EDB */
-    --primary-deep: 74 59 214; /* #4A3BD6 */
-    --primary-solid: 85 70 224; /* #5546E0 实心按钮的底色 */
+    --primary-text: 85 70 224; /* #5546E0 */
+    --primary-solid: 101 85 242; /* #6555F2 实心按钮 */
+    --primary-deep: 83 68 222; /* #5344DE 实心按钮按下 */
     --primary-foreground: 255 255 255;
-    --go: 255 194 26; /* #FFC21A 只表示正在走的请求 */
-    --success: 26 143 92; /* #1A8F5C */
-    --success-text: 10 99 64; /* #0A6340 */
-    --warning: 199 119 0; /* #C77700 */
-    --warning-text: 125 74 0; /* #7D4A00 */
-    --danger: 217 45 51; /* #D92D33 */
-    --danger-text: 173 26 36; /* #AD1A24 */
+    --success: 30 158 83; /* #1E9E53 */
+    --success-text: 15 109 57; /* #0F6D39 */
+    --warning: 204 119 0; /* #CC7700 */
+    --warning-text: 138 75 0; /* #8A4B00 */
+    --danger: 217 54 54; /* #D93636 */
+    --danger-text: 180 35 42; /* #B4232A */
     --danger-foreground: 255 255 255;
-    --info: 47 116 181; /* #2F74B5 */
-    --info-text: 31 86 136; /* #1F5688 */
+    --info: 47 120 224; /* #2F78E0 */
+    --info-text: 31 93 184; /* #1F5DB8 */
+
+    --shadow-control: 0 0 0 1px rgb(24 24 27 / 0.04), 0 1px 3px rgb(24 24 27 / 0.12);
+    --shadow-raised: 0 2px 4px rgb(24 24 27 / 0.04), 0 8px 24px rgb(24 24 27 / 0.08);
+    --shadow-elevated: 0 4px 12px rgb(24 24 27 / 0.06), 0 16px 40px rgb(24 24 27 / 0.14);
+    --shadow-dialog: 0 8px 24px rgb(24 24 27 / 0.1), 0 32px 80px rgb(24 24 27 / 0.22);
+
+    --shadow-icon: 0 0 0 1px rgb(24 24 27 / 0.06), 0 1px 2px rgb(24 24 27 / 0.06), 0 4px 10px -2px rgb(24 24 27 / 0.1);
+
+    /* 弯引号、省略号和破折号从哪个字体取，见上面字体那段说明 */
+    --marks: "PingFang SC";
+  }
+  :root:lang(en) {
+    --marks: "Inter Marks";
   }
 
   .dark {
-    /* 中性色 - 深色（深靛蓝，不用近黑） */
-    --background: 25 22 61; /* #19163D */
-    --surface: 33 29 76; /* #211D4C */
-    --surface-hover: 43 39 96; /* #2B2760 */
-    --border: 52 47 102; /* #342F66 */
-    --border-strong: 112 106 174; /* #706AAE */
-    --rail: 58 54 112; /* #3A3670 */
-    --text-primary: 244 243 251; /* #F4F3FB */
-    --text-secondary: 180 176 214; /* #B4B0D6 */
-    --text-muted: 161 156 201; /* #A19CC9 */
+    --page: 0 0 0;
+    --tile: 28 28 31; /* #1C1C1F */
 
-    /* 深色下品牌色提亮；实心按钮改用浅底深字，所以 --primary-foreground 是深色。 */
-    --primary: 154 141 255; /* #9A8DFF */
-    --primary-text: 168 157 255; /* #A89DFF */
-    --primary-deep: 176 166 255; /* #B0A6FF */
-    --primary-solid: 244 243 251; /* #F4F3FB */
-    --primary-foreground: 25 22 61; /* #19163D */
-    --go: 255 194 26; /* #FFC21A */
-    --success: 63 201 139; /* #3FC98B */
-    --success-text: 111 220 170; /* #6FDCAA */
-    --warning: 255 178 62; /* #FFB23E */
-    --warning-text: 255 196 107; /* #FFC46B */
-    --danger: 255 107 107; /* #FF6B6B */
-    --danger-text: 255 138 138; /* #FF8A8A */
-    --danger-foreground: 25 22 61;
-    --info: 111 168 232; /* #6FA8E8 */
-    --info-text: 156 195 242; /* #9CC3F2 */
+    /* 中性色 - 深色 */
+    --background: 28 28 31; /* #1C1C1F */
+    --group: 37 37 41; /* #252529 */
+    --surface: 43 43 48; /* #2B2B30 */
+    --surface-hover: 48 48 54; /* #303036 */
+    --fill: 56 56 63; /* #38383F */
+    --border: 50 50 56; /* #323238 */
+    --border-strong: 126 126 136; /* #7E7E88 */
+    --text-primary: 250 250 250; /* #FAFAFA */
+    --text-secondary: 180 180 189; /* #B4B4BD */
+    --text-muted: 158 158 169; /* #9E9EA9 */
+
+    /* 品牌色和图标同值，深浅两套不变；写成文字时提亮。 */
+    --primary-text: 171 162 255; /* #ABA2FF */
+    --primary-solid: 109 94 247; /* #6D5EF7 */
+    --primary-deep: 109 94 247; /* #6D5EF7 */
+    --success: 47 191 102; /* #2FBF66 */
+    --success-text: 95 219 142; /* #5FDB8E */
+    --warning: 245 165 36; /* #F5A524 */
+    --warning-text: 255 192 98; /* #FFC062 */
+    --danger: 241 88 90; /* #F1585A */
+    --danger-text: 255 145 145; /* #FF9191 */
+    --danger-foreground: 26 7 8;
+    --info: 76 147 245; /* #4C93F5 */
+    --info-text: 134 184 255; /* #86B8FF */
+
+    --shadow-control: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
+    --shadow-elevated: 0 4px 14px rgb(0 0 0 / 0.45), 0 18px 44px rgb(0 0 0 / 0.55);
+    --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.5), 0 36px 90px rgb(0 0 0 / 0.65);
+    --shadow-icon: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 10px -2px rgb(0 0 0 / 0.4);
   }
 
   * {
@@ -86,33 +150,49 @@
 
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 1.5rem;
+    /* 顶栏固定在屏幕上方，跳到锚点时给它留出位置 */
+    scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
   }
 
   body {
-    @apply bg-background font-sans text-text-primary;
-    font-size: 16px;
-    line-height: 1.7;
+    @apply bg-page font-sans text-text-primary;
+    font-size: 1.0625rem;
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
-    /* 任何一处溢出都会让整页在手机上能横向拖动，这里兜底 */
+    /* 任何一处溢出都会让整页在手机上能横向拖动，这里兜底。clip 不会让顶栏的 sticky 失效 */
     overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* 段落最后一行尽量不只剩一个字；不支持的浏览器会忽略。 */
   p,
   li,
   dd {
-    text-wrap: pretty;
+    /* 只写排版方式：`text-wrap` 是缩写，会把外层的「不换行」也改回换行。 */
+    text-wrap-style: pretty;
+  }
+
+  ::selection {
+    background: rgb(var(--primary) / 0.22);
+    color: rgb(var(--text-primary));
   }
 
   /* 键盘焦点：只在键盘操作时出现，鼠标点击不显示 */
   :focus-visible {
-    outline: 3px solid rgb(var(--primary));
+    outline: 2px solid rgb(var(--primary));
     outline-offset: 3px;
   }
 
-  /* 尊重系统的「减少动态效果」设置。线路图里的列车由组件换成静止的一辆。 */
+  /* 等宽字体只给要逐字核对或复制的东西：地址、命令、代码。 */
+  .font-mono,
+  code,
+  pre {
+    /* 不要连字：Cascadia Code 会把网址里的 // 拼成一个字形 */
+    font-variant-ligatures: none;
+  }
+
+  /* 尊重系统的「减少动态效果」设置 */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
@@ -127,92 +207,210 @@
   }
 }
 
-/*
-  字体都从本站加载，不请求第三方字体服务。文件由 scripts/gen-fonts.mjs 生成：
-  Barlow 只含拉丁字母、数字和常用标点；SynaRoute Han 是 Noto Sans SC 的特粗字重，
-  只含标题里用到的汉字，改了标题要重跑那个脚本（构建会检查有没有漏字）。
-*/
-@font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-500.woff2") format("woff2");
-  font-weight: 500;
-  font-display: swap;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
-}
-@font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-600.woff2") format("woff2");
-  font-weight: 600;
-  font-display: swap;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
-}
-@font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-800.woff2") format("woff2");
-  font-weight: 800;
-  font-display: swap;
-  /* 弯引号和省略号不在这里：中文标题里它们要用汉字字体的全角字形 */
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013;
-}
-@font-face {
-  font-family: "SynaRoute Han";
-  src: url("/fonts/han-900.woff2") format("woff2");
-  font-weight: 900;
-  font-display: swap;
-}
-
 @layer components {
-  /* 页面左右边距。5vw 与线路图里标签的位置（1440 里的 72）对齐。 */
   .wrap {
-    width: 100%;
-    max-width: 1440px;
+    @apply mx-auto w-full max-w-[1200px] px-5 sm:px-8;
+  }
+  /* 首页每一段的上下留白 */
+  .section {
+    padding-block: clamp(4.5rem, 2.6rem + 6vw, 8.5rem);
+  }
+  /* 几乎占满屏幕宽度的圆角大块：首屏、截图和隐私那一段 */
+  .stage {
+    position: relative;
+    /* 用 clip 时里面元素的外边距会穿出去，把下一段拉上来盖住；flow-root 挡住它 */
+    display: flow-root;
+    overflow: hidden;
+    /* hidden 会让这一块自己成为滚动容器，里面 .rise 的滚动时间线就跟不到整页；clip 不会 */
+    overflow: clip;
+    width: min(100% - 24px, 1640px);
     margin-inline: auto;
-    padding-inline: clamp(1.25rem, 5vw, 4.5rem);
+    border-radius: 26px;
+  }
+  @media (min-width: 640px) {
+    .stage {
+      width: min(100% - 40px, 1640px);
+      border-radius: 36px;
+    }
   }
 
+  /*
+    半粗体的汉字用自带的思源黑体：微软雅黑的粗体只有 700 一种，和 600 的西文放在一起又重又糙。
+    下面写 @apply font-semibold 的地方也会带上这一条。
+  */
+  .font-semibold {
+    @apply font-title;
+  }
+  /* 半粗体里面的普通文字换回正文字体，自带的那个只有一种粗细 */
+  .font-normal {
+    @apply font-sans;
+  }
+
+  /* 中文在标点处换行，不把一个词拆到两行；一句话比整行还长时照常断开 */
+  .clauses,
+  .lead,
+  .title-hero,
   .title-page,
-  .title-section {
-    @apply text-balance font-heading font-black;
-    letter-spacing: -0.03em;
-  }
-  .title-page {
-    font-size: clamp(2.5rem, 1.7rem + 3.3vw, 4.5rem);
-    line-height: 1.1;
-  }
-  .title-section {
-    font-size: clamp(1.9rem, 1.4rem + 2.1vw, 3.1rem);
-    line-height: 1.16;
-  }
-  :lang(en) :is(.title-page, .title-section) {
-    letter-spacing: -0.015em;
-    line-height: 1.05;
+  .title-doc,
+  .title-section,
+  .title-group,
+  .title-tile {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
-  /* 首页大标题，全站最大的字。手机上中文每行七个字，正好占满一行。 */
-  .hero-title {
-    @apply font-heading font-black;
-    font-size: clamp(2.4rem, 12.2vw, 3.25rem);
-    line-height: 1.08;
+  /* 子页面：标题上方的留白，和页脚之间的留白 */
+  .page {
+    padding-block: clamp(3.25rem, 2rem + 4.4vw, 6.5rem) clamp(5rem, 4rem + 4vw, 8rem);
+  }
+
+  .title-hero,
+  .title-page,
+  .title-doc,
+  .title-section,
+  .title-group,
+  .title-tile {
+    @apply text-balance font-title font-semibold;
+  }
+  .title-hero {
+    font-size: clamp(2.7rem, 1.35rem + 5.6vw, 5.5rem);
+    line-height: 1.12;
     letter-spacing: -0.035em;
   }
-  :lang(en) .hero-title {
-    font-size: clamp(2.6rem, 11.6vw, 3.4rem);
-    line-height: 0.98;
-    letter-spacing: -0.02em;
+  .title-page {
+    font-size: clamp(2.35rem, 1.5rem + 3.5vw, 4.25rem);
+    line-height: 1.14;
+    letter-spacing: -0.032em;
   }
-  @media (min-width: 768px) {
-    .hero-title {
-      /* 13.5vh：窗口矮的时候让线路图也能留在首屏 */
-      font-size: clamp(3.25rem, min(7.1vw, 13.5vh), 6.5rem);
-    }
-    :lang(en) .hero-title {
-      font-size: clamp(2.75rem, min(6.6vw, 13vh), 6rem);
-    }
+  /* 文档和条款的标题，下面紧跟正文 */
+  .title-doc {
+    font-size: clamp(2rem, 1.6rem + 1.6vw, 3rem);
+    line-height: 1.18;
+    letter-spacing: -0.026em;
+  }
+  .title-section {
+    font-size: clamp(2.05rem, 1.35rem + 2.9vw, 3.5rem);
+    line-height: 1.16;
+    letter-spacing: -0.03em;
+  }
+  /* 功能页里每一组的标题 */
+  .title-group {
+    font-size: clamp(1.6rem, 1.3rem + 1.1vw, 2.15rem);
+    line-height: 1.22;
+    letter-spacing: -0.024em;
+  }
+  .title-tile {
+    font-size: clamp(1.2rem, 1.1rem + 0.35vw, 1.4rem);
+    line-height: 1.35;
+    letter-spacing: -0.014em;
+  }
+  :lang(en) :is(.title-hero, .title-page, .title-section, .title-doc) {
+    line-height: 1.07;
+  }
+  .lead {
+    @apply text-text-secondary;
+    font-size: clamp(1.1rem, 1.02rem + 0.42vw, 1.375rem);
+    line-height: 1.55;
+    letter-spacing: -0.008em;
+  }
+  /* 色块里的一段话：开头几个字用标题的颜色，后面接着说明 */
+  .statement {
+    @apply text-pretty text-text-secondary;
+    font-size: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem);
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+  }
+  .statement :is(h3, dt, strong) {
+    @apply font-title font-semibold text-text-primary;
+    display: inline;
+  }
+  .statement :is(p, dd) {
+    display: inline;
+  }
+  /* 居中的短段落各行长度相近，不会剩一小截 */
+  .text-center:is(.lead),
+  .text-center .lead {
+    text-wrap-style: balance;
+  }
+
+  /* 一块内容：灰底、圆角，不画边线 */
+  .tile {
+    @apply rounded-tile bg-tile;
+  }
+
+  /*
+    壁纸由 scripts/gen-wallpaper.mjs 生成：几条线从一处散开。写成背景图，浏览器只下载当前主题的那张。
+    .stage--* 把紫色转到程序里那个页面的颜色。
+  */
+  .wallpaper {
+    position: absolute;
+    inset: 0;
+    background: url("/wallpaper-light.webp") center / cover no-repeat;
+  }
+  .dark .wallpaper {
+    background-image: url("/wallpaper-dark.webp");
+  }
+
+  /* 摆在壁纸上的程序窗口 */
+  .app-window {
+    @apply overflow-hidden rounded-card;
+    box-shadow:
+      0 0 0 1px rgb(24 18 66 / 0.1),
+      0 10px 24px -6px rgb(24 18 66 / 0.22),
+      0 44px 90px -20px rgb(24 18 66 / 0.5);
+  }
+  .dark .app-window {
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.12),
+      0 12px 28px -6px rgb(0 0 0 / 0.5),
+      0 48px 100px -20px rgb(0 0 0 / 0.85);
+  }
+
+  /* 次要按钮的灰底：文字色的透明度，深色里要浓一倍才看得出来 */
+  .quiet {
+    background-color: rgb(var(--text-primary) / 0.07);
+  }
+  .quiet:is(button, a):hover {
+    background-color: rgb(var(--text-primary) / 0.12);
+  }
+  .dark .quiet {
+    background-color: rgb(var(--text-primary) / 0.14);
+  }
+  .dark .quiet:is(button, a):hover {
+    background-color: rgb(var(--text-primary) / 0.22);
+  }
+
+  /* 彩色方块上一个白色图形，颜色在 components/ui/PageIcon.tsx */
+  .page-icon {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 24%;
+    background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0)) rgb(var(--tint));
+    color: #fff;
   }
 
   /* 正文里的链接 */
   .link {
-    @apply font-medium text-primary underline decoration-primary/40 decoration-2 underline-offset-4 hover:decoration-current;
+    @apply text-primary underline decoration-primary/30 decoration-1 underline-offset-4 transition-colors hover:decoration-current;
+  }
+
+  /* 顶栏。支持滚动时间线的浏览器里，页面在最顶上时不画下面那条线 */
+  .site-header {
+    @apply sticky top-0 z-40 border-b border-border bg-page/80 backdrop-blur-xl backdrop-saturate-150;
+  }
+  @supports (animation-timeline: scroll()) {
+    .site-header {
+      animation: header-line linear both;
+      animation-timeline: scroll();
+      animation-range: 0 56px;
+    }
+  }
+
+  /* 手机菜单最高到屏幕底部，再长就在里面滚动 */
+  .mobile-menu {
+    max-height: calc(100vh - 3.25rem);
+    max-height: calc(100dvh - 3.25rem);
   }
 
   /*
@@ -227,98 +425,87 @@
   html[data-os="linux"] [data-for-os="linux"],
   html[data-os="other"] [data-for-os="other"],
   html:not([data-os]) [data-for-os="other"] {
-    display: inline-flex;
+    display: block;
   }
-  /* 下载列表里标出访客自己的系统 */
-  html[data-os="windows"] [data-platform="windows"],
-  html[data-os="macos"] [data-platform="macos"],
-  html[data-os="linux"] [data-platform="linux"] {
-    box-shadow: inset 6px 0 0 rgb(var(--primary));
+  /* 三个系统的安装包里标出访客自己的那个：「你的系统」标签和实心按钮 */
+  .os-tag {
+    display: none;
+  }
+  html[data-os="windows"] [data-platform="windows"] .os-tag,
+  html[data-os="macos"] [data-platform="macos"] .os-tag,
+  html[data-os="linux"] [data-platform="linux"] .os-tag {
+    display: inline-block;
+  }
+  html[data-os="windows"] [data-platform="windows"] .os-button,
+  html[data-os="macos"] [data-platform="macos"] .os-button,
+  html[data-os="linux"] [data-platform="linux"] .os-button {
+    color: rgb(var(--primary-foreground));
+    background-color: rgb(var(--primary-solid));
+  }
+  html[data-os="windows"] [data-platform="windows"] .os-button:hover,
+  html[data-os="macos"] [data-platform="macos"] .os-button:hover,
+  html[data-os="linux"] [data-platform="linux"] .os-button:hover {
+    background-color: rgb(var(--primary-deep));
   }
 
-  /* ---- 首屏线路图 ----
-     图形是 SVG，文字和按钮是盖在上面的 HTML，所以手机上字号不会跟着缩小。
-     窄屏和宽屏各有一套坐标（--n* 与 --w*），由 RoutingYard 按 SVG 的比例算出来。 */
-  .yard {
-    position: relative;
-    overflow: hidden;
-    /* 平板宽度下「200」那两行字比图上留的位置高一点，不留边会被裁掉 */
-    padding-top: 0.75rem;
+  /* 常见问题。支持的浏览器里展开和收起有过渡，其余的直接切换 */
+  .faq summary {
+    list-style: none;
   }
-  .yard-map {
-    position: relative;
-    max-width: 1440px;
-    margin-inline: auto;
+  .faq summary::-webkit-details-marker {
+    display: none;
   }
-  .yard-map svg {
-    display: block;
-    width: 100%;
-    height: auto;
-    overflow: visible;
-  }
-  .yard-spot {
-    position: absolute;
-    left: var(--nl);
-    top: var(--nt);
-    width: var(--nw);
-    height: var(--nh);
-  }
-  .yard-name {
-    @apply font-label font-semibold;
-    font-size: clamp(0.94rem, 2.2vw, 2rem);
-    line-height: 1.15;
-    white-space: nowrap;
-  }
-  .yard-note {
-    font-size: clamp(0.78rem, 1.18vw, 1.06rem);
-    line-height: 1.5;
-    white-space: nowrap;
-  }
-  @media (min-width: 768px) {
-    .yard-spot {
-      left: var(--wl);
-      top: var(--wt);
-      width: var(--ww);
-      height: var(--wh);
+  @supports (interpolate-size: allow-keywords) {
+    .faq details {
+      interpolate-size: allow-keywords;
     }
-  }
-  /* 线路变化后重新画一遍亮着的那条线，停车标落下来 */
-  .yard-lit {
-    animation: yard-draw 0.55s cubic-bezier(0.3, 0.7, 0.3, 1);
-  }
-  .yard-stop {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: yard-stop 0.22s cubic-bezier(0.3, 0.7, 0.3, 1);
+    .faq details::details-content {
+      block-size: 0;
+      overflow: clip;
+    }
+    .faq details[open]::details-content {
+      block-size: auto;
+    }
+    /* 上面统一关动画的规则管不到这个伪元素，所以只写给没要求减少动态的人。 */
+    @media (prefers-reduced-motion: no-preference) {
+      .faq details::details-content {
+        transition:
+          block-size 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+          content-visibility 0.28s allow-discrete;
+      }
+    }
   }
 
   /* ---- Markdown 正文（文档、更新日志、条款共用）---- */
   .prose-doc {
-    @apply text-[1.03rem] text-text-secondary;
+    @apply text-text-secondary;
     line-height: 1.8;
   }
   .prose-doc > * + * {
     @apply mt-4;
   }
+  .prose-doc > :first-child {
+    @apply mt-0;
+  }
   .prose-doc h2 {
-    @apply mt-14 border-t border-border pt-6 text-[1.65rem] font-bold leading-snug text-text-primary;
+    @apply mt-16 text-[1.75rem] font-semibold leading-snug tracking-tight text-text-primary;
   }
   .prose-doc h3 {
-    @apply mt-9 text-xl font-bold leading-snug text-text-primary;
+    @apply mt-10 text-[1.25rem] font-semibold leading-snug text-text-primary;
   }
   .prose-doc h4 {
-    @apply mt-7 text-[1.03rem] font-bold text-text-primary;
+    @apply mt-7 text-[1.0625rem] font-semibold text-text-primary;
   }
   /* 标题和它下面那段靠近一些，一眼看出是一组 */
   .prose-doc :is(h2, h3, h4) + * {
     @apply mt-3;
   }
   .prose-doc a {
-    @apply text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-current;
+    @apply text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-current;
     overflow-wrap: anywhere;
   }
   .prose-doc strong {
-    @apply font-bold text-text-primary;
+    @apply font-semibold text-text-primary;
   }
   .prose-doc ul {
     @apply list-disc space-y-2 pl-5;
@@ -333,23 +520,23 @@
     @apply mt-2;
   }
   .prose-doc code {
-    @apply bg-surface-hover px-1.5 py-0.5 text-[0.9em] text-text-primary;
+    @apply rounded-[6px] bg-fill px-1.5 py-0.5 font-mono text-[0.86em] text-text-primary;
     /* 路径和环境变量整串没有空格，不给换行机会会在手机上撑宽整页 */
     overflow-wrap: anywhere;
   }
   .prose-doc pre {
-    @apply overflow-x-auto border-l-[6px] border-rail bg-surface p-4 text-sm leading-6;
+    @apply overflow-x-auto rounded-[14px] bg-tile px-5 py-4 text-[0.9rem] leading-6;
   }
   .prose-doc pre code {
-    @apply bg-transparent p-0 text-[1em];
+    @apply rounded-none bg-transparent p-0 text-[1em];
     overflow-wrap: normal;
   }
   /* 引用块默认是中性的补充说明，警示类由 lib/markdown.ts 标上 is-warn */
   .prose-doc blockquote {
-    @apply border-l-[6px] border-rail py-1 pl-4;
+    @apply rounded-[14px] bg-tile px-5 py-4 text-text-primary;
   }
   .prose-doc blockquote.is-warn {
-    @apply border-warning;
+    background: rgb(var(--warning) / 0.12);
   }
   .prose-doc blockquote > * + * {
     @apply mt-2;
@@ -357,38 +544,81 @@
   .prose-doc hr {
     @apply my-10 border-border;
   }
-  /* 表格在窄屏横向滚动，不撑宽整页 */
+  /* 更新日志的内容来自 GitHub，自带的字体里不一定有那些字，整句用系统字体 */
+  .prose-notes :is(h2, h3, h4, strong, th) {
+    @apply font-sans;
+  }
+  /*
+    表格只有横线。三列以上的在手机上横向滚动，不撑宽整页；哪一侧还有内容，那一侧就有一道阴影：
+    前两层底色跟着内容滚，滚到头时正好把阴影盖住。
+  */
   .prose-doc .table-wrap {
-    @apply my-6 overflow-x-auto;
+    @apply my-7 overflow-x-auto border-y border-border;
+    background:
+      linear-gradient(90deg, rgb(var(--page)) 50%, rgb(var(--page) / 0)) 0 0 / 3rem 100% no-repeat local,
+      linear-gradient(-90deg, rgb(var(--page)) 50%, rgb(var(--page) / 0)) 100% 0 / 3rem 100% no-repeat local,
+      linear-gradient(90deg, rgb(var(--text-primary) / 0.16), rgb(var(--text-primary) / 0)) 0 0 / 0.875rem 100% no-repeat scroll,
+      linear-gradient(-90deg, rgb(var(--text-primary) / 0.16), rgb(var(--text-primary) / 0)) 100% 0 / 0.875rem 100% no-repeat scroll;
   }
   .prose-doc table {
-    @apply w-full min-w-[34rem] border-collapse text-[0.95rem] leading-relaxed;
+    @apply w-full border-collapse text-[0.95rem] leading-relaxed;
+  }
+  .prose-doc table:has(th:nth-child(3)) {
+    min-width: 34rem;
   }
   .prose-doc th {
-    @apply border-b-2 border-border-strong py-2 pr-5 text-left align-bottom font-bold text-text-primary;
+    @apply border-b border-border py-3 pr-5 text-left align-bottom font-semibold text-text-primary;
   }
   .prose-doc td {
-    @apply border-b border-border py-2.5 pr-5 align-top;
+    @apply border-t border-border py-3 pr-5 align-top;
   }
-  /* 表格本来就能横向滚，单元格里的路径不用断开 */
+  .prose-doc tbody tr:first-child td {
+    @apply border-t-0;
+  }
+  /* 变量名和路径只在 lib/markdown.ts 标好的位置换行，断开的每一段都有自己的底色 */
   .prose-doc :is(th, td) code {
     overflow-wrap: normal;
-    white-space: nowrap;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 }
 
-@keyframes yard-draw {
+@keyframes header-line {
   from {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
+    border-color: transparent;
   }
 }
-@keyframes yard-stop {
+
+/* 首屏的程序窗口随着往下滚动升上来。不支持滚动时间线的浏览器里它就停在最后的位置 */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rise {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 45%;
+    }
+  }
+}
+@keyframes rise {
   from {
-    transform: scale(0.2);
+    transform: translateY(5rem) scale(0.94);
+  }
+}
+
+/* 演示里的线从 SynaRoute 画到 Key */
+.demo-line {
+  transition: stroke-dashoffset 0.42s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+/* 演示里正在试的那条 Key：序号外面一圈向外扩散 */
+.demo-pulse {
+  animation: demo-pulse 0.52s ease-out;
+}
+@keyframes demo-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgb(var(--primary) / 0.45);
+  }
+  to {
+    box-shadow: 0 0 0 11px rgb(var(--primary) / 0);
   }
 }

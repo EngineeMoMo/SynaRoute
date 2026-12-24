@@ -24,7 +24,7 @@ export function Logo({ size = 30 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <LogoMark size={size} />
-      <span className="font-label text-xl font-semibold leading-none">SynaRoute</span>
+      <span className="text-[1.0625rem] font-semibold leading-none tracking-[-0.018em]">SynaRoute</span>
     </span>
   );
 }

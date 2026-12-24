@@ -194,7 +194,7 @@ impl Scene {
     pub fn validate(&self) -> AppResult<()> {
         let mut categories = HashSet::new();
         if !valid_id(&self.id) || !valid_text(&self.name, 120) || self.routes.is_empty() || self.routes.len() > CategoryType::ALL.len() {
-            return Err(invalid("场景名称、ID 或分类范围无效"));
+            return Err(invalid("场景名称、ID 或客户端范围无效"));
         }
         for row in &self.routes {
             if !categories.insert(row.category_id)
@@ -203,7 +203,7 @@ impl Scene {
                 || row.effort.as_ref().is_some_and(|s| !valid_effort(s))
                 || row.group_strategies.keys().any(|id| !valid_id(id))
                 || row.category_id != CategoryType::Codex && row.effort.is_some() {
-                return Err(invalid("场景分类重复或模型/档位无效"));
+                return Err(invalid("场景里的客户端重复，或模型/档位无效"));
             }
         }
         Ok(())

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, FolderOpen, Play } from "lucide-react";
 import { ConsultationReport } from "./ConsultationReport";
 import { ConsultationTemplates } from "./ConsultationTemplates";
 import {
@@ -150,20 +150,20 @@ export function BrainRunPanel({ config, keys, dirty, saving, onSave }: Props) {
           ) : (
             <button
               type="button"
-              className="text-xs text-primary underline underline-offset-4 hover:no-underline"
+              className="flex items-center gap-1.5 rounded-control text-xs text-primary hover:underline"
               onClick={() => {
                 const section = document.getElementById("brain-project");
                 section?.focus({ preventScroll: true });
                 section?.scrollIntoView({ block: "start" });
               }}
             >
-              {t("brain.setProject")}
+              <FolderOpen size={14} aria-hidden />{t("brain.setProject")}
             </button>
           )}
           <div className="ml-auto flex items-center gap-3">
             <Kbd className="hidden sm:inline-flex">{MODIFIER} Enter</Kbd>
             <Button disabled={busy || !prompt.trim() || "error" in setup} onClick={() => void runPlan()}>
-              {progress && <Loader2 className="animate-spin" size={14} aria-hidden />}
+              {progress ? <Loader2 className="animate-spin" size={14} aria-hidden /> : <Play size={14} aria-hidden />}
               {t(`brain.${progress ?? ("error" in setup ? "runStart" : setup.action)}`)}
             </Button>
           </div>
@@ -274,7 +274,7 @@ function PreviewList({
         <summary className="cursor-pointer text-xs text-text-secondary">
           {t("brain.runDeciderOutput")}
         </summary>
-        <pre className="mt-1 max-h-64 overflow-auto bg-surface p-3 font-mono text-xs leading-relaxed">
+        <pre className="sr-code mt-2 max-h-64 overflow-auto font-mono text-xs leading-relaxed">
           {preview.content}
         </pre>
       </details>

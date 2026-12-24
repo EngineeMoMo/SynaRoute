@@ -1,7 +1,7 @@
 # SynaRoute 官网
 
 [synaroute.mofamilys.com](https://synaroute.mofamilys.com) 的源码。和桌面应用在同一个仓库，但有自己的
-`package.json`、依赖和构建产物，改这里不影响应用的构建。唯一共用的是上一级的 `tailwind.config.js`。
+`package.json`、依赖和构建产物，改这里不影响应用的构建。和应用共用的只有上一级的 `tailwind.config.js` 和 `src/assets/apps` 里的客户端图标。
 
 ## 本地开发
 
@@ -12,9 +12,9 @@
 | `npm run dev` | 开发服务器，端口 1430 |
 | `npm run build` | 完整构建和全部检查，约 15 秒 |
 | `npm run preview` | 打开构建好的网站，端口 1430 |
-| `npm run review` | 检查每个页面在五种宽度下有没有横向溢出和文字重叠；后面加页面路径会拍长图，见脚本开头的说明 |
+| `npm run review` | 检查每个页面在五种宽度下有没有横向溢出、文字重叠、文字被图片或色块盖住；后面加页面路径会拍长图，见脚本开头的说明 |
 | `npm run check` | 只跑词条、字体和文案检查，几秒 |
-| `npm run fonts` | 改了中文标题后重新生成标题字体（要联网） |
+| `npm run fonts` | 改了中文文案后重新生成标题字体（要联网） |
 | `npm run shots` | 重拍程序截图 |
 | `npm run icons` | 重新生成网站图标和分享图 |
 | `npm run check:seo:live` | 检查线上网站的收录条件 |
@@ -26,7 +26,7 @@
 `npm run build` 依次运行下面这些步骤，任何一步不通过就停下。
 
 1. **词条**：`check-i18n.mjs` 检查代码用到的词条两种语言都有、没有多余的，文档标题和词条一致。
-2. **标题字体**：`gen-fonts.mjs --check` 检查标题用到的字字体文件里都有。
+2. **标题字体**：`gen-fonts.mjs --check` 检查中文文案用到的字，字体文件里都有。
 3. **类型**：`tsc`。
 4. **发布数据**：`fetch-releases.mjs` 从 GitHub 取最近 20 个版本，写进页面。取不到时沿用上次的，再没有就让下载按钮指向发布页，不会让构建失败。
 5. **两次 Vite 构建**：一份给浏览器，一份给 Node 渲染页面。
@@ -53,7 +53,7 @@ src/
 ├── content/{zh,en}/     文档、隐私政策、用户协议（Markdown）
 ├── lib/                 页面头部、主题、发布数据、Markdown 渲染
 ├── hooks/               取词、页面头部、最新版本
-├── components/home/     首页各段，RoutingYard 是首屏线路图
+├── components/home/     首页各段，RoutingDemo 是「断开一条试试」那个能点的演示
 ├── components/          顶栏、页脚、下载列表和几个小组件
 └── pages/               每个页面一个文件
 ```
@@ -61,14 +61,17 @@ src/
 ## 常见改动
 
 - **改文案**：改 `src/i18n/zh.ts` 和 `en.ts`。值是纯文本，写 `**加粗**` 会原样显示星号。
-- **改中文标题**（以 `.heading`、`.title` 结尾的词条）：改完运行 `npm run fonts`，把 `public/fonts` 和 `scripts/fonts-covered.json` 一起提交。整套特粗中文字体有几 MB，所以只带标题用到的一百多个字。
+- **改中文文案**：构建提示字体里缺字时运行 `npm run fonts`，把 `public/fonts` 和 `scripts/fonts-covered.json` 一起提交。标题、按钮和加粗的汉字用自带的思源黑体，只带文案里出现的六百多个字，不到 90 KB。
 - **加页面**：`src/App.tsx` 的路由表和 `scripts/routes.mjs` 各加一条。
 - **加文档**：上面两处不用动路由表，只改 `routes.mjs` 和 `src/data/docs.ts`，再放好两种语言的 Markdown。
 - **程序加了客户端**：改 `src/data/clients.ts`，漏了 `tests/siteFacts.test.ts` 会报错。
 - **发了新平台的安装包**：改 `src/data/platforms.ts`，确认 `assetPattern` 能认出 Release 里的文件名，再补 `platform.<id>.*` 和 `hero.*.<id>` 词条。
 - **发新版本**：不用改官网。页面打开后会向 GitHub 确认有没有更新的版本；想让静态页面也写上新版本号，手动运行一次部署。
 - **程序界面变了**：重拍截图，见下一节。
-- **改颜色**：桌面应用的 `src/styles.css` 和这里的 `src/styles.css` 各有一份同样的变量，仓库根目录的 `npm run check:forbidden` 会核对。没有直接引用应用那份，是因为里面的 `body { overflow: hidden }` 会让网页滚不动。
+- **改颜色**：桌面应用的 `src/styles.css` 和这里的 `src/styles.css` 各有一份同样的变量，仓库根目录的 `npm run check:forbidden` 会核对。只有整页的底色 `--page` 和色块 `--tile` 是网站自己的。没有直接引用应用那份，是因为里面的 `body { overflow: hidden }` 会让网页滚不动。
+- **客户端图标**：和程序共用 `src/assets/apps`，在 `src/components/ui/AppIcon.tsx` 里登记。
+- **改首页大标题或演示的文字**：运行 `npm run icons`，分享图里有同样的内容。
+- **改壁纸**：改 `scripts/gen-wallpaper.mjs` 里的颜色或参数后用 Node 运行它，再运行 `npm run icons`，分享图的背景也是它。
 - **改品牌图形**：`src/components/ui/Logo.tsx` 和 `scripts/gen-favicon.mjs` 两处一起改，再运行 `npm run icons`。
 - **加联网请求、Cookie 或统计**：先改 `src/content/{zh,en}/privacy.md`。
 
@@ -85,13 +88,16 @@ src/
 
 ## 外观
 
-整个网站围绕一个比喻：请求是一趟列车，每条 Key 是一个岔口。改版面前先记住这几条，它们决定了这个网站长什么样。
+颜色、字体、图标和程序是同一套，规则见 `docs/03-UIUX设计文档.md` 第 3 节。网站照着产品页来排，字更大、留白更多：
 
-- 黄色只表示正在走的请求，红色只表示断开，紫色只用于通着的线路和能点的东西。
-- 用留白和横线分段。没有卡片、阴影、图标方块和圆角标签。
-- 标题用自带的特粗字体，站名、端口和数字用路牌一类的字形（`font-label`），正文用系统字体。
-- 中文混排只用常规和加粗两档：Windows 的中文字体没有中间档，写 `font-semibold` 会让汉字粗、字母细。
-- 会动的只有线路图里的列车，它滚出屏幕就停，系统设置了「减少动态效果」时静止。
+- 整页是白底，深色是纯黑。内容放在灰色的大圆角块里（`.tile`），块不画边线，里面的演示和插图用白色小块；表格和列表只用细线隔开。
+- 程序截图摆在壁纸上（`.stage` 加 `.wallpaper`），几乎占满屏幕宽度。每张截图的背景颜色跟着程序里那个页面的图标走，写在 `src/data/screenshots.ts` 的 `hue`。手机上放大到能看清字，窗口从右边伸出屏幕。
+- 标题很大、靠左；只有首屏、截图和下载这几段居中。色块里的说明把开头几个字写成标题的颜色，后面接灰字（`.statement`）。
+- 实心紫色只给主按钮，以及演示和插图里选中的那一项。其余按钮是灰底胶囊（`.quiet`），顶栏的「下载」是黑底白字，深色里反过来。
+- 只用常规和 600 两种字重。600 的汉字来自 `title.woff2`，常规的汉字用访客系统里的字体，不下载。
+- 更新日志的内容来自 GitHub，事先不知道有哪些字，所以那里的标题用系统字体（`.prose-notes`）。
+- 居中的中文说明只在标点处换行（`.clauses`、`.lead`）；数字和后面的单位不拆开，由 `useT` 处理。
+- 自己会动的只有首屏的窗口，它随着往下滚动升上来；演示点了才动。系统设置了「减少动态效果」时直接显示结果。
 
 ## 部署
 

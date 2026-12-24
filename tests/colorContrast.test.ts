@@ -26,7 +26,9 @@ const contrast = (a: Rgb, b: Rgb) => {
 };
 const over = (fg: Rgb, bg: Rgb, alpha: number) => fg.map((c, i) => c * alpha + bg[i] * (1 - alpha)) as Rgb;
 
-const SURFACES = ["background", "surface", "surface-hover"];
+const SURFACES = ["background", "surface", "surface-hover", "group"];
+/** 只有一边有的底色：应用的窗口和弹窗分组，官网的整页和色块。 */
+const OWN_SURFACES = ["window", "dialog-group", "page", "tile"];
 const STATES = ["primary", "success", "warning", "danger", "info"];
 
 describe.each(["src/styles.css", "site/src/styles.css"])("%s 的配色", (path) => {
@@ -43,8 +45,10 @@ describe.each(["src/styles.css", "site/src/styles.css"])("%s 的配色", (path) 
       return parts as Rgb;
     };
 
-    it.each(["text-primary", "text-secondary", "text-muted", ...STATES.map((s) => `${s}-text`)])("--%s 在三种底色上都能看清", (name) => {
-      for (const bg of SURFACES) {
+    it.each(["text-primary", "text-secondary", "text-muted", ...STATES.map((s) => `${s}-text`)])("--%s 在每种底色上都能看清", (name) => {
+      const own = OWN_SURFACES.filter((surface) => surface in vars);
+      expect(own, `${path} 应有两种自己的底色`).toHaveLength(2);
+      for (const bg of [...SURFACES, ...own]) {
         const ratio = contrast(color(name), color(bg));
         expect(ratio, `--${name} 在 --${bg} 上只有 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
       }
@@ -55,6 +59,12 @@ describe.each(["src/styles.css", "site/src/styles.css"])("%s 的配色", (path) 
         const ratio = contrast(color(`${state}-text`), over(color(state), color(bg), 0.12));
         expect(ratio, `--${state}-text 在 ${bg} 的底纹上只有 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
       }
+    });
+
+    // 提醒的底色是一个单独的实色（官网没有这种提醒条，不定义它）。
+    it.runIf("warning-soft" in vars).each(["text-primary", "text-secondary", "warning-text"])("--%s 写在提醒的底色上能看清", (name) => {
+      const ratio = contrast(color(name), color("warning-soft"));
+      expect(ratio, `--${name} 在 --warning-soft 上只有 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     });
 
     it.each([

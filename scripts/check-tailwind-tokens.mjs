@@ -36,12 +36,14 @@ function walk(d, acc = []) {
   return acc;
 }
 
-// 只看会产出颜色规则的属性前缀（含可选的 /透明度 与状态前缀 hover: 等）
+// 只看会产出颜色规则的属性前缀（含可选的 /透明度 与状态前缀 hover: 等）。
+// 前面不能紧挨着字母或连字符：`slide-in-from-bottom-4` 是一个完整的类名，里面的 `from-bottom-4` 不是。
 const RE =
-  /\b(?:[a-z-]+:)*(bg|text|border|ring|from|to|via|fill|stroke|divide|placeholder|decoration|outline|shadow|accent|caret)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?:\/(\d+))?(?=["'\s`}\]])/g;
+  /(?<![\w-])(?:[a-z-]+:)*!?(bg|text|border|ring|from|to|via|fill|stroke|divide|placeholder|decoration|outline|shadow|accent|caret)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?:\/(\d+))?(?=["'\s`}\]])/g;
 
-// CSS 里类名要转义特殊字符：`/`（透明度）与 `:`（变体前缀 dark:/hover: 都编进类名本身）
-const escapeForCss = (cls) => cls.replace(/[/:]/g, (c) => `\\${c}`);
+// CSS 里类名要转义特殊字符：`/`（透明度）、`:`（变体前缀 dark:/hover:）和 `!`（强制优先）都编进类名本身。
+// `!border-warning` 只会生成 `.\!border-warning`，去查不带 `!` 的那条会误报。
+const escapeForCss = (cls) => cls.replace(/[/:!]/g, (c) => `\\${c}`);
 
 const missing = new Map();
 for (const f of walk("src")) {

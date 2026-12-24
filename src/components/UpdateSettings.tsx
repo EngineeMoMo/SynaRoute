@@ -56,10 +56,10 @@ export function UpdateSettings() {
     <Section id="settings-about" title={t("settings.about")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="font-label text-base font-semibold">SynaRoute v{version}</span>
+          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-[5px]">
+            <span className="font-semibold">SynaRoute v{version}</span>
             {available && (
-              <span className="font-bold text-primary">
+              <span className="font-medium text-primary">
                 {t("settings.updateAvailable", { version: available.version ?? "?" })}
               </span>
             )}

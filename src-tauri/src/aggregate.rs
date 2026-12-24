@@ -147,7 +147,7 @@ fn require_enabled(store: &Arc<Store>, category: CategoryType) -> AppResult<Brai
         // 带上分类名：分类现在由接入端自动决定，用户没传过它，报错必须自己说清是哪一页。
         let who = category.display_name();
         return Err(AppError::Invalid(format!(
-            "「{who}」未启用大脑聚合，请在 SynaRoute 桌面端切到该分类，配好参与者与决策者"
+            "「{who}」未启用大脑聚合，请在 SynaRoute 里选中这个客户端，配好参与者与决策者"
         )));
     }
     Ok(brain)
@@ -863,7 +863,7 @@ async fn gather_members(
                     category,
                     "aggregate",
                     None,
-                    &format!("参与者已禁用，跳过 · {label}（在分类页重新启用，或在该 Key 的卡片上勾选「允许大脑聚合使用」）"),
+                    &format!("参与者已禁用，跳过 · {label}（在客户端页重新启用，或在该 Key 的卡片上勾选「允许大脑聚合使用」）"),
                 );
             }
         }
@@ -961,8 +961,8 @@ async fn call_ref(
     if !key.enabled && !key.allow_in_aggregate {
         return Err(AppError::Invalid(format!(
             "Key「{}」已被禁用，无法作为决策者/汇总者调用。\
-             三条出路：换一条启用中的 Key、到分类页重新启用它，\
-             或在分类页那条 Key 的卡片上勾选「允许大脑聚合使用」（只在已禁用时显示，语义是「不进路由池但可参与聚合」）。",
+             三条出路：换一条启用中的 Key、到客户端页重新启用它，\
+             或在客户端页那条 Key 的卡片上勾选「允许大脑聚合使用」（只在已禁用时显示，语义是「不进路由池但可参与聚合」）。",
             key.name
         )));
     }

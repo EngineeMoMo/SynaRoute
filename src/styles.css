@@ -5,15 +5,13 @@
 /* ============================================================
    SynaRoute 界面样式
 
-   画面语言是铁路线路图：每条 Key 是线路上的一个岔口，请求沿着轨道走，
-   走不通的岔口放下停车标，请求开到下一个。页面里没有卡片，区块之间用一条线分开。
+   整个窗口是一块带底色的平面，侧栏和顶栏直接写在上面；页面是放在它上面的一块圆角面板。
+   面板里只有一层分组：灰底的圆角块，或者用细线隔开的一行行。框里不再套框，也不画边线。
+   一页只有一个实心紫色按钮，其余按钮是灰底胶囊。绿 / 橙 / 红只表示状态，写成「圆点 + 文字」。
+   层级靠字号、字重和留白区分。
 
-   颜色各管一件事，不混用：紫 = 正在用的线路和能点的东西，黄 = 正在走的请求，
-   红 = 断了、出错了。其余都是墨色和灰。
-
-   字体也分工：标题用特粗的 Barlow + 自带汉字子集，站名、端口和数字用路牌字形
-   （Bahnschrift / Barlow），其余用系统字体。正文只用常规和加粗两种字重 ——
-   中间字重在 Windows 上只对拉丁字母生效，中英混排会一粗一细。
+   字体随程序带：拉丁字母和数字用 Inter，汉字用思源黑体（Noto Sans SC）。两种字重一一对应，
+   中英混排时一样粗细。苹果系统用自己的字体。
 
    🔴 **三方必须同色**：应用图标（src-tauri/icons/icon.png）、官网（site/src/styles.css）、
    本文件。图标已经进了安装包、任务栏与所有截图，不可改，所以另外两处对齐它。
@@ -23,37 +21,46 @@
    ============================================================ */
 
 /*
-  字体随程序一起分发，不联网。文件由 site/scripts/gen-fonts.mjs 生成（在 site 目录跑 npm run fonts）：
-  Barlow 只含拉丁字母、数字和常用标点；SynaRoute Han 是 Noto Sans SC 的特粗字重，只含页面标题
-  用到的汉字。改了页面标题要重跑，npm run gates 会检查有没有漏字。
+  字体文件由 site/scripts/gen-fonts.mjs 生成，不联网加载。Inter 带拉丁字母、数字和标点；
+  SynaRoute Han 是 Noto Sans SC 的 6763 个常用汉字，更少见的字落到系统字体。
+
+  弯引号、省略号和破折号中英文共用一个码位，中文里要占满一个字宽，所以默认从汉字字体取；
+  英文界面（:lang(en)）改从 Inter 取。
 */
 @font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-500.woff2") format("woff2");
-  font-weight: 500;
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: block;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
+  unicode-range: U+0000-02FF, U+2013, U+2022, U+2030-2033, U+2039-203A, U+20AC, U+2122, U+2190-2194, U+21B5, U+21E7, U+2212, U+221E,
+    U+2248, U+2260, U+2264-2265, U+2303, U+2318, U+2325, U+2713, U+2715;
 }
 @font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-600.woff2") format("woff2");
-  font-weight: 600;
+  font-family: "Inter Marks";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: block;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
-}
-@font-face {
-  font-family: "Barlow";
-  src: url("/fonts/barlow-800.woff2") format("woff2");
-  font-weight: 800;
-  font-display: block;
-  /* 弯引号和省略号不在这里：中文标题里它们要用汉字字体的全角字形 */
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2013;
+  unicode-range: U+2014, U+2018-201D, U+2026;
 }
 @font-face {
   font-family: "SynaRoute Han";
-  src: url("/fonts/han-900.woff2") format("woff2");
-  font-weight: 900;
+  src: url("/fonts/han.woff2") format("woff2");
+  font-weight: 400 600;
   font-display: block;
+}
+/*
+  Windows 的 Cascadia Code 在小字号下，常规字重看着就像粗体。它是可变字体，
+  这里把常规字重换成细半档的 350，加粗的地方仍是 600。没装这个字体的系统会跳过这一条。
+*/
+@font-face {
+  font-family: "SynaRoute Mono";
+  src: local("Cascadia Code");
+  font-weight: 350;
+}
+@font-face {
+  font-family: "SynaRoute Mono";
+  src: local("Cascadia Code");
+  font-weight: 600;
 }
 
 @layer base {
@@ -61,35 +68,38 @@
     color-scheme: light;
 
     /* 中性色 - 浅色 */
-    --background: 238 240 244; /* #EEF0F4 场地底色 */
-    --surface: 255 255 255; /* #FFFFFF 输入框、弹窗 */
-    --surface-hover: 227 230 238; /* #E3E6EE */
-    --border: 213 216 224; /* #D5D8E0 分隔线，装饰用 */
-    --border-strong: 130 136 156; /* #82889C 控件边框，在底色上 ≥3:1 */
-    --rail: 205 208 218; /* #CDD0DA 线路图里没有请求经过的轨道 */
-    --text-primary: 21 19 31; /* #15131F */
-    --text-secondary: 87 84 104; /* #575468 */
-    --text-muted: 102 99 122; /* #66637A 也可以用于文字 */
+    --window: 239 239 244; /* #EFEFF4 窗口：侧栏和顶栏 */
+    --background: 255 255 255; /* 页面 */
+    --group: 246 246 249; /* #F6F6F9 页面里的分组 */
+    --dialog-group: 246 246 249; /* 弹窗里的分组 */
+    --surface: 255 255 255; /* 输入框、菜单、选中的一段 */
+    --surface-hover: 237 237 242; /* #EDEDF2 */
+    --fill: 230 230 236; /* #E6E6EC 标签和占位 */
+    --border: 228 228 234; /* #E4E4EA 分隔线 */
+    --border-strong: 133 133 142; /* #85858E 输入框获得指针时的边、勾选框，在底色上 ≥3:1 */
+    --text-primary: 24 24 27; /* #18181B */
+    --text-secondary: 90 90 100; /* #5A5A64 */
+    --text-muted: 105 105 115; /* #696973 也可以用于文字 */
     --surface-elevated: 255 255 255;
     --surface-overlay: 255 255 255;
-    --scrim: 21 19 31;
+    --scrim: 24 24 27;
 
-    /* 品牌色与状态色：--x 用于线、点和底纹，--x-text 用于文字（对比度更高）。 */
+    /* 品牌色与状态色：--x 用于点、线和底纹，--x-text 用于文字（对比度更高）。 */
     --primary: 109 94 247; /* #6D5EF7 与应用图标同值 */
-    --primary-text: 79 62 219; /* #4F3EDB */
-    --primary-deep: 74 59 214; /* #4A3BD6 */
-    --primary-solid: 85 70 224; /* #5546E0 实心按钮的底色 */
+    --primary-text: 85 70 224; /* #5546E0 */
+    --primary-solid: 101 85 242; /* #6555F2 实心按钮，白字 5.08:1 */
+    --primary-deep: 83 68 222; /* #5344DE 实心按钮按下、图表 */
     --primary-foreground: 255 255 255;
-    --go: 255 194 26; /* #FFC21A 只表示正在走的请求 */
-    --success: 26 143 92; /* #1A8F5C */
-    --success-text: 10 99 64; /* #0A6340 */
-    --warning: 199 119 0; /* #C77700 */
-    --warning-text: 125 74 0; /* #7D4A00 */
-    --danger: 217 45 51; /* #D92D33 */
-    --danger-text: 173 26 36; /* #AD1A24 */
+    --success: 30 158 83; /* #1E9E53 */
+    --success-text: 15 109 57; /* #0F6D39 */
+    --warning: 204 119 0; /* #CC7700 */
+    --warning-text: 138 75 0; /* #8A4B00 */
+    --warning-soft: 254 244 226; /* #FEF4E2 提醒的底色；--warning 为了画点够清楚压深过，铺开会发褐 */
+    --danger: 217 54 54; /* #D93636 */
+    --danger-text: 180 35 42; /* #B4232A */
     --danger-foreground: 255 255 255;
-    --info: 47 116 181; /* #2F74B5 */
-    --info-text: 31 86 136; /* #1F5688 */
+    --info: 47 120 224; /* #2F78E0 */
+    --info-text: 31 93 184; /* #1F5DB8 */
 
     /**
      * 「路由 / 实时连接」这一支强调色，是品牌色的别名（不是复制的数值，复制会漂移）。
@@ -100,53 +110,57 @@
     --route-deep: var(--primary-deep);
     --route-foreground: var(--primary-foreground);
 
-    /**
-     * 阴影只给浮在页面之上的东西（菜单、提示、弹窗），页面里的区块用横线分开。
-     * 浅深各一组成品值：浅色那组的低透明度放到深色底上看不出来。
-     */
-    --shadow-elevated: 0 6px 20px rgb(21 19 31 / 0.14);
-    --shadow-dialog: 0 18px 60px rgb(21 19 31 / 0.26);
+    /* 阴影浅深各一组成品值：浅色那组的低透明度放到深色底上看不出来。 */
+    --shadow-panel: 0 0 0 1px rgb(24 24 27 / 0.055), 0 1px 4px rgb(24 24 27 / 0.05);
+    --shadow-control: 0 0 0 1px rgb(24 24 27 / 0.04), 0 1px 3px rgb(24 24 27 / 0.12);
+    --shadow-raised: 0 2px 4px rgb(24 24 27 / 0.04), 0 8px 24px rgb(24 24 27 / 0.08);
+    --shadow-elevated: 0 4px 12px rgb(24 24 27 / 0.06), 0 16px 40px rgb(24 24 27 / 0.14);
+    --shadow-dialog: 0 8px 24px rgb(24 24 27 / 0.1), 0 32px 80px rgb(24 24 27 / 0.22);
   }
 
   .dark {
     /* 系统画的部分（下拉列表、勾选框、数字框的箭头）也跟着换成深色。 */
     color-scheme: dark;
 
-    /* 中性色 - 深色（深靛蓝，不用近黑） */
-    --background: 25 22 61; /* #19163D */
-    --surface: 33 29 76; /* #211D4C */
-    --surface-hover: 43 39 96; /* #2B2760 */
-    --border: 52 47 102; /* #342F66 */
-    --border-strong: 112 106 174; /* #706AAE */
-    --rail: 58 54 112; /* #3A3670 */
-    --text-primary: 244 243 251; /* #F4F3FB */
-    --text-secondary: 180 176 214; /* #B4B0D6 */
-    --text-muted: 161 156 201; /* #A19CC9 */
-    --surface-elevated: 38 34 86; /* #262256 */
-    --surface-overlay: 33 29 76; /* #211D4C */
-    --scrim: 8 6 26;
+    /* 中性色 - 深色 */
+    --window: 19 19 21; /* #131315 */
+    --background: 28 28 31; /* #1C1C1F */
+    --group: 37 37 41; /* #252529 */
+    --dialog-group: 48 48 54; /* #303036 */
+    --surface: 43 43 48; /* #2B2B30 */
+    --surface-hover: 48 48 54; /* #303036 */
+    --fill: 56 56 63; /* #38383F */
+    --border: 50 50 56; /* #323238 */
+    --border-strong: 126 126 136; /* #7E7E88 */
+    --text-primary: 250 250 250; /* #FAFAFA */
+    --text-secondary: 180 180 189; /* #B4B4BD */
+    --text-muted: 158 158 169; /* #9E9EA9 */
+    --surface-elevated: 43 43 48; /* #2B2B30 */
+    --surface-overlay: 38 38 42; /* #26262A */
+    --scrim: 0 0 0;
 
-    /* 深色下品牌色提亮；实心按钮改用浅底深字，所以 --primary-foreground 是深色。 */
-    --primary: 154 141 255; /* #9A8DFF */
-    --primary-text: 168 157 255; /* #A89DFF */
-    --primary-deep: 176 166 255; /* #B0A6FF */
-    --primary-solid: 244 243 251; /* #F4F3FB */
-    --primary-foreground: 25 22 61; /* #19163D */
-    --go: 255 194 26; /* #FFC21A */
-    --success: 63 201 139; /* #3FC98B */
-    --success-text: 111 220 170; /* #6FDCAA */
-    --warning: 255 178 62; /* #FFB23E */
-    --warning-text: 255 196 107; /* #FFC46B */
-    --danger: 255 107 107; /* #FF6B6B */
-    --danger-text: 255 138 138; /* #FF8A8A */
-    --danger-foreground: 25 22 61;
-    --info: 111 168 232; /* #6FA8E8 */
-    --info-text: 156 195 242; /* #9CC3F2 */
+    /* 品牌色和图标同值，深浅两套不变；写成文字时提亮。 */
+    --primary-text: 171 162 255; /* #ABA2FF */
+    --primary-solid: 109 94 247; /* #6D5EF7 */
+    --primary-deep: 109 94 247; /* #6D5EF7 */
+    --success: 47 191 102; /* #2FBF66 */
+    --success-text: 95 219 142; /* #5FDB8E */
+    --warning: 245 165 36; /* #F5A524 */
+    --warning-text: 255 192 98; /* #FFC062 */
+    --warning-soft: 52 42 28; /* #342A1C */
+    --danger: 241 88 90; /* #F1585A */
+    --danger-text: 255 145 145; /* #FF9191 */
+    --danger-foreground: 26 7 8;
+    --info: 76 147 245; /* #4C93F5 */
+    --info-text: 134 184 255; /* #86B8FF */
 
-    /* route 的别名定义在 :root，深色下自动跟着这里的品牌色走，不必重复。 */
+    /* route 的别名定义在 :root，深色下自动跟着品牌色走，不必重复。 */
 
-    --shadow-elevated: 0 8px 24px rgb(0 0 0 / 0.45);
-    --shadow-dialog: 0 20px 70px rgb(0 0 0 / 0.6);
+    --shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 4px rgb(0 0 0 / 0.3);
+    --shadow-control: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
+    --shadow-elevated: 0 4px 14px rgb(0 0 0 / 0.45), 0 18px 44px rgb(0 0 0 / 0.55);
+    --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.5), 0 36px 90px rgb(0 0 0 / 0.65);
   }
 
   * {
@@ -161,15 +175,16 @@
   }
 
   body {
-    background-color: rgb(var(--background));
+    background-color: rgb(var(--window));
     color: rgb(var(--text-primary));
     font-family:
       -apple-system,
       BlinkMacSystemFont,
-      "SF Pro Text",
-      "SF Pro Display",
-      "Segoe UI",
+      Inter,
       "PingFang SC",
+      "SynaRoute Han",
+      "Segoe UI",
+      "Microsoft YaHei UI",
       "Microsoft YaHei",
       system-ui,
       sans-serif;
@@ -178,12 +193,16 @@
     -webkit-font-smoothing: antialiased;
     overflow: hidden; /* 桌面应用不整页滚动，滚动交给内容区 */
   }
+  :lang(en) body {
+    font-family: -apple-system, BlinkMacSystemFont, Inter, "Inter Marks", "PingFang SC", "SynaRoute Han", "Segoe UI", system-ui, sans-serif;
+  }
 
   /* 段落最后一行尽量不只剩一个字；不支持的浏览器会忽略。 */
   p,
   li,
   dd {
-    text-wrap: pretty;
+    /* 只写排版方式：`text-wrap` 是缩写，会把外层的「不换行」也改回换行。 */
+    text-wrap-style: pretty;
   }
 
   ::selection {
@@ -198,7 +217,7 @@
   }
 
   input:is([type="checkbox"], [type="radio"]) {
-    accent-color: rgb(var(--primary));
+    accent-color: rgb(var(--primary-solid));
   }
 
   /* 等宽字体只给要逐字核对或复制的东西：地址、密钥、代码。 */
@@ -208,226 +227,425 @@
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
   }
   ::-webkit-scrollbar-thumb {
-    border: 3px solid transparent;
-    background-color: rgb(var(--border-strong) / 0.7);
+    border: 4px solid transparent;
+    border-radius: 9999px;
+    background-color: rgb(var(--border-strong) / 0.45);
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(var(--text-muted));
+    background-color: rgb(var(--border-strong) / 0.8);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* 能展开的一行：前面的小箭头和别处的图标是同一种，不用系统自带的实心三角。 */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    vertical-align: -2px;
+    transition: transform 140ms ease;
+    content: "";
+  }
+  details[open] > summary::before {
+    transform: rotate(90deg);
   }
 }
 
-/* ---- 外壳：侧栏 + 页面 ---- */
+/* ---- 外壳：侧栏和顶栏写在窗口上，页面是一块面板 ---- */
 @layer components {
   .sr-app-frame {
     --workspace-inset: clamp(1.25rem, 2.6vw, 2.25rem);
+    /* 窗口很宽时内容居中，一行不会拉得太长。页头和正文都用它，左右边缘对齐。 */
+    --page-inset: max(var(--workspace-inset), calc((100% - 74rem) / 2));
+    --chrome-height: 52px;
+    --scrollbar: 12px;
     --workspace-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sr-panel {
+    margin: 0 8px 8px 0;
+    border-radius: 12px;
+    background: rgb(var(--background));
+    box-shadow: var(--shadow-panel);
   }
 
   .sr-sidebar {
     /* 窗口最矮 600px，常用的几项要能不滚动就全部看到。 */
-    --nav-height: clamp(27px, 4.5vh, 34px);
-    --nav-inset: 18px;
-    width: clamp(196px, 18.5vw, 224px);
+    --nav-height: clamp(30px, 4.5vh, 34px);
+    width: clamp(224px, 20.8vw, 240px);
     overflow: hidden;
-    border-right: 1px solid rgb(var(--border));
-    transition: width 200ms var(--workspace-ease);
+    transition: width 220ms var(--workspace-ease);
   }
   .sr-sidebar[data-collapsed="true"] {
-    --nav-inset: 0px;
-    width: 56px;
+    width: 60px;
   }
 
   .sr-brand {
     display: flex;
+    height: var(--chrome-height);
     flex-shrink: 0;
     align-items: center;
     gap: 10px;
-    padding: 12px 10px 8px 18px;
-  }
-  .sr-brand > button {
-    margin-left: auto;
+    overflow: hidden;
+    padding-inline: 16px;
   }
   .sr-sidebar[data-collapsed="true"] .sr-brand {
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px 0 4px;
-  }
-  .sr-sidebar[data-collapsed="true"] .sr-brand > button {
-    margin-left: 0;
-  }
-  .sr-nav-foot {
-    display: flex;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 2px 8px;
-    padding: 2px 18px 8px 11px;
-  }
-  .sr-sidebar[data-collapsed="true"] .sr-nav-foot {
-    justify-content: center;
-    padding-inline: 0;
+    padding-inline: 15px;
   }
 
-  .sr-nav-rule {
+  .sr-nav-group {
     flex-shrink: 0;
-    margin: clamp(5px, 1.1vh, 9px) 18px;
-    border: 0;
-    border-top: 1px solid rgb(var(--border));
+    padding: 4px 10px;
   }
-  .sr-sidebar[data-collapsed="true"] .sr-nav-rule {
-    margin-inline: 12px;
+  .sr-nav-group:last-child {
+    padding-bottom: 10px;
   }
-
   .sr-nav-clients {
-    min-height: calc(3 * var(--nav-height));
+    display: flex;
+    min-height: calc(3 * var(--nav-height) + 34px);
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+  /* 客户端多了在这里滚动，上下两头各淡出一小段。 */
+  .sr-nav-clients .sr-nav-group {
+    min-height: 0;
+    flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgb(var(--border-strong) / 0.7) transparent;
+    padding-block: 2px 8px;
+    mask-image: linear-gradient(transparent, #000 4px, #000 calc(100% - 10px), transparent);
+  }
+  .sr-nav-clients .sr-nav-group::-webkit-scrollbar {
+    width: 8px;
+  }
+  .sr-nav-clients .sr-nav-group::-webkit-scrollbar-thumb {
+    border-width: 2px;
+  }
+  .sr-nav-caption {
+    display: flex;
+    height: 34px;
+    flex-shrink: 0;
+    align-items: flex-end;
+    justify-content: space-between;
+    overflow: hidden;
+    padding: 0 20px 5px;
+    color: rgb(var(--text-muted));
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .sr-sidebar[data-collapsed="true"] .sr-nav-caption {
+    height: 12px;
+    visibility: hidden;
   }
 
   .sr-nav-item {
+    --row-tint: 0%;
     position: relative;
     display: flex;
     width: 100%;
     height: var(--nav-height);
     flex-shrink: 0;
     align-items: center;
-    gap: 8px;
-    padding-inline: var(--nav-inset);
-    color: rgb(var(--text-secondary));
+    gap: 9px;
+    border-radius: 8px;
+    padding-inline: 8px 10px;
+    color: rgb(var(--text-primary));
+    font-size: 13.5px;
     text-align: left;
     white-space: nowrap;
-    transition: color 120ms ease;
+    transition: background-color 140ms ease;
   }
   .sr-nav-item:hover {
-    color: rgb(var(--text-primary));
+    --row-tint: 4.5%;
+    background: rgb(var(--text-primary) / 0.045);
   }
   .sr-nav-item:focus-visible {
     outline-offset: -2px;
   }
   .sr-nav-item[aria-current="page"] {
-    color: rgb(var(--text-primary));
-    font-weight: 700;
+    --row-tint: 9%;
+    background: transparent;
+    font-weight: 600;
+  }
+  .sr-nav-item > :not(.sr-nav-mark) {
+    position: relative;
   }
   .sr-sidebar[data-collapsed="true"] .sr-nav-item {
     justify-content: center;
+    padding-inline: 0;
   }
-  /* 当前页的标记。独立一个元素，切页时由视图过渡把它移到新的一项。 */
+  /* 选中项的底色。独立一个元素，切页时由视图过渡把它移到新的一项。 */
   .sr-nav-mark {
     position: absolute;
-    inset-block: 0;
-    left: 0;
-    width: 6px;
-    background: rgb(var(--primary));
+    inset: 0;
+    border-radius: 8px;
+    background: rgb(var(--text-primary) / 0.09);
     view-transition-name: nav-pill;
+  }
+  .sr-nav-icon {
+    position: relative;
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  /* 页面的图标：彩色小方块上一个白色图形，和下面客户端自己的彩色图标放在一起才不突兀。 */
+  .sr-nav-tile {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border-radius: 6px;
+    background: linear-gradient(rgb(255 255 255 / 0.16), rgb(255 255 255 / 0)) rgb(var(--tint));
+    color: #fff;
+  }
+  /* 图标右上角的状态点：正在运行、出错、要处理。停着的不画。右下角是图标自己的终端/桌面小标记。 */
+  .sr-nav-dot {
+    position: absolute;
+    top: 0;
+    right: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    /* 外圈和这一行当前的底色一样，看起来是把图标切掉一角。 */
+    box-shadow: 0 0 0 2px color-mix(in srgb, rgb(var(--text-primary)) var(--row-tint), rgb(var(--window)));
+  }
+
+  .sr-chrome {
+    display: flex;
+    height: var(--chrome-height);
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 4px 14px;
+  }
+  .sr-chrome__button {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 9999px;
+    color: rgb(var(--text-secondary));
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .sr-chrome__button:hover {
+    background: rgb(var(--text-primary) / 0.07);
+    color: rgb(var(--text-primary));
+  }
+  .sr-chrome__search {
+    display: flex;
+    height: 32px;
+    min-width: 0;
+    max-width: 21rem;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    border-radius: 9999px;
+    background: rgb(var(--background));
+    box-shadow: var(--shadow-panel);
+    padding-inline: 12px 6px;
+    color: rgb(var(--text-secondary));
+    font-size: 13px;
+    transition: color 140ms ease;
+  }
+  .sr-chrome__search:hover {
+    color: rgb(var(--text-primary));
+  }
+  .sr-chrome__client {
+    display: inline-flex;
+    height: 32px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 7px;
+    border-radius: 9999px;
+    padding-inline: 11px;
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 140ms ease;
+  }
+  .sr-chrome__client:hover {
+    background: rgb(var(--text-primary) / 0.07);
   }
 
   .sr-page-header {
     display: grid;
     flex-shrink: 0;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: 6px 20px;
-    padding: 18px var(--workspace-inset) 14px;
-    border-bottom: 1px solid rgb(var(--border));
+    align-items: center;
+    gap: 14px 20px;
+    padding: 24px var(--page-inset-end, var(--page-inset)) 18px var(--page-inset);
   }
   .sr-page-header__text {
-    display: flex;
     min-width: 0;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 16px;
   }
-  .sr-page-header__text > p,
-  .sr-page-header__text > div {
-    min-width: 0;
-    flex: 1 1 18rem;
-  }
-  @media (max-width: 820px) {
+  @media (max-width: 760px) {
     .sr-page-header {
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  /* 页内一级切换接在标题下面，和页头共用底下那条线。 */
   .sr-page-header__tabs {
     grid-column: 1 / -1;
     min-width: 0;
-    margin-bottom: -14px;
-  }
-  .sr-page-header__tabs .sr-tabs {
-    border-bottom: 0;
   }
 
   .sr-title {
-    font-family: Barlow, "SynaRoute Han", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    font-size: 27px;
-    font-weight: 900;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
+    overflow: hidden;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 1.25;
+    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* 应用图标的底：白色圆角方块，一圈极淡的边。圆角按大小取，看着是同一种形状。 */
+  .sr-app-tile {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 23%;
+    background: rgb(var(--surface));
+    box-shadow: inset 0 0 0 1px rgb(var(--text-primary) / 0.09);
+    color: rgb(var(--text-primary));
   }
 
   .sr-page-body {
     container: page-body / inline-size;
-    padding: 20px var(--workspace-inset) 32px;
+    padding: 2px var(--page-inset-end, var(--page-inset)) 40px var(--page-inset);
+  }
+
+  /* 页面的滚动区。滚动条的位置一直留着，出不出现滚动条，正文的右边缘都和页头对齐。 */
+  .sr-scroll {
+    --page-inset: max(var(--workspace-inset), calc((100% + var(--scrollbar) - 74rem) / 2));
+    --page-inset-end: calc(var(--page-inset) - var(--scrollbar));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  /* 正文自己就是滚动区时，百分比按外层的宽度算，本来就包括滚动条。 */
+  .sr-page-body.sr-scroll {
+    --page-inset: max(var(--workspace-inset), calc((100% - 74rem) / 2));
+  }
+
+  /* 浮在页面底部的操作栏：有东西要保存、勾选了会话时才出现，内容从它下面滚过去。 */
+  .sr-dock {
+    position: sticky;
+    z-index: 10;
+    bottom: 16px;
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 20px auto 0;
+    border-radius: 24px;
+    background: rgb(var(--surface-overlay) / 0.82);
+    backdrop-filter: blur(20px) saturate(1.8);
+    box-shadow: 0 0 0 1px rgb(var(--text-primary) / 0.07), var(--shadow-raised);
+    padding: 8px 20px 8px 8px;
   }
 }
 
 /* ---- 页面里的区块 ---- */
 @layer components {
-  /* 区块名在左，内容在右；上边一条线把它和前一块分开。窄的时候上下排。 */
+  /* 分组：灰底的圆角块。页面里只有这一层，块里不再放块。 */
+  .sr-group,
+  .sr-fold {
+    border-radius: 12px;
+    background: rgb(var(--group));
+  }
+  /* 一节：标题和它的操作写在页面上，内容是下面的一个分组。 */
   .sr-section {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px 32px;
-    padding-block: 20px 24px;
-    border-top: 1px solid rgb(var(--border-strong) / 0.55);
     scroll-margin-top: 0;
   }
-  .sr-section:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
   .sr-section:focus-visible {
-    outline-offset: 4px;
+    outline-offset: 6px;
+    border-radius: 4px;
+  }
+  .sr-section__head {
+    display: flex;
+    min-height: 28px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+    margin-bottom: 8px;
   }
   .sr-section__title {
-    font-size: 15px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.008em;
     line-height: 1.45;
   }
-  @container page-body (min-width: 44rem) {
-    .sr-section:not(.sr-section--wide) {
-      grid-template-columns: 9rem minmax(0, 1fr);
-    }
+  :is(.sr-section, .sr-fold) + :is(.sr-section, .sr-fold) {
+    margin-top: 26px;
+  }
+  .sr-fold + .sr-fold {
+    margin-top: 10px;
   }
 
-  /* 默认收起的区块：标题那一行整行都能点开。 */
+  /* 设置里的一行。上下两行之间一条细线，从文字的左边起，到分组的右边止。 */
+  .sr-setting {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 20px;
+  }
+  .sr-setting + .sr-setting {
+    margin-top: 13px;
+    border-top: 1px solid rgb(var(--border));
+    padding-top: 13px;
+  }
+
+  /* 一行开头的彩色圆图标：里面是白色图形。 */
+  .sr-dot-icon {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 50%;
+    color: #fff;
+  }
+
+  /* 默认收起的一块：标题那一行整行都能点开。 */
   .sr-fold {
-    border-top: 1px solid rgb(var(--border-strong) / 0.55);
+    padding-inline: 16px;
   }
   .sr-fold > summary {
-    padding-block: 14px;
+    margin-inline: -16px;
+    border-radius: 12px;
+    padding: 12px 16px;
     cursor: pointer;
-    font-size: 15px;
-    font-weight: 700;
+    font-size: 14px;
+    font-weight: 600;
     line-height: 1.45;
   }
-  .sr-fold--first {
-    border-top: 0;
-  }
-  .sr-fold--first > summary {
-    padding-top: 0;
+  .sr-fold > summary:focus-visible {
+    outline-offset: -2px;
   }
   .sr-fold > :not(summary):last-child {
-    padding-bottom: 24px;
+    padding-bottom: 16px;
   }
 
   /* 一行一项的列表：项与项之间一条细线。 */
@@ -435,14 +653,64 @@
     border-top: 1px solid rgb(var(--border));
   }
 
+  /* 一行一条的长列表（日志）：直接写在页面上，指着的一行铺一层底色，两头比正文各宽一点。 */
+  .sr-lines {
+    margin-inline: -10px;
+  }
+  .sr-lines > * {
+    position: relative;
+    border-radius: 10px;
+    transition: background-color 140ms ease;
+  }
+  .sr-lines > :hover {
+    background: rgb(var(--group));
+  }
+  .sr-lines > * + *::before {
+    position: absolute;
+    top: 0;
+    right: 10px;
+    left: 10px;
+    border-top: 1px solid rgb(var(--border));
+    content: "";
+  }
+  .sr-lines > :hover::before,
+  .sr-lines > :hover + *::before {
+    border-top-color: transparent;
+  }
+
+  /* 一条提醒。底色是实的：半透明的颜色叠在灰底上会发浑。 */
+  .sr-band {
+    --band: var(--info);
+    border-radius: 12px;
+    background: linear-gradient(rgb(var(--band) / 0.1), rgb(var(--band) / 0.1)), rgb(var(--background));
+    color: rgb(var(--text-primary));
+  }
+  .sr-band--success {
+    --band: var(--success);
+  }
+  .sr-band--danger {
+    --band: var(--danger);
+  }
+  .sr-band--warning {
+    background: rgb(var(--warning-soft));
+  }
+
+  /* 要逐字核对或复制的内容：配置、命令、请求正文。 */
+  .sr-code {
+    border-radius: 9px;
+    background: rgb(var(--text-primary) / 0.05);
+    padding: 10px 12px;
+  }
+
   .sr-control {
-    border: 1px solid rgb(var(--border-strong));
+    border: 1px solid rgb(var(--border-strong) / 0.38);
+    border-radius: 9px;
     background: rgb(var(--surface));
     color: rgb(var(--text-primary));
-    transition: border-color 120ms ease;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .sr-control:hover:not(:disabled) {
-    border-color: rgb(var(--text-secondary));
+    border-color: rgb(var(--border-strong) / 0.8);
   }
   .sr-control:is([aria-invalid="true"], [aria-invalid="true"]:hover:not(:disabled)) {
     border-color: rgb(var(--danger));
@@ -450,36 +718,57 @@
   /* 后一种是「大输入框 + 底下一排按钮」拼成的一个框。 */
   .sr-control:is(:focus-visible, :has(> textarea:focus-visible)) {
     border-color: rgb(var(--primary));
-    outline: 2px solid rgb(var(--primary));
+    outline: 3px solid rgb(var(--primary) / 0.22);
     outline-offset: 0;
   }
+  .sr-control::placeholder {
+    color: rgb(var(--text-muted));
+  }
+  .sr-control:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+  select.sr-control {
+    appearance: none;
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2385858E' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
+    background-position: right 9px center;
+    background-repeat: no-repeat;
+    text-overflow: ellipsis;
+  }
 
-  /* 单选：页内标签、筛选、方案切换都用这一种。选中 = 墨色加粗 + 底下一段亮起的轨道。 */
+  /* 分段控件：几选一，选中的一段浮在灰槽上。 */
   .sr-tabs {
-    display: flex;
+    display: inline-flex;
+    max-width: 100%;
     flex-wrap: wrap;
-    gap: 0 22px;
-    border-bottom: 1px solid rgb(var(--border));
+    gap: 2px;
+    border-radius: 17px;
+    background: rgb(var(--text-primary) / 0.065);
+    padding: 3px;
   }
   .sr-tab {
     display: inline-grid;
-    min-height: 34px;
+    min-height: 28px;
     align-content: center;
     justify-items: center;
-    margin-bottom: -1px;
-    border-bottom: 3px solid transparent;
-    padding-top: 3px;
+    border-radius: 9999px;
+    padding-inline: 14px;
     color: rgb(var(--text-secondary));
+    font-size: 13px;
     white-space: nowrap;
-    transition: color 120ms ease;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
   }
   .sr-tab:hover:not(:disabled) {
     color: rgb(var(--text-primary));
   }
   .sr-tab:is([aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [aria-current="page"], :has(:checked)) {
-    border-bottom-color: rgb(var(--primary));
+    background: rgb(var(--surface));
+    box-shadow: var(--shadow-control);
     color: rgb(var(--text-primary));
-    font-weight: 700;
+    font-weight: 600;
+  }
+  .dark .sr-tab:is([aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [aria-current="page"], :has(:checked)) {
+    background: rgb(var(--border-strong) / 0.42);
   }
   .sr-tab:is(:disabled, [aria-disabled="true"]) {
     cursor: default;
@@ -495,8 +784,32 @@
     height: 0;
     overflow: hidden;
     content: attr(data-label);
-    font-weight: 700;
+    font-weight: 600;
     visibility: hidden;
+  }
+  .sr-tab[data-icon]::after {
+    padding-left: 20px;
+  }
+  /* 筛选用的一排胶囊：项目多、会换行时用它。 */
+  .sr-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sr-chips .sr-tab {
+    background: rgb(var(--text-primary) / 0.06);
+    padding-inline: 13px;
+  }
+  .sr-chips .sr-tab:hover:not(:disabled) {
+    background: rgb(var(--text-primary) / 0.1);
+  }
+  .sr-chips .sr-tab:is([aria-pressed="true"], [aria-pressed="true"]:hover:not(:disabled)) {
+    background: rgb(var(--primary) / 0.13);
+    box-shadow: none;
+    color: rgb(var(--primary-text));
+  }
+  .dark .sr-chips .sr-tab[aria-pressed="true"] {
+    background: rgb(var(--primary) / 0.28);
   }
 
   .sr-table {
@@ -510,166 +823,494 @@
   }
   /* 写在 :where 里，单个格子上的工具类（加粗、对齐、留白）才盖得过这里。 */
   .sr-table :where(thead th) {
-    padding: 0 12px 6px 0;
-    border-bottom: 2px solid rgb(var(--text-primary));
-    color: rgb(var(--text-secondary));
-    font-weight: 400;
+    padding: 0 14px 8px 0;
+    border-bottom: 1px solid rgb(var(--border));
+    color: rgb(var(--text-muted));
+    font-size: 12px;
+    font-weight: 500;
     white-space: nowrap;
   }
   .sr-table :where(tbody :is(th, td)) {
-    padding: 9px 12px 9px 0;
+    padding: 11px 14px 11px 0;
     border-bottom: 1px solid rgb(var(--border));
     font-weight: 400;
     vertical-align: top;
+  }
+  .sr-table :where(tbody:last-child tr:last-child > :is(th, td)) {
+    border-bottom: 0;
   }
   .sr-table :where(:is(th, td):last-child) {
     padding-right: 0;
   }
 
-  /* 加载中的占位：还没通车的轨道，不闪。 */
+  /* 加载中的占位，不闪。 */
   .sr-placeholder {
-    height: 8px;
-    background: rgb(var(--rail));
+    height: 10px;
+    border-radius: 9999px;
+    background: rgb(var(--fill));
   }
 
   .sr-overlay {
     /* 弹窗写在带 space-y 的容器里时会被加上外边距，遮罩顶上就空出一条。 */
     margin: 0 !important;
+    background: rgb(var(--scrim) / 0.32);
+  }
+  .dark .sr-overlay {
     background: rgb(var(--scrim) / 0.55);
   }
   /**
    * 弹窗入场用 `@starting-style`（WebView2 原生支持），不用声明关键帧。
    * 退场是瞬时的，这是有意的：React 会立刻卸载节点，要让它渐隐就得改每个弹窗的开关状态机。
    */
+  .sr-dialog,
+  .sr-drawer {
+    /* 弹窗自己的底色比页面高一档，里面的分组也跟着换一档，深色下才看得出来。 */
+    --group: var(--dialog-group);
+  }
   .sr-dialog {
-    border: 1px solid rgb(var(--border-strong));
+    border-radius: 18px;
     background: rgb(var(--surface-overlay));
-    box-shadow: var(--shadow-dialog);
-    transition: opacity 140ms ease, transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 0 0 1px rgb(var(--text-primary) / 0.06), var(--shadow-dialog);
+    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  /* 从右边滑出的编辑抽屉：和页面面板一样是一块圆角的板，离窗口边留一点空。 */
+  .sr-drawer {
+    display: flex;
+    width: min(568px, calc(100vw - 16px));
+    height: calc(100% - 16px);
+    flex-direction: column;
+    margin: 8px;
+    overflow: hidden;
+    border-radius: 14px;
+    background: rgb(var(--surface-overlay));
+    box-shadow: 0 0 0 1px rgb(var(--text-primary) / 0.06), var(--shadow-dialog);
+    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
   }
   @starting-style {
     .sr-dialog {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(8px) scale(0.985);
+    }
+    .sr-drawer {
+      opacity: 0;
+      transform: translateX(28px);
     }
   }
 }
 
-/* ---- 线路图 ---- */
+/* ---- 客户端页和总览 ---- */
 @layer components {
-  /* 总览里一个客户端一行：左边站名，右边它的线路。 */
-  .sr-route {
+  /* 客户端页顶上：图标、名字、开没开、地址、先走哪条 Key。固定在上面，列表在它下面滚动。 */
+  .sr-client-head {
+    flex-shrink: 0;
+    padding: 22px var(--page-inset) 14px;
+  }
+  /* 名字下面的一排事实：小字写是什么，下面是值，之间用竖线隔开。 */
+  .sr-facts {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 10px 0;
+  }
+  .sr-fact {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px 20px;
-    padding-block: 16px 14px;
+    min-width: 0;
+    align-content: center;
+    border-left: 1px solid rgb(var(--border));
+    padding-inline: 15px;
+    text-align: left;
+  }
+  .sr-fact:last-child {
+    padding-right: 0;
+  }
+  .sr-fact:first-child {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .sr-fact__label {
+    color: rgb(var(--text-secondary));
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .sr-fact__value {
+    display: flex;
+    min-width: 0;
+    height: 24px;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* 固定的页头下面滚动的那一块：最上面一小段渐隐，内容不是被一刀切断。 */
+  .sr-client-scroll {
+    mask-image: linear-gradient(to bottom, transparent, #000 12px);
+  }
+
+  /*
+   * 一条 Key 一行：次序、图标、内容、余额、操作。五栏的宽度整列共用，各行对得齐；
+   * 没有一条开余额查询时那一栏自己收掉。行与行之间的细线从名字的左边起。
+   */
+  .sr-key-list {
+    --order: 48px;
+    display: grid;
+    margin-inline: -8px -10px;
+    grid-template-columns: var(--order) 54px minmax(0, 1fr) auto auto;
+  }
+  /* 只有一条的时候没有次序可排，那一栏不占地方。 */
+  .sr-key-list[data-single] {
+    --order: 8px;
+  }
+  .sr-key-list[data-single] .sr-key__order {
+    visibility: hidden;
+  }
+  .sr-key-list > *,
+  .sr-key {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  .sr-key {
+    position: relative;
+    border-radius: 14px;
+    padding: 13px 10px 13px 8px;
+    transition: background-color 140ms ease;
+  }
+  .sr-key:hover,
+  .sr-key:focus-within {
+    background: rgb(var(--group));
+  }
+  .sr-key-list > * + * > .sr-key::before {
+    position: absolute;
+    top: 0;
+    right: 10px;
+    left: calc(var(--order) + 54px);
     border-top: 1px solid rgb(var(--border));
+    content: "";
   }
-  .sr-route:first-child {
-    padding-top: 0;
-    border-top: 0;
+  /* 指着的一行和它的下一行之间不画线，底色已经把它们分开了。 */
+  .sr-key-list > *:is(:hover, :focus-within) > .sr-key::before,
+  .sr-key-list > *:is(:hover, :focus-within) + * > .sr-key::before {
+    border-top-color: transparent;
   }
-  @container page-body (min-width: 40rem) {
-    .sr-route {
-      grid-template-columns: 9rem minmax(0, 1fr);
+  /* 次序平时是数字，指针移上来换成拖动把手和上下按钮。 */
+  .sr-key__order {
+    position: relative;
+    display: grid;
+    width: 24px;
+    place-items: center;
+  }
+  .sr-key__number {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border-radius: 50%;
+    color: rgb(var(--text-secondary));
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 请求现在走的那一条。 */
+  .sr-key[data-lit] .sr-key__number {
+    background: rgb(var(--primary-solid));
+    color: rgb(var(--primary-foreground));
+    font-size: 13px;
+  }
+  .sr-key[data-blocked] .sr-key__number {
+    background: rgb(var(--danger) / 0.12);
+    color: rgb(var(--danger-text));
+    font-size: 13px;
+  }
+  .sr-key__sort {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  .sr-key:is(:hover, :focus-within) .sr-key__sort {
+    opacity: 1;
+  }
+  .sr-key:is(:hover, :focus-within) .sr-key__number {
+    opacity: 0;
+  }
+  /* 「设为主 Key」指着这一行才出现，靠右。放不下时收短的是名字：状态始终看得全，也不会多出一行。 */
+  .sr-key__primary {
+    display: none;
+    flex-shrink: 0;
+    order: 1;
+    height: 24px;
+    margin: 0 -14px 0 auto;
+    padding-inline: 7px;
+    border-radius: 9999px;
+    background: rgb(var(--fill));
+    color: rgb(var(--text-primary));
+    font-weight: 500;
+    transition: background-color 140ms ease;
+  }
+  .sr-key__primary:hover {
+    background: color-mix(in srgb, rgb(var(--text-primary)) 6%, rgb(var(--fill)));
+  }
+  .sr-key:is(:hover, :focus-within) .sr-key__primary {
+    display: block;
+  }
+  .sr-key__balance {
+    display: grid;
+    grid-column: 4;
+    align-self: center;
+    justify-items: end;
+    padding-left: 18px;
+    color: rgb(var(--text-secondary));
+    font-size: 12px;
+  }
+  /* 还剩多少额度的细条。 */
+  .sr-key__meter {
+    display: block;
+    width: 100%;
+    height: 4px;
+    margin-block: 3px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: rgb(var(--text-primary) / 0.1);
+  }
+  .sr-key__meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+  }
+  .sr-key__actions {
+    display: flex;
+    grid-column: 5;
+    align-items: center;
+    align-self: center;
+    padding-left: 16px;
+  }
+  .sr-key__actions > [role="switch"] {
+    margin-left: 8px;
+  }
+  /* 窄的时候余额排到名字那一栏下面，成一行。 */
+  @container page-body (max-width: 46rem) {
+    .sr-key-list {
+      grid-template-columns: var(--order) 54px minmax(0, 1fr) auto;
+    }
+    .sr-key__actions {
+      grid-column: 4;
+    }
+    .sr-key__balance {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 12px;
+      grid-column: 3 / -1;
+      grid-row: 2;
+      padding: 2px 0 0;
+    }
+    .sr-key__meter {
+      width: 80px;
+    }
+  }
+  /* macOS 11 和 12 的系统网页组件不认 subgrid 和 @container：每行自己分栏，窄的时候看窗口宽度。 */
+  @supports not (grid-template-columns: subgrid) {
+    .sr-key-list > * {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sr-key {
+      grid-template-columns: var(--order) 54px minmax(0, 1fr) auto auto;
+    }
+    @media (max-width: 1010px) {
+      .sr-key {
+        grid-template-columns: var(--order) 54px minmax(0, 1fr) auto;
+      }
+      .sr-key__actions {
+        grid-column: 4;
+      }
+      .sr-key__balance {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 12px;
+        grid-column: 3 / -1;
+        grid-row: 2;
+        padding: 2px 0 0;
+      }
+      .sr-key__meter {
+        width: 80px;
+      }
     }
   }
 
-  .sr-strip {
-    position: relative;
-    /* 右端一直通到窗口边缘 */
-    margin-right: calc(-1 * var(--workspace-inset));
-    overflow: hidden;
-  }
-  .sr-strip svg {
-    display: block;
-    width: 100%;
-  }
-  .sr-strip > ol {
+  /* 几个数字并排：左上角彩色圆图标，右上角数字，下面写它是什么。 */
+  .sr-metrics {
     display: grid;
-    padding-right: var(--workspace-inset);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
   }
-  .sr-strip li {
+  @container page-body (max-width: 34rem) {
+    .sr-metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .sr-metric {
+    display: grid;
     min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    gap: 7px 10px;
+    border-radius: 14px;
+    background: rgb(var(--group));
+    padding: 12px 16px 12px 12px;
   }
-  .sr-strip li:not(:last-child) {
-    padding-right: 8px;
+  .sr-metric__icon {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    grid-area: 1 / 1;
+    align-self: center;
+    place-items: center;
+    border-radius: 50%;
+    color: #fff;
+  }
+  .sr-metric__value {
+    grid-area: 1 / 2;
+    align-self: center;
+    font-size: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 32px;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  @container page-body (max-width: 44rem) {
+    .sr-metric__value {
+      font-size: 20px;
+      line-height: 28px;
+    }
+  }
+  .sr-metric__label {
+    grid-area: 2 / 1 / auto / -1;
+    padding-left: 3px;
+    color: rgb(var(--text-secondary));
+    font-size: 13px;
+    font-weight: 500;
+  }
+  /* 没有图标的：先写是什么，数字在下面。 */
+  .sr-metric:not(:has(> .sr-metric__icon)) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    padding: 13px 16px;
+  }
+  .sr-metric:not(:has(> .sr-metric__icon)) .sr-metric__label {
+    grid-area: 1 / 1;
+    padding-left: 0;
+  }
+  .sr-metric:not(:has(> .sr-metric__icon)) .sr-metric__value {
+    grid-area: 2 / 1;
+    text-align: left;
   }
 
-  /* 客户端页：页头下面的状态条。 */
-  .sr-client-bar {
-    display: flex;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 26px;
-    padding: 8px var(--workspace-inset);
-    border-bottom: 1px solid rgb(var(--border));
-  }
-  /* 「Key 使用顺序」和「代理活跃请求」同一行；请求表展开后占满下面整行。 */
-  .sr-keys-head {
+  /* 总览里的全部客户端：图标、名字、状态，不画框。 */
+  .sr-clients {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    column-gap: 24px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px 6px;
+    margin-inline: -8px;
   }
-  .sr-keys-head > [data-active-requests] {
-    display: contents;
+  @container page-body (max-width: 44rem) {
+    .sr-clients {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
-  .sr-keys-head > [data-active-requests] > :not(button) {
+  @container page-body (min-width: 66rem) {
+    .sr-clients {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+  .sr-client-tile {
+    display: flex;
     min-width: 0;
-    grid-column: 1 / -1;
+    align-items: center;
+    gap: 11px;
+    border-radius: 12px;
+    padding: 8px;
+    text-align: left;
+    transition: background-color 140ms ease;
   }
-  /* 一条 Key 一行：排序把手、线路、内容。行与行之间的线不穿过线路。 */
-  .sr-key-card {
+  .sr-client-tile:hover {
+    background: rgb(var(--surface-hover));
+  }
+
+  /* 一个客户端的 Key，按使用顺序从左到右，用短线连起来。 */
+  .sr-steps {
+    display: grid;
+    grid-auto-columns: minmax(0, 260px);
+    grid-auto-flow: column;
+    gap: 18px;
+    margin-top: 14px;
+  }
+  .sr-step {
     position: relative;
     display: grid;
-    grid-template-columns: 24px 60px minmax(0, 1fr);
-    margin-left: -6px;
+    min-width: 0;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: center;
+    gap: 0 9px;
+    border-radius: 10px;
+    background: rgb(var(--surface));
+    padding: 8px 11px;
   }
-  .sr-key-card__body {
+  .sr-step + .sr-step::before {
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    width: 18px;
+    height: 2px;
+    margin-top: -1px;
+    background: rgb(var(--fill));
+    content: "";
+  }
+  .sr-step__order {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 20px;
-    padding-block: 18px 14px;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border-radius: 50%;
+    background: rgb(var(--text-primary) / 0.08);
+    color: rgb(var(--text-secondary));
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-  :not(:first-child) > .sr-key-card > .sr-key-card__body {
-    border-top: 1px solid rgb(var(--border));
-    padding-top: 17px;
+  .sr-step[data-lit] {
+    background: linear-gradient(rgb(var(--primary) / 0.12), rgb(var(--primary) / 0.12)) rgb(var(--surface));
+  }
+  .dark .sr-step[data-lit] {
+    background: linear-gradient(rgb(var(--primary) / 0.24), rgb(var(--primary) / 0.24)) rgb(var(--surface));
+  }
+  .sr-step[data-lit] > .sr-step__order {
+    background: rgb(var(--primary-solid));
+    color: rgb(var(--primary-foreground));
+  }
+  /* 现在走不通的那一条。 */
+  .sr-step[data-blocked] > .sr-step__order {
+    background: rgb(var(--danger) / 0.12);
+    color: rgb(var(--danger-text));
   }
 
   /* 两栏并排，窄的时候上下排。 */
   .sr-split {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px 36px;
+    gap: 26px;
+  }
+  .sr-split > .sr-section {
+    margin-top: 0;
   }
   @container page-body (min-width: 44rem) {
     .sr-split {
       grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     }
-  }
-  @container page-body (min-width: 38rem) {
-    .sr-split--even {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .sr-lit {
-    animation: synaroute-track-draw 480ms cubic-bezier(0.3, 0.7, 0.3, 1);
-  }
-  .sr-stopbar {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: synaroute-stop-drop 200ms cubic-bezier(0.3, 0.7, 0.3, 1);
-  }
-  /* 正在走的请求。只在真的有请求时渲染；路径和时长由组件写进行内样式。 */
-  .sr-train {
-    offset-rotate: auto;
-    animation: synaroute-train var(--run, 4s) linear infinite;
-  }
-  .sr-train--resting {
-    display: none;
   }
 }
 
@@ -728,7 +1369,7 @@
  * 入口统一在 `src/lib/motion.ts` 的 `startViewTransition()`（有一条硬规则
  * 盯着「不许绕过它」，理由见那个文件）。
  *
- * 只有两样东西会动：旧页面的快照淡出，侧栏的标记滑到新的一项。
+ * 只有两样东西会动：旧页面的快照淡出，侧栏选中项的底色滑到新的一项。
  *
  * 🔴 **root 不参与过渡，过渡层不接鼠标**。默认是整屏交叉淡化、整层盖在窗口上，
  * 动画期间点什么都没反应：连点两个导航，第二下直接丢掉。两条要一起写 ——
@@ -747,14 +1388,14 @@
   animation: synaroute-vt-out 160ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-/* 侧栏的标记是共享元素，浏览器自己把它从旧的一项移到新的一项。 */
+/* 侧栏选中项的底色是共享元素，浏览器自己把它从旧的一项移到新的一项。 */
 ::view-transition-group(nav-pill) {
   animation-duration: 220ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /**
- * 尊重系统「减少动态效果」：循环动画整段关掉，正在走的请求改成停在岔道上的一辆车。
+ * 尊重系统「减少动态效果」：循环动画整段关掉。
  *
  * 放在 @layer utilities **之外**：utilities 层内的媒体查询在某些 Tailwind
  * 版本下会被 layer 顺序影响优先级，放外面确保它一定能盖住上面的声明。
@@ -765,56 +1406,22 @@
 @media (prefers-reduced-motion: reduce) {
   .status-pulse::after,
   .status-shake,
-  .sr-lit,
-  .sr-stopbar {
+  .animate-spin {
     animation: none;
-  }
-  .sr-train {
-    display: none;
-    animation: none;
-  }
-  .sr-train--resting {
-    display: block;
   }
   .animate-in {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
   .sr-sidebar,
-  .sr-dialog {
+  .sr-dialog,
+  .sr-drawer {
     transition: none;
   }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
-  }
-}
-
-/* 轨道从左到右接通。路径带 pathLength="1"，长短都是同一组数值。 */
-@keyframes synaroute-track-draw {
-  from {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes synaroute-stop-drop {
-  from {
-    transform: scale(0.2);
-  }
-}
-
-@keyframes synaroute-train {
-  from {
-    offset-distance: 0%;
-  }
-  to {
-    offset-distance: 100%;
   }
 }
 

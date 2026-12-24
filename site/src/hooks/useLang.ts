@@ -9,9 +9,12 @@ export function useLang(): Lang {
   return isLang(lang) ? lang : DEFAULT_LANG;
 }
 
+/** 数字和后面的汉字单位之间用不换行的空格，「30 分钟」「11 个客户端」不会被拆到两行 */
+const joinUnits = (text: string) => text.replace(/(\d) (?=[\u4e00-\u9fff])/g, "$1\u00a0");
+
 export function useT(): TFunc {
   const lang = useLang();
-  return useCallback<TFunc>((key, vars) => translate(lang, key, vars), [lang]);
+  return useCallback<TFunc>((key, vars) => joinUnits(translate(lang, key, vars)), [lang]);
 }
 
 /** 站内路径加上语言前缀：`download` → `/zh/download`，空串 → `/zh` */

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { solidButton } from "@/components/ui/Button";
 
 /**
  * 让一次渲染异常只毁掉正文，不毁掉整个网站。
@@ -28,7 +29,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
     if (!this.state.error) return this.props.children;
     // 这一屏不能依赖可能已经出错的东西：文案不走词条，「返回首页」用普通链接而不是路由
     return (
-      <div className="wrap py-20">
+      <div className="wrap page">
         <h1 className="title-page">
           这一页没能显示出来
           <br />
@@ -43,7 +44,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="bg-primary-solid px-6 py-3 font-bold text-primary-foreground"
+            className={solidButton}
           >
             刷新 / Refresh
           </button>

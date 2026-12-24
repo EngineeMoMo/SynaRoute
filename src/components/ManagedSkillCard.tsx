@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { LoaderCircle, Trash2 } from "lucide-react";
+import { LoaderCircle, Trash2, Download } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Meta } from "@/components/ui/Meta";
@@ -50,7 +50,7 @@ export function ManagedSkillCard({ skill, roots, selected, busy, updateAvailable
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {skill.readmeUrl && <Button size="sm" variant="ghost" disabled={busy} onClick={onReadme}>{t("skills.readme")}</Button>}
-        <SkillActionButton activity={`export:${skill.id}`} size="sm" variant="ghost" disabled={busy} onClick={onExport} title={t("skills.desktopExportHint")}>{t("skills.desktopExport")}</SkillActionButton>
+        <SkillActionButton activity={`export:${skill.id}`} size="sm" variant="ghost" disabled={busy} onClick={onExport} title={t("skills.desktopExportHint")}><Download size={14} aria-hidden />{t("skills.desktopExport")}</SkillActionButton>
         {skill.source && <SkillActionButton activity={`update:${skill.id}`} size="sm" variant="outline" disabled={busy || skill.localModified} onClick={onUpdate}>{t("skills.update")}</SkillActionButton>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={onUninstall} aria-label={`${t("skills.uninstall")} ${skill.name}`} title={t("skills.uninstall")} className="px-2 hover:text-danger"><Trash2 size={15} /></Button>
       </div>

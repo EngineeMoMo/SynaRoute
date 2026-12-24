@@ -14,25 +14,25 @@ const ITEMS = [
 export function Faq() {
   const t = useT();
   return (
-    <section aria-labelledby="faq-title" className="border-t border-border">
-      <div className="wrap grid gap-x-16 gap-y-8 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:py-24">
-        <h2 id="faq-title" className="title-section">
-          {t("faq.heading")}
-        </h2>
-        <div className="border-t border-border">
-          {ITEMS.map(({ questionKey, answerKey }) => (
-            <details key={questionKey} className="group border-b border-border">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-4 text-lg font-bold [&::-webkit-details-marker]:hidden">
-                {t(questionKey)}
-                <Plus
-                  className="h-5 w-5 shrink-0 text-text-secondary transition-transform duration-200 group-open:rotate-45"
-                  aria-hidden="true"
-                />
-              </summary>
-              <p className="max-w-[44em] pb-5 leading-relaxed text-text-secondary">{t(answerKey)}</p>
-            </details>
-          ))}
-        </div>
+    <section aria-labelledby="faq-title" className="section wrap grid gap-x-20 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <h2 id="faq-title" className="title-section">
+        {t("faq.heading")}
+      </h2>
+      <div className="faq divide-y divide-border border-y border-border">
+        {ITEMS.map(({ questionKey, answerKey }) => (
+          <details key={questionKey} className="group">
+            <summary className="flex cursor-pointer items-center justify-between gap-6 py-6 font-title text-[1.25rem] font-semibold leading-snug tracking-[-0.012em] transition-colors hover:text-primary">
+              {t(questionKey)}
+              <Plus
+                size={22}
+                strokeWidth={1.8}
+                className="shrink-0 text-text-secondary transition-transform duration-300 group-open:rotate-45"
+                aria-hidden="true"
+              />
+            </summary>
+            <p className="-mt-1 max-w-[42em] pb-7 text-text-secondary">{t(answerKey)}</p>
+          </details>
+        ))}
       </div>
     </section>
   );

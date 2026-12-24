@@ -26,11 +26,11 @@ export const keyChatZh: Dict = {
 };
 export const keyChatEn: Dict = {
   "keyChat.title": "Single-Key conversation test",
-  "keyChat.scope": "Uses only this Key for plain text multi-turn chat, without image generation, tool calls, failover or Brain aggregation. Its enabled state, routing and health score do not change. The conversation stays in this window and is not saved locally; the logs keep only the result and usage.",
+  "keyChat.scope": "Uses only this key for plain text multi-turn chat, without image generation, tool calls, failover or Brain aggregation. Its enabled state, routing and health score do not change. The conversation stays in this window and is not saved locally; the logs keep only the result and usage.",
   "keyChat.model": "Model",
   "keyChat.modelNote": "Changing it clears the conversation",
-  "keyChat.modelPlaceholder": "Choose or type a model name, or one of this Key's exposed names",
-  "keyChat.missingSecret": "Configure this Key's credential in the editor first. If you use a master password, unlock the vault.",
+  "keyChat.modelPlaceholder": "Choose or type a model name, or one of this key's exposed names",
+  "keyChat.missingSecret": "Configure this key's credential in the editor first. If you use a master password, unlock the vault.",
   "keyChat.transcript": "Test conversation",
   "keyChat.empty": "Send a message to start the test. Later messages include the conversation so far.",
   "keyChat.you": "You",

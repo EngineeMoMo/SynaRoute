@@ -168,7 +168,7 @@ export function Combobox({
           id={listId}
           role="listbox"
           aria-label={ariaLabel ?? placeholder ?? emptyHint}
-          className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto border border-border-strong bg-surface-overlay py-1 shadow-elevated"
+          className="absolute z-20 mt-1.5 max-h-52 w-full overflow-y-auto rounded-[12px] border border-border bg-surface-overlay p-1.5 shadow-elevated"
         >
           {filtered.length === 0 ? (
             <div className="px-3 py-2 text-xs text-text-secondary">{emptyHint}</div>
@@ -183,7 +183,7 @@ export function Combobox({
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseMove={() => setCursor(i)}
                 onClick={() => commit(o)}
-                className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-mono text-xs text-text-primary ${
+                className={`flex w-full cursor-pointer items-center gap-2 rounded-[7px] px-2 py-1.5 text-left font-mono text-xs text-text-primary ${
                   i === cursor ? "bg-surface-hover" : ""
                 }`}
               >

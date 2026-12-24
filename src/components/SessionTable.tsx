@@ -69,7 +69,7 @@ export function SessionTable({
     <table className="sr-table">
       <thead className="sticky top-0 z-10 bg-background">
         <tr>
-          <th scope="col" className="w-7">{selectAll(pagePaths, t("sessions.selectPage"))}</th>
+          <th scope="col" className="w-9">{selectAll(pagePaths, t("sessions.selectPage"))}</th>
           <th scope="col">{t("sessions.colTitle")}</th>
           <th scope="col">{t("sessions.colProvider")}</th>
           <th scope="col">{t("sessions.colModel")}</th>
@@ -126,7 +126,7 @@ export function SessionTable({
                     ]} />
                   </td>
                   <td className="whitespace-nowrap">
-                    <code className={bad ? "text-danger" : undefined}>{r.provider || "—"}</code>
+                    <span className={bad ? "text-danger" : undefined}>{r.provider || "—"}</span>
                     {bad && <p className="text-danger">{t("sessions.mismatch")}</p>}
                   </td>
                   <td>

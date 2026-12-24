@@ -121,6 +121,12 @@ describe("i18n 结构判据", () => {
     expect(translate("en", "sessions.summaryMismatched", { n: "1,204" })).toBe("1,204 point elsewhere");
   });
 
+  it("中文里，值以汉字结尾就不留空格，以英文结尾才留", () => {
+    expect(translate("zh", "overview.todo.noKeys", { client: "Claude 桌面端" })).toBe("Claude 桌面端没有启用的 Key，请求会失败");
+    expect(translate("zh", "overview.todo.noKeys", { client: "Claude CLI" })).toBe("Claude CLI 没有启用的 Key，请求会失败");
+    expect(translate("en", "overview.todo.noKeys", { client: "桌面端" })).toBe("桌面端 has no enabled key, so requests fail");
+  });
+
   it("占位写法正确，两种语言用到的变量相同，也没有 key(s) 这种写法", () => {
     const { zh, en } = dictKeys();
     const names = (text: string) => [...new Set([...text.matchAll(/\{(\w+)[|}]/g)].map((m) => m[1]))].sort().join(",");

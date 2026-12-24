@@ -517,6 +517,7 @@ const pass = (name, detail) => console.log(`✅ ${name}${detail ? ` —— ${det
   // 必须三方同色的项。刻意**不比**阴影：两边浮层的种类不同。
   const SHARED = [
     "--background",
+    "--group",
     "--surface",
     "--surface-hover",
     "--border",
@@ -529,8 +530,7 @@ const pass = (name, detail) => console.log(`✅ ${name}${detail ? ` —— ${det
     "--primary-deep",
     "--primary-solid",
     "--primary-foreground",
-    "--rail",
-    "--go",
+    "--fill",
     "--success",
     "--success-text",
     "--warning",

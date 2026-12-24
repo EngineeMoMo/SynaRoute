@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, MessageSquare, X } from "lucide-react";
+import { Loader2, MessageSquare, X, Send, Square } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
@@ -155,8 +155,8 @@ export function KeyChatDialog({ provider, onClose }: { provider: ProviderKey; on
       <p className="min-w-0 flex-1 text-xs leading-relaxed text-text-secondary">{translate("keyChat.billing")}</p>
       <div className="flex shrink-0 gap-2">
         <Button size="sm" variant="ghost" disabled={busy || (!messages.length && !draft)} onClick={clear}>{translate("keyChat.clear")}</Button>
-        {busy ? <Button size="sm" variant="danger-outline" disabled={stopping} onClick={stop}>{translate("active.stop")}</Button>
-          : <Button size="sm" disabled={!draft.trim() || !model.trim() || !provider.hasSecret} onClick={() => void submit()}>{translate("keyChat.send")}</Button>}
+        {busy ? <Button size="sm" variant="danger-outline" disabled={stopping} onClick={stop}><Square size={13} aria-hidden />{translate("active.stop")}</Button>
+          : <Button size="sm" disabled={!draft.trim() || !model.trim() || !provider.hasSecret} onClick={() => void submit()}><Send size={13} aria-hidden />{translate("keyChat.send")}</Button>}
       </div>
     </DialogFooter>
   </DialogFrame>;

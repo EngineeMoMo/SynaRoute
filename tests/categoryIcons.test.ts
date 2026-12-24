@@ -38,15 +38,13 @@ describe("分类图标单一来源", () => {
 
   it("🔴 页头按 activeCategory 取图标，不再写死 logo", () => {
     const page = code(read("src", "pages", "CategoryPage.tsx"));
-    expect(page, "页头图标必须来自单一来源、按当前分类取").toContain(
-      "icon={CATEGORY_ICONS[activeCategory]}",
-    );
+    expect(page, "页头图标必须来自单一来源、按当前分类取").toMatch(/const Icon = CATEGORY_ICONS\[activeCategory\]/);
+    expect(page, "取来的图标必须画在页头里").toMatch(/<header[^>]*>(?:(?!<\/header>)[\s\S])*<Icon /);
     // Waypoints 是 SynaRoute 自己的 logo 字形 —— 页头三页共用它正是本次缺陷本体。
     expect(page, "页头不该再把 logo 字形直接当分类图标").not.toContain("Waypoints");
   });
 
-  // 命令面板不在这里：它只有文字，没有图标。
-  it("三个入口都从单一来源取，无人再抄私有映射", () => {
+  it("每个入口都从单一来源取，无人再抄私有映射", () => {
     for (const f of [
       ["src", "components", "Sidebar.tsx"],
       ["src", "components", "OnboardingWizard.tsx"],
@@ -56,6 +54,8 @@ describe("分类图标单一来源", () => {
         "CATEGORY_ICONS",
       );
     }
+    // 命令面板的图标和侧栏同一份：侧栏的客户端图标又来自 CATEGORY_ICONS。
+    expect(read("src", "components", "CommandPalette.tsx")).toMatch(/import \{[^}]*NAV_ICONS[^}]*\} from "@\/components\/Sidebar"/);
   });
 
   it("旧的分类图标字形不再散落在各入口里（否则又是一份会漂移的私有映射）", () => {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Archive, ArchiveRestore, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CodexSessionList, CodexSessionRow } from "@/types";
 import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
@@ -90,7 +91,7 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
       </label>
       <span className="ml-auto text-text-secondary" role="status">{t("sessions.filtered", { n: filteredTotal, total: data.stats.total })}</span>
     </div>
-    {pageGroups.length === 0 ? <div className="space-y-3 border-t border-border py-5">
+    {pageGroups.length === 0 ? <div className="sr-group space-y-3 px-4 py-3.5">
       <p>{t("sessions.noMatches")}</p>
       <Button variant="outline" size="sm" onClick={() => { setFilters({ ...defaultSessionFilters, archive: "all", source: "all" }); setPage(0); }}>
         {t("sessions.resetFilters")}
@@ -123,23 +124,23 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
       onArchive={(row) => onArchive([row.relPath], !row.archived)}
       onDelete={(row) => onDelete([row.relPath])}
     />}
-    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
       <span className="text-xs text-text-secondary">{t("sessions.page", { page: currentPage + 1, pages: pageCount, total: filteredTotal })}</span>
       <div className="flex items-center gap-2">
         <select aria-label={t("sessions.pageSize")} value={pageSize} className="sr-control h-8 px-2 text-xs"
           onChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }}>
           {[25, 50, 100].map((size) => <option key={size} value={size}>{t("sessions.perPage", { n: size })}</option>)}
         </select>
-        <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t("sessions.previous")}</Button>
-        <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>{t("sessions.next")}</Button>
+        <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={14} aria-hidden />{t("sessions.previous")}</Button>
+        <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>{t("sessions.next")}<ChevronRight size={14} aria-hidden /></Button>
       </div>
     </div>
     {/* 勾了才出现，贴在底部：列表很长时，勾完最后一条也不用滚回去找按钮。 */}
-    {picked.size > 0 && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border-strong bg-background py-3">
-      <span className="mr-2 font-bold">{t("sessions.selected", { n: picked.size })}</span>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], true)}>{t("sessions.archiveSelected")}</Button>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], false)}>{t("sessions.restoreSelected")}</Button>
-      <Button variant="danger-outline" size="sm" disabled={disabled} onClick={() => onDelete([...picked])}>{t("sessions.deleteSelected")}</Button>
+    {picked.size > 0 && <div className="sr-dock">
+      <span className="ml-1 mr-1 font-bold">{t("sessions.selected", { n: picked.size })}</span>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], true)}><Archive size={14} aria-hidden />{t("sessions.archiveSelected")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], false)}><ArchiveRestore size={14} aria-hidden />{t("sessions.restoreSelected")}</Button>
+      <Button variant="danger-outline" size="sm" disabled={disabled} onClick={() => onDelete([...picked])}><Trash2 size={14} aria-hidden />{t("sessions.deleteSelected")}</Button>
       <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onSelect([...picked], false)}>{t("sessions.clearSelection")}</Button>
       {hiddenSelected > 0 && <span className="w-full text-xs text-warning">{t("sessions.pickedHidden", { n: hiddenSelected })}</span>}
     </div>}

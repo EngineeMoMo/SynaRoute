@@ -36,4 +36,9 @@ const safe = renderMarkdown("[站内](/zh/docs) [站外](https://example.com/?a=
 assert.equal(safe.match(/<a /g)?.length, 4, `正常链接被误伤：${safe}`);
 assert.ok(safe.includes('href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"'), safe);
 
-console.log("[markdown] 原文里的标签和可疑链接都变成了普通文字，正常链接可用");
+const cell = renderMarkdown("| 字段 |\n| --- |\n| `env.CLAUDE_CODE_X` `mcp__a_b` `C:\\a\\b` `<i>_x</i>` |").html;
+for (const code of ["env.CLAUDE_<wbr>CODE_<wbr>X", "mcp__<wbr>a_<wbr>b", "C:\\a\\<wbr>b", "&lt;i&gt;_x&lt;/i&gt;"]) {
+  assert.ok(cell.includes(`<code>${code}</code>`), `表格里的代码没有标出换行的位置：${cell}`);
+}
+
+console.log("[markdown] 原文里的标签和可疑链接都变成了普通文字，正常链接可用，表格里的长代码能换行");

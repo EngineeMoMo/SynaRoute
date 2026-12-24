@@ -99,12 +99,12 @@ export function NativeEffortPanel({ category, workDir, autoFollowActive = false 
       "在这里启动独立的 Codex / Claude Code 会话，使用已有客户端的登录与配置。每次提问前选择客户端原生档位，模型保持不变；不会控制已经打开的官方窗口。工具可在工作目录内操作，需要审批时会显示请求。",
       "Start a separate Codex / Claude Code session using your CLI login and settings. Select native effort before each turn while keeping the model fixed. Existing client windows are not controlled. Tools can operate in the workspace; permission requests appear here.")}</p>
     {!view ? <fieldset disabled={busy || detecting} className="space-y-3 pt-4">
-      <p>{t("跟随当前分类：", "Current category: ")}{runtime === "codex" ? "Codex" : "Claude Code"}</p>
-      {category === "claude-desktop" && <p className="text-xs text-text-secondary">{t("此分类使用 Claude Code 启动独立原生会话，需要本机安装 Claude Code。", "This category uses Claude Code for independent native sessions; Claude Code must be installed.")}</p>}
+      <p>{t("跟随当前客户端：", "Current client: ")}{runtime === "codex" ? "Codex" : "Claude Code"}</p>
+      {category === "claude-desktop" && <p className="text-xs text-text-secondary">{t("这里用 Claude Code 启动独立原生会话，需要本机安装 Claude Code。", "Independent native sessions run in Claude Code here; Claude Code must be installed.")}</p>}
       <div role="status" className="space-y-1 break-all text-xs text-text-secondary">
         {detecting ? t("正在自动检测客户端和工作目录…", "Detecting client and workspace…") : <>
           <p>{executable ? `${t("客户端：", "Executable: ")}${executable}` : t("未找到客户端，请在下方补充可执行文件路径。", "Client not found. Specify its executable below.")}</p>
-          <p>{cwd ? `${t("工作目录：", "Workspace: ")}${cwd}` : t("当前分类尚无可用工作目录，请选择项目文件夹。", "No workspace configured for this category. Choose a project folder.")}</p>
+          <p>{cwd ? `${t("工作目录：", "Workspace: ")}${cwd}` : t("这个客户端还没有可用的工作目录，请选择项目文件夹。", "No workspace configured for this client. Choose a project folder.")}</p>
         </>}
       </div>
       <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setRefresh(n => n + 1)}>{t("重新检测", "Detect again")}</Button><Button variant="ghost" aria-expanded={manual} onClick={() => setManual(v => !v)}>{t("手动调整", "Manual settings")}</Button></div>
@@ -123,9 +123,9 @@ export function NativeEffortPanel({ category, workDir, autoFollowActive = false 
       <p className="text-xs text-text-secondary">{t("自动模式使用上方已保存的判断服务，把本次问题文本发送给它（云端可能收费）。Jev、Laya 或兼容接口均可；未配置、超时或不确定时使用回退档位。判断服务为 Laya 时只会把回退档位提高到 high，从不降低。关闭后无需判断服务。当前支持每轮开始前切换，不支持生成过程中切换。", "Auto mode sends the current task text to the saved judge above (cloud calls may cost money). Jev, Laya and compatible endpoints are optional; failures preserve fallback effort. With Laya as the judge, the fallback effort is only ever raised to high, never lowered. Switching occurs before each turn, not during generation.")}</p>
       <label className="block text-sm text-text-secondary">{t("任务", "Task")}<textarea className={cls} rows={4} value={prompt} disabled={busy || view.status === "closed"} onChange={e => setPrompt(e.target.value)} /></label>
       <div className="flex flex-wrap gap-2"><Button disabled={busy || !prompt.trim() || view.status === "closed"} onClick={() => void send()}>{busy ? t("正在执行…", "Running…") : t("发送到原生客户端", "Send to native client")}</Button><Button variant="outline" onClick={() => void close()}>{busy ? t("停止并关闭", "Stop and close") : t("关闭会话", "Close session")}</Button></div>
-      {view.approval && <div className="space-y-2 bg-warning/12 p-3"><p className="font-bold">{t("客户端请求工具授权", "Client requests tool permission")}</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(view.approval.request, null, 2)}</pre><div className="flex gap-2"><Button onClick={() => void approve(false)} variant="outline">{t("拒绝", "Deny")}</Button><Button onClick={() => void approve(true)}>{t("允许本次", "Allow once")}</Button></div></div>}
+      {view.approval && <div className="sr-band sr-band--warning space-y-2 p-3"><p className="font-bold">{t("客户端请求工具授权", "Client requests tool permission")}</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(view.approval.request, null, 2)}</pre><div className="flex gap-2"><Button onClick={() => void approve(false)} variant="outline">{t("拒绝", "Deny")}</Button><Button onClick={() => void approve(true)}>{t("允许本次", "Allow once")}</Button></div></div>}
       {view.decision && <p role="status" className="text-xs text-text-secondary">{view.decision}</p>}
-      {view.output && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words bg-surface p-3 text-sm">{view.output}</pre>}
+      {view.output && <pre className="sr-code max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">{view.output}</pre>}
     </div>}
     {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
   </details>;

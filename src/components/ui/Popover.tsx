@@ -98,7 +98,7 @@ export function PopoverPanel({ popover, role, label, className, children }: Popo
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cn(
-          "absolute top-full z-50 mt-1 border border-border-strong bg-surface-overlay shadow-elevated focus:outline-none",
+          "absolute top-full z-50 mt-1.5 rounded-[12px] border border-border bg-surface-overlay p-1.5 shadow-elevated focus:outline-none [&>:is([role=option],[role=menuitem])]:rounded-[7px]",
           className,
         )}
       >

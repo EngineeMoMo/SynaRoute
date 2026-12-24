@@ -1,6 +1,7 @@
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/useT";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, DialogTitle } from "@/components/ui/DialogFrame";
 
 /**
  * 保存失败的提示**弹窗**。
@@ -38,7 +39,7 @@ export function SaveErrorDialog({
       onClose={onClose}
     >
       <DialogHeader>
-        <h2 className={dialogTitle}>{t("editor.saveFailedTitle")}</h2>
+        <DialogTitle icon={AlertTriangle} tone="danger">{t("editor.saveFailedTitle")}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <p className="whitespace-pre-line break-words leading-relaxed">{error}</p>

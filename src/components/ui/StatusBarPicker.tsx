@@ -12,7 +12,7 @@ export interface StatusBarPickerOption {
 }
 
 /**
- * 状态条上的紧凑下拉选择器（UX#6 / UX#8）。
+ * 页头那排事实里能改的一项（UX#6 / UX#8）：上面小字写是什么，下面是现在的值，点开就能换。
  *
  * **为什么不复用 `ui/Combobox`**：那个组件是「文本输入 + 子串过滤 + allowCustom」，值即文本。
  * 主 Key 需要 `id → 显示名` 的映射，而 Key 名**允许重名**（KeyEditor 不校验唯一性），
@@ -47,7 +47,7 @@ export function StatusBarPicker({
    */
   title?: string;
   disabled?: boolean;
-  /** value 为空时显示的占位文本 */
+  /** value 为空时显示的文字，可以比菜单里那一项短 */
   placeholder?: string;
 }) {
   const menu = usePopover();
@@ -56,7 +56,7 @@ export function StatusBarPicker({
   // 找不到当前值时**照常显示原始字符串**而不是回退成占位符：
   // 那种情况多半是「配置里存着一个已失效的名字」，显示出来用户才知道要重选，
   // 静默显示成「自动」会让他以为自己没配过。
-  const display = current?.label ?? (value || placeholder || "—");
+  const display = value ? current?.label ?? value : placeholder ?? current?.label ?? "—";
 
   const pick = (v: string) => {
     menu.close();
@@ -64,7 +64,7 @@ export function StatusBarPicker({
   };
 
   return (
-    <div className="relative">
+    <div className="sr-fact relative">
       {/* 菜单展开时禁掉提示：否则提示框会浮在自己刚打开的选项列表上方挡住第一项。
           `content` 为空时 Tooltip 自身也不显示（见其 show()），故无 title 的调用方无副作用。 */}
       <Tooltip content={title} side="bottom" disabled={menu.open}>
@@ -75,16 +75,18 @@ export function StatusBarPicker({
           aria-haspopup="listbox"
           aria-expanded={menu.open}
           onClick={menu.toggle}
-          className="group flex max-w-[260px] items-center gap-1.5 py-1 text-xs text-text-secondary disabled:cursor-not-allowed disabled:opacity-50"
+          className="group/pick -mx-2 min-w-0 max-w-[240px] rounded-control px-2 text-left transition-colors duration-150 hover:bg-text-primary/[0.06] aria-expanded:bg-text-primary/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className="shrink-0">{label}</span>
-          <span className="truncate font-bold text-text-primary underline-offset-4 group-hover:underline">{display}</span>
-          <ChevronDown size={13} className="shrink-0" aria-hidden />
+          <span className="sr-fact__label block">{label}</span>
+          <span className="sr-fact__value">
+            <span className="truncate">{display}</span>
+            <ChevronDown size={14} className="shrink-0 text-text-secondary" aria-hidden />
+          </span>
         </button>
       </Tooltip>
 
       {menu.open && (
-        <PopoverPanel popover={menu} role="listbox" label={label} className="left-0 max-h-72 min-w-[220px] overflow-auto py-1">
+        <PopoverPanel popover={menu} role="listbox" label={label} className="left-0 max-h-72 min-w-[220px] overflow-auto">
           {options.length === 0 && (
             <div className="px-3 py-1.5 text-xs text-text-secondary">{emptyHint}</div>
           )}
@@ -96,8 +98,8 @@ export function StatusBarPicker({
               aria-selected={o.value === value}
               onClick={() => pick(o.value)}
               title={o.hint ? `${o.label}\n${o.hint}` : o.label}
-              className={`block w-full px-3 py-1.5 text-left text-xs transition-colors hover:bg-surface-hover focus:bg-surface-hover focus:outline-none ${
-                o.value === value ? "font-bold text-primary" : "text-text-primary"
+              className={`block w-full px-2.5 py-1.5 text-left text-xs hover:bg-surface-hover focus:bg-surface-hover focus:outline-none ${
+                o.value === value ? "font-medium text-primary" : "text-text-primary"
               }`}
             >
               <div className="truncate">{o.label}</div>

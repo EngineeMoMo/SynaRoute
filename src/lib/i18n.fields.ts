@@ -37,6 +37,7 @@ export const fieldsZh: Dict = {
   // tooltip 里必须点明「密钥要重新填」—— 否则用户会以为连密钥一起复制了，
   // 保存后转发报「未配置密钥」，而他不知道自己漏了一步。
   "key.duplicate": "复制这条 Key 的配置",
+  "key.deleteTitle": "删除「{name}」？",
   "key.duplicateHint": "除 API 密钥外全部沿用（密钥请重新填）",
   "key.copySuffix": "（副本）",
   "key.expandModels": "再显示 {n} 个模型",
@@ -72,6 +73,7 @@ export const fieldsEn: Dict = {
   "lanToken.confirmYes": "Yes, regenerate",
   "lanToken.hint": "Put it in the LAN client's API key field (or Authorization: Bearer). Local clients do not need it.",
   "key.duplicate": "Duplicate this key's settings",
+  "key.deleteTitle": "Delete “{name}”?",
   "key.duplicateHint": "Everything except the API key is carried over (enter the key again)",
   "key.copySuffix": " (copy)",
   "key.expandModels": "Show {n} more {n|model|models}",

@@ -23,11 +23,15 @@ export function CopyCommand({ command }: { command: string }) {
   };
 
   return (
-    <div className="flex items-stretch border-l-[6px] border-rail bg-surface">
-      <code ref={code} className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm">
+    <div className="flex items-center rounded-card bg-fill">
+      <code ref={code} className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap px-4 py-3.5 font-mono text-[0.875rem] text-text-primary">
         {command}
       </code>
-      <button type="button" onClick={copy} className="min-w-20 shrink-0 px-4 font-bold text-primary hover:underline">
+      <button
+        type="button"
+        onClick={copy}
+        className="mr-1.5 h-9 min-w-[4.5rem] shrink-0 rounded-[9px] bg-surface px-3 text-sm font-semibold text-text-primary shadow-control transition-colors hover:text-primary"
+      >
         <span aria-live="polite">{copied ? t("common.copied") : t("common.copy")}</span>
       </button>
     </div>

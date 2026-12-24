@@ -8,7 +8,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 import { InlineAlert } from "@/components/ui/InlineAlert";
-import { RefreshCw, X, Copy } from "lucide-react";
+import { Copy, RefreshCw, X } from "lucide-react";
 
 /**
  * 目标工具配置只读预览。
@@ -77,7 +77,7 @@ function ToolConfigPreviewPanel({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 {f.exists
-                  ? <pre className="max-h-64 overflow-auto bg-background p-3 font-mono leading-relaxed">{f.content || t("toolConfig.empty")}</pre>
+                  ? <pre className="sr-code max-h-64 overflow-auto font-mono leading-relaxed">{f.content || t("toolConfig.empty")}</pre>
                   : <p className="text-text-secondary">{t("toolConfig.fileMissingHint")}</p>}
               </section>
             ))}
@@ -101,7 +101,9 @@ export function ToolConfigPreviewButton() {
   const t = useT();
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)} title={t("toolConfig.title")}>{t("toolConfig.button")}</Button>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)} title={t("toolConfig.title")}>
+        {t("toolConfig.button")}
+      </Button>
       {open && <ToolConfigPreviewPanel onClose={() => setOpen(false)} />}
     </>
   );

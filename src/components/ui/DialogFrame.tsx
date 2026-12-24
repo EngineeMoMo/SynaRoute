@@ -1,4 +1,5 @@
 import { useRef, type ReactNode, type RefObject } from "react";
+import type { LucideIcon } from "lucide-react";
 import { useModalLayer } from "@/lib/useModalLayer";
 import { cn } from "@/lib/utils";
 
@@ -72,12 +73,28 @@ export function DialogFrame({
 /** 弹窗标题的字号；带关闭按钮、说明的标题区也用它。 */
 export const dialogTitle = "text-lg font-bold leading-snug text-text-primary";
 
+const markTones = {
+  primary: "bg-primary/12 text-primary",
+  success: "bg-success/12 text-success",
+  danger: "bg-danger/12 text-danger",
+};
+
+/** 带图标的标题：一眼看出这是说明、完成，还是要小心的事。 */
+export function DialogTitle({ id, icon: Icon, tone = "primary", children }: { id?: string; icon: LucideIcon; tone?: keyof typeof markTones; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span aria-hidden className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-[10px]", markTones[tone])}><Icon size={18} /></span>
+      <h2 id={id} className={cn(dialogTitle, "min-w-0 break-words")}>{children}</h2>
+    </div>
+  );
+}
+
 export function DialogHeader({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("flex shrink-0 items-start justify-between gap-3 px-6 pb-2 pt-5 [&>button]:-mt-1", className)}>{children}</div>;
 }
 
 export function DialogBody({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 py-3", className)}>{children}</div>;
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 py-3 last:pb-6", className)}>{children}</div>;
 }
 
 export function DialogFooter({ children, className }: { children: ReactNode; className?: string }) {

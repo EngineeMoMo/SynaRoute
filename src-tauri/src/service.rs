@@ -282,7 +282,7 @@ pub(crate) async fn set_lan_exposure(
                 *cat,
                 "error",
                 None,
-                &format!("按新的局域网设置重启代理失败（该分类现已停止，请手动启动）: {e}"),
+                &format!("按新的局域网设置重启代理失败（这个客户端的代理现已停止，请手动启动）: {e}"),
             ); failure = Some(e); },
         }
     }

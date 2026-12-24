@@ -36,7 +36,7 @@ function fixture(): RoutingOverview {
   };
 }
 function render() {
-  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn() }));
+  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenPolicies: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn() }));
 }
 
 beforeEach(() => { state.data = fixture(); state.failed = false; state.loading = false; state.activeRoutes.clear(); useStore.setState({ lang: "zh" }); });
@@ -79,57 +79,69 @@ describe("routing overview", () => {
         expect(graphics).not.toContain(name);
       }
       for (const key of ["nav.claude-cli", "nav.claude-desktop", "nav.codex"]) {
-        expect(html).toMatch(new RegExp(`<h2[^>]*><button[^>]*>${translate(lang, key)}</button></h2>`));
+        expect(html).toMatch(new RegExp(`<h2[^>]*>${translate(lang, key)}</h2>`));
       }
     }
   });
 
-  it("moves only the client with request activity, not idle listeners or stopped routes", () => {
-    const line = (html: string, key: string) => html.match(/<article[\s\S]*?<\/article>/g)!.find((row) => row.includes(`>${translate("zh", key)}</button>`))!;
-    expect(render()).not.toContain("sr-train");
+  /** 「路由中枢」里的一格：名字，下面一句状态。 */
+  const tiles = (html: string) => Object.fromEntries([...html.matchAll(/<button type="button" class="sr-client-tile"([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attributes, body]) => {
+    const [name, state] = [...body.matchAll(/<span class="[^"]*truncate[^"]*">([^<]*)<\/span>/g)].map((match) => match[1]);
+    return [name, { state, live: attributes.includes("data-live") }];
+  }));
+  const card = (html: string, key: string) => html.match(/<article[\s\S]*?<\/article>/g)!.find((row) => row.includes(`>${translate("zh", key)}</h2>`))!;
+
+  it("pulses only the client with request activity, not idle listeners or stopped routes", () => {
+    expect(render()).not.toContain("status-pulse");
 
     state.activeRoutes = new Set<CategoryType>(["codex", "claude-desktop"]);
     const requested = render();
-    expect(line(requested, "nav.codex")).toContain('class="sr-train ');
-    expect(line(requested, "nav.claude-cli")).not.toContain("sr-train");
-    expect(line(requested, "nav.claude-desktop")).not.toContain("sr-train"); // 代理没启动
-    expect(requested.match(/class="sr-train /g)).toHaveLength(1);
+    expect(card(requested, "nav.codex")).toContain("status-pulse");
+    expect(card(requested, "nav.claude-cli")).not.toContain("status-pulse");
+    expect(card(requested, "nav.claude-desktop")).not.toContain("status-pulse"); // 代理没启动
+    expect(requested.match(/status-pulse/g)).toHaveLength(1);
 
     state.activeRoutes = new Set<CategoryType>(["codex", "claude-cli"]);
-    expect(render().match(/class="sr-train /g)).toHaveLength(2);
+    expect(render().match(/status-pulse/g)).toHaveLength(2);
 
     state.data!.vaultLocked = true;
     const locked = render();
-    expect(locked).not.toContain("sr-train");
-    expect(locked).not.toContain("sr-lit");
+    expect(locked).not.toContain("status-pulse");
+    expect(locked).not.toContain("data-lit");
     expect(locked).toContain(overviewZh["overview.line.locked"]);
   });
 
-  it("lights the key the request really takes and puts a stop bar on a paused one", () => {
+  it("marks the key the request really takes and the one that is paused", () => {
     const [primary, backup] = state.data!.categories[0].stops;
     Object.assign(primary, { state: "paused", resumeAt: Date.now() + 42_000 });
     const html = render();
-    const lines = html.match(/<article[\s\S]*?<\/article>/g)!;
-    expect(lines[0].match(/sr-stopbar/g)).toHaveLength(1);
-    expect(lines[0]).toMatch(/暂停，4[12] 秒后重试/);
-    expect(lines[0]).toContain("上次用它，128 ms");
-    expect(html).toContain(`<strong class="text-danger">${overviewZh["overview.sum.pausedOne"]}</strong>`);
-    expect(html).toContain("Claude CLI 的请求改走第 2 条");
-    expect(html).toContain("Claude CLI 的 Configured primary 连续失败，已暂停");
-    expect(lines[1]).not.toContain("sr-stopbar");
+    const cli = card(html, "nav.claude-cli");
+    const steps = cli.match(/<li[\s\S]*?<\/li>/g)!;
+    expect(steps.map((step) => [step.includes("data-lit"), step.includes("data-blocked")])).toEqual([[false, true], [true, false]]);
+    expect(steps[0]).toMatch(/暂停，4[12] 秒后重试/);
+    expect(steps[1]).toContain("上次用它，128 ms");
+    expect(cli).toContain("前面的走不通，现在走第 2 条");
+    expect(html).toContain("Claude CLI 的「Configured primary」连续失败，已暂停");
+    expect(card(html, "nav.codex")).not.toContain("data-blocked");
     expect(backup.state).toBe("ready");
   });
 
-  it("keeps route motion in CSS that respects the reduced-motion preference", () => {
-    state.activeRoutes = new Set<CategoryType>(["claude-cli"]);
-    const html = render();
-    expect(html).toContain("sr-train--resting");
-    expect(html).not.toContain("<animateMotion");
+  it("puts the four headline numbers in cards", () => {
+    Object.assign(state.data!.categories[0].stops[0], { state: "paused", resumeAt: Date.now() + 42_000 });
+    const values = [...render().matchAll(/<div class="sr-metric">[\s\S]*?<p[^>]*>([^<]*)<\/p><p[^>]*>([^<]*)<\/p>/g)].map((match) => [match[1], match[2]]);
+    expect(values).toEqual([
+      [overviewZh["overview.metric.running"], "2/3"],
+      [overviewZh["overview.metric.keys"], "4"],
+      [overviewZh["overview.metric.blocked"], "1"],
+      [overviewZh["overview.metric.latest"], "128 ms"],
+    ]);
+  });
+
+  it("keeps the pulse in CSS that respects the reduced-motion preference", () => {
     const css = readFileSync("src/styles.css", "utf8");
     const reducedMotionRule = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(reducedMotionRule).toMatch(/\.sr-lit,\s*\.sr-stopbar\s*\{\s*animation: none;/);
-    expect(reducedMotionRule).toMatch(/\.sr-train\s*\{\s*display: none;\s*animation: none;/);
-    expect(reducedMotionRule).toMatch(/\.sr-train--resting\s*\{\s*display: block;/);
+    expect(css).toMatch(/\.status-pulse/);
+    expect(reducedMotionRule).toMatch(/\.status-pulse[^{}]*\{[^}]*animation: none/);
   });
 
   it("renders all clients and distinguishes configured values from observed attempts", () => {
@@ -147,16 +159,30 @@ describe("routing overview", () => {
     expect(html).not.toContain(">已接入<");
   });
 
-  it("lists clients nobody set up as one compact group instead of empty lines", () => {
+  it("shows every client in the hub and gives a card only to those in use", () => {
     const idle = { ...fixture().categories[1], running: false, keyCount: 0, connection: { state: "unknown" as const, reason: "manual_config", clientModel: null } };
     state.data!.categories.push({ ...idle, categoryId: "pi" }, { ...idle, categoryId: "kimi" });
     const html = render();
     expect(html.match(/<article /g)).toHaveLength(3);
-    expect(html).toContain(`${overviewZh["overview.unused"]}</h2>`);
-    for (const id of ["pi", "kimi"]) {
-      expect(html).toMatch(new RegExp(`<button[^>]*>${translate("zh", `nav.${id}`)}</button>`));
-      expect(html).not.toContain(`${translate("zh", `nav.${id}`)} · `);
-    }
+    expect(html).toContain(`${overviewZh["overview.hubTitle"]}</h2>`);
+    expect(html).toContain(translate("zh", "routing.manage"));
+    expect(tiles(html)).toEqual({
+      "Claude CLI": { state: "运行中", live: true },
+      "Claude 桌面端": { state: "已停止", live: false },
+      "Codex 桌面端": { state: "运行中", live: true },
+      Pi: { state: "还没接入", live: false },
+      "Kimi Code": { state: "还没接入", live: false },
+    });
+    for (const id of ["pi", "kimi"]) expect(html).not.toContain(`${translate("zh", `nav.${id}`)} · `);
+  });
+
+  it("says in the hub when a client is not really being served", () => {
+    state.data!.categories[1].connection.state = "needs_attention";
+    expect(tiles(render())["Claude 桌面端"]).toEqual({ state: overviewZh["overview.needs_attention"], live: false });
+    state.data!.vaultLocked = true;
+    const locked = tiles(render());
+    expect(locked["Claude CLI"]).toEqual({ state: overviewZh["overview.line.locked"], live: false });
+    expect(Object.values(locked).some((tile) => tile.live)).toBe(false);
   });
 
   it("starts from the client list when nothing is connected yet", () => {
@@ -165,7 +191,7 @@ describe("routing overview", () => {
     expect(html).toContain(overviewZh["overview.emptyTitle"]);
     expect(html).toContain("route-empty-visual");
     expect(html).not.toContain("<article");
-    expect(html).toMatch(new RegExp(`<button[^>]*>${translate("zh", "nav.codex")}</button>`));
+    expect(Object.keys(tiles(html))).toEqual(["Claude CLI", "Claude 桌面端", "Codex 桌面端"]);
   });
 
   it("never labels established streams as completed responses", () => {

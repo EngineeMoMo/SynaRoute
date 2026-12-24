@@ -3,9 +3,10 @@ type Dict = Record<string, string>;
 export const appsZh: Dict = {
   "nav.apps": "应用",
   "apps.title": "应用",
-  "apps.subtitle": "本机装了哪些客户端、是什么版本；没装的可以在这里安装。",
+  "apps.subtitle": "本机装了哪些客户端、什么版本；没装的可以在这里装。",
   "apps.refresh": "重新检测",
   "apps.refreshing": "检测中…",
+  "apps.scanning": "正在检测本机的应用",
   "apps.lastChecked": "上次检测 {time}",
   "apps.installedSection": "已安装 {count}",
   "apps.notInstalledSection": "未安装 {count}",
@@ -75,16 +76,16 @@ export const appsZh: Dict = {
   "apps.selectInstallation": "选择 {name} 的安装副本",
   "apps.defaultInstallation": "{path}（默认）",
   "apps.desktopManaged": "此副本随 {name} Desktop 安装，请通过桌面版升级或卸载。",
-  "apps.moreActions": "更多操作",
   "apps.moreActionsFor": "更多操作（{name}）",
 };
 
 export const appsEn: Dict = {
   "nav.apps": "Apps",
   "apps.title": "Apps",
-  "apps.subtitle": "Which clients are installed on this computer, and their versions. Missing ones can be installed here.",
+  "apps.subtitle": "Installed clients and their versions. Install missing ones here.",
   "apps.refresh": "Rescan",
   "apps.refreshing": "Scanning…",
+  "apps.scanning": "Looking for installed clients",
   "apps.lastChecked": "Last checked {time}",
   "apps.installedSection": "Installed {count}",
   "apps.notInstalledSection": "Not installed {count}",
@@ -154,7 +155,6 @@ export const appsEn: Dict = {
   "apps.selectInstallation": "Select an installation of {name}",
   "apps.defaultInstallation": "{path} (default)",
   "apps.desktopManaged": "Bundled with {name} Desktop. Update or uninstall it through the desktop app.",
-  "apps.moreActions": "More actions",
   "apps.moreActionsFor": "More actions for {name}",
 };
 

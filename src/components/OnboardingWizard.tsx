@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2 } from "lucide-react";
+import { Check, ChevronRight, Loader2, Play, Plus } from "lucide-react";
 import { AgentConfigPanel } from "@/components/AgentConfigPanel";
 import { isAgentCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -24,43 +24,29 @@ interface Props {
   onOpenLogs: () => void;
 }
 
-/**
- * 头上的线路：四步是四站，亮到正在做的这一步。
- * 第一个请求真的到了，整条线接通，列车开过去一趟。
- */
+/** 头上的进度：做完的打勾，正在做的是紫色。第一个请求真的到了，四步都打勾。 */
 function StepTrack({ titles, step, arrived }: { titles: string[]; step: number; arrived: boolean }) {
   return (
-    <div className="relative shrink-0">
-      <div aria-hidden className="absolute inset-x-0 top-[9px] h-2 bg-rail" />
-      <div
-        aria-hidden
-        className="absolute left-0 top-[9px] h-2 bg-primary transition-[width] duration-300 motion-reduce:transition-none"
-        style={{ width: arrived ? "100%" : `calc(37px + (100% - 48px) * ${(step - 1) / titles.length})` }}
-      />
-      <ol className="relative grid grid-cols-4 px-6">
-        {titles.map((title, index) => {
-          const current = step === index + 1;
-          return (
-            <li key={title} aria-current={current ? "step" : undefined}>
-              <span
-                aria-hidden
-                className={cn("block h-[26px] w-[26px] rounded-full border-[5px] bg-surface", index < step ? "border-primary" : "border-rail")}
-              />
-              <span className={cn("mt-1 block pr-2 text-xs", current ? "font-bold" : "text-text-secondary")}>{title}</span>
-            </li>
-          );
-        })}
-      </ol>
-      {arrived && (
-        <svg aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[26px] w-full">
-          <rect
-            x="-13" y="-7" width="26" height="14" rx="3" strokeWidth="3" stroke="#15131f"
-            className="sr-train fill-go"
-            style={{ offsetPath: 'path("M-20 13 H640")', "--run": "2600ms", animationIterationCount: 1, animationFillMode: "both" } as CSSProperties}
-          />
-        </svg>
-      )}
-    </div>
+    <ol className="grid shrink-0 grid-cols-4 gap-3 border-b border-border px-6 pb-4">
+      {titles.map((title, index) => {
+        const current = step === index + 1 && !arrived;
+        const done = step > index + 1 || arrived;
+        return (
+          <li key={title} aria-current={step === index + 1 ? "step" : undefined} className="flex min-w-0 items-center gap-2 text-xs">
+            <span
+              aria-hidden
+              className={cn(
+                "grid h-6 w-6 shrink-0 place-items-center rounded-full font-semibold tabular-nums transition-colors duration-200",
+                done ? "bg-primary/12 text-primary" : current ? "bg-primary-solid text-primary-foreground" : "bg-fill text-text-secondary",
+              )}
+            >
+              {done ? <Check size={14} strokeWidth={2.5} /> : index + 1}
+            </span>
+            <span className={cn("leading-tight", current ? "font-semibold" : "text-text-secondary")}>{title}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -201,16 +187,17 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {step === 1 && (
               <>
                 <p className="text-text-secondary">{t("onboarding.s1Desc")}</p>
-                <div className="grid gap-x-8 sm:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-2">
                   {CLIENTS.map(({ cat: c, icon: Icon }) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() => pickClient(c)}
-                      className="-mx-2 flex items-center gap-3 border-b border-border px-2 py-2.5 text-left hover:bg-surface-hover"
+                      className="flex items-center gap-3 rounded-card bg-group p-2.5 text-left transition-colors duration-150 hover:bg-surface-hover"
                     >
-                      <Icon size={18} className="shrink-0" />
-                      {t(`nav.${c}`)}
+                      <span aria-hidden className="sr-app-tile h-9 w-9"><Icon size={22} /></span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{t(`nav.${c}`)}</span>
+                      <ChevronRight size={15} aria-hidden className="shrink-0 text-text-muted" />
                     </button>
                   ))}
                 </div>
@@ -224,6 +211,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
                 {keyCount > 0 && <InlineAlert tone="success">{t("onboarding.s2Done", { n: keyCount })}</InlineAlert>}
                 <div>
                   <Button variant={keyCount > 0 ? "outline" : "primary"} onClick={() => setEditorOpen(true)}>
+                    <Plus size={15} aria-hidden />
                     {t("category.addKey")}
                   </Button>
                   <p className="mt-2 text-xs text-text-secondary">{t("onboarding.s2ManualHint")}</p>
@@ -255,7 +243,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
             {/* ── 第④步：验证真的收到了第一个请求 ── */}
             {step === 4 && (
               <>
-                {explicit && <AgentConfigPanel category={cat} port={proxy?.port ?? null} />}
+                {explicit && <div className="sr-group"><AgentConfigPanel category={cat} port={proxy?.port ?? null} defaultOpen /></div>}
                 {!probe?.routed && <p>{t("onboarding.s4Desc", { cat: client })}</p>}
                 {probe?.routed ? (
                   <InlineAlert tone="success" role="status">
@@ -291,8 +279,8 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
 
           {/* 底部操作条 */}
           {step > 1 && (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-strong px-6 py-3">
-              <Button variant="ghost" className="-ml-4" onClick={goBack}>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-6 py-3">
+              <Button variant="ghost" className="-ml-3" onClick={goBack}>
                 {t("onboarding.back")}
               </Button>
               {step === 2 && (
@@ -302,7 +290,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
               )}
               {step === 3 && (
                 <Button disabled={starting} onClick={() => void doStart()}>
-                  {starting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                  {starting ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
                   {t(explicit ? "proxy.start" : "onboarding.s3Action")}
                 </Button>
               )}

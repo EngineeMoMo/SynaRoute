@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { DownloadCloud } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, DialogTitle } from "@/components/ui/DialogFrame";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
@@ -79,7 +80,7 @@ export function ImportConfirmDialog() {
       onClose={busy ? undefined : close}
     >
       <DialogHeader>
-        <h2 id="import-key-title" className={dialogTitle}>{t("import.title")}</h2>
+        <DialogTitle id="import-key-title" icon={DownloadCloud}>{t("import.title")}</DialogTitle>
       </DialogHeader>
       <DialogBody className="space-y-4">
         <p className="leading-relaxed text-text-secondary">{t("import.desc")}</p>

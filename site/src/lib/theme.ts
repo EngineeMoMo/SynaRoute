@@ -9,7 +9,7 @@
 /** 与 index.html 的内联脚本用同一个键，改名要两处一起改。 */
 const STORAGE_KEY = "synaroute-site-theme";
 /** 手机浏览器地址栏的颜色，取各主题的页面底色。 */
-const THEME_COLOR = { light: "#eef0f4", dark: "#19163d" };
+const THEME_COLOR = { light: "#ffffff", dark: "#000000" };
 
 type Theme = keyof typeof THEME_COLOR;
 

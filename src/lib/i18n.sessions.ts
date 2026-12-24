@@ -14,7 +14,7 @@ type Dict = Record<string, string>;
 
 export const sessionsZh: Dict = {
   "agents.title": "本机会话管理",
-  "agents.subtitle": "Codex、Claude Code 和 Claude Desktop 的会话都在这里。",
+  "agents.subtitle": "查看、恢复和整理 Codex 与 Claude 的会话。",
   "agents.all": "全部客户端",
   "agents.clients": "会话客户端",
   "agents.search": "搜索标题、会话 ID 或项目目录",
@@ -26,7 +26,7 @@ export const sessionsZh: Dict = {
   "agents.details": "会话详情",
   "agents.copyResume": "复制恢复命令",
   "agents.resumeHint": "命令会先进入项目目录；Windows 请在 PowerShell 运行。没有 CLI 会话 ID 时请在原客户端打开。",
-  "agents.manageCodex": "Codex 同步与高级维护",
+  "agents.manageCodex": "Codex 同步与修复",
   "agents.limit": "显示前 {n} 个，共 {total} 个；搜索可查找其余会话。",
   "agents.showMore": "再显示 {n} 个",
   "agents.noMatches": "没有匹配的会话。",
@@ -224,8 +224,8 @@ export const sessionsZh: Dict = {
 };
 
 export const sessionsEn: Dict = {
-  "agents.title": "Local session management",
-  "agents.subtitle": "Browse Codex, Claude Code, and Claude Desktop Code sessions together.",
+  "agents.title": "Local sessions",
+  "agents.subtitle": "Browse, resume and tidy up Codex and Claude sessions.",
   "agents.all": "All clients",
   "agents.clients": "Session client",
   "agents.search": "Search title, session ID, or project directory",
@@ -237,7 +237,7 @@ export const sessionsEn: Dict = {
   "agents.details": "Session details",
   "agents.copyResume": "Copy resume command",
   "agents.resumeHint": "The command first enters the project directory. Use PowerShell on Windows. Without a CLI session ID, open the original client.",
-  "agents.manageCodex": "Codex sync and advanced maintenance",
+  "agents.manageCodex": "Codex sync and repair",
   "agents.limit": "Showing the first {n} of {total} sessions. Search to find the rest.",
   "agents.showMore": "Show {n} more",
   "agents.noMatches": "No sessions match your search.",
@@ -308,7 +308,7 @@ export const sessionsEn: Dict = {
   "sessions.copyFailed": "Could not copy; select the text and copy it manually",
   "sessions.close": "Close details",
   "nav.sessions": "Sessions",
-  "sessions.title": "Codex session management",
+  "sessions.title": "Codex sessions",
   "sessions.subtitle":
     "Browse local conversations by project or time, archive and export history, and check providers and models",
   "sessions.refresh": "Refresh",

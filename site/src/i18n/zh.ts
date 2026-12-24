@@ -8,7 +8,7 @@ import type { Dict } from "./index";
  *   对照源码检查。
  * - 仓库没有 LICENSE 文件，所以写「源码公开」，不写「开源」。
  * - 不写「绝对安全」这类说法，不编用户数、下载量和评价。
- * - 以 .heading、.title 结尾的词条用网站自带的标题字体，改了要运行 `npm run fonts`，
+ * - 标题和按钮用网站自带的字体，里面只有这里出现过的字，改了文案要运行 `npm run fonts`，
  *   忘了的话构建会报出缺哪些字。
  */
 export const zh: Dict = {
@@ -20,8 +20,8 @@ export const zh: Dict = {
   "common.toggleTheme": "切换深浅色",
   "common.otherLanguage": "English",
   "common.onThisPage": "本页内容",
-  "common.listSep": "、",
   "common.colon": "：",
+  "common.stop": "。",
   "common.updated": "最后更新：{date}",
 
   "nav.main": "主导航",
@@ -61,33 +61,36 @@ export const zh: Dict = {
   "hero.others.linux": "deb、rpm 和其他系统",
   "hero.freeAll": "免费，不用注册。支持 Windows、macOS 和 Linux。",
 
-  "yard.label": "线路图：点任意一条 Key 让它断开，看请求怎么换到下一条",
-  "yard.sent": "发出一次请求",
-  "yard.returned": "回答返回客户端",
-  "yard.none": "没有可用的 Key",
-  "yard.noneNote": "客户端会收到明确的报错",
-  "yard.role1": "主 Key",
-  "yard.role2": "第 2 条",
-  "yard.role3": "第 3 条",
-  "yard.cutNote": "，已断开",
-  "yard.keyCut": "{name}，已断开，点一下恢复",
-  "yard.keyOk": "{name}，可用，点一下断开",
-  "yard.sayAll": "三条都通，请求走第 1 条。点任意一条，让它断开。",
-  "yard.sayNext": "{cut} 断了，{hit} 在同一次请求里接走。再点一条试试。",
-  "yard.sayBehind": "请求走 {hit}，排在后面的断了也不影响。",
-  "yard.sayNone": "三条都断了。点一条让它恢复。",
-  "yard.sample": "示例数据",
-  "yard.pause": "暂停动画",
-  "yard.play": "播放动画",
+  "demo.heading": "断开一条试试",
+  "demo.body": "Key 从上往下排队。前一条报错，同一次请求接着试下一条，客户端不用重发。",
+  "demo.label": "演示：断开任意一条 Key，看请求怎么换到下一条",
+  "demo.send": "再发一次请求",
+  "demo.primary": "主 Key",
+  "demo.cut": "断开",
+  "demo.cutOne": "断开 {name}",
+  "demo.restore": "恢复",
+  "demo.restoreOne": "恢复 {name}",
+  "demo.trying": "正在试",
+  "demo.wait": "正在发请求…",
+  "demo.failed": "503",
+  "demo.failedNext": "503，换下一条",
+  "demo.down": "已断开",
+  "demo.hit": "200，{ms} ms",
+  "demo.standby": "待命",
+  "demo.sayAll": "三条都通，请求走第 1 条。",
+  "demo.sayNext": "{cut} 断了，{hit} 在同一次请求里接走。",
+  "demo.sayThird": "前两条都断了，{hit} 在同一次请求里接走。",
+  "demo.sayBehind": "请求走 {hit}，排在后面的断了也不影响。",
+  "demo.sayNone": "三条都断了，客户端会收到明确的报错。",
 
   "board.heading": "11 个客户端，各走各的线",
   "board.body": "每个客户端有自己的端口、Key 列表和模型映射。给 Claude CLI 换 Key，不会动到 Codex。",
   "board.link": "看每个客户端怎么接",
-  "board.port": "默认端口",
-  "board.automatic": "点「启动」就接好",
-  "board.automaticNote": "启动时备份并改写客户端配置，停止时还原。",
-  "board.confirm": "先看改动，再写入",
-  "board.confirmNote": "先预览要写的内容，可以复制自己改，也可以确认后写入，之后能撤回。",
+  "board.port": "端口 {port}",
+  "board.automatic.title": "点「启动」就接好",
+  "board.automatic.desc": "启动时备份并改写客户端配置，停止时还原。",
+  "board.confirm.title": "先看改动，再写入",
+  "board.confirm.desc": "先预览要写的内容，可以复制自己改，也可以确认后写入，之后能撤回。",
   "board.claudeDesktop": "Claude 桌面端",
 
   "rules.heading": "什么时候换 Key",
@@ -124,7 +127,7 @@ export const zh: Dict = {
   "screens.sample": "截图里是示例数据。",
   "screens.open": "打开原图：{name}",
   "screens.overview.title": "路由总览",
-  "screens.overview.desc": "每个客户端一条线路：现在用哪条 Key，哪条断了，刚才的请求走到了哪。",
+  "screens.overview.desc": "哪些客户端在运行，现在用哪条 Key，哪条断了，一页看完。",
   "screens.client.title": "客户端页",
   "screens.client.desc": "这个客户端的 Key 从上到下排队，拖动就能改先后，状态和余额都写在旁边。",
   "screens.usage.title": "用量统计",
@@ -148,6 +151,15 @@ export const zh: Dict = {
   "more.manage.desc": "整理历史会话，在客户端之间同步 Skills，安装和更新常用的 AI 应用。",
   "more.logs.name": "日志和排障",
   "more.logs.desc": "每次请求走了哪条 Key、换了几次、花了多久，都能查到。",
+
+  "more.sample": "图里是示例数据。",
+  "art.askTests": "写单元测试",
+  "art.askTranslate": "翻译文档",
+  "art.askOther": "其他问题",
+  "art.sends": "客户端发出",
+  "art.receives": "厂商收到",
+  "art.decider": "决策者",
+  "art.week": "本周花费",
 
   "data.heading": "密钥存在你的电脑上",
   "data.source": "在 GitHub 核对源码",
@@ -188,7 +200,7 @@ export const zh: Dict = {
   "platform.macos.requires": "macOS 11 或更新",
   "platform.macos.package": "下载 dmg（Apple 芯片）",
   "platform.linux.name": "Linux",
-  "platform.linux.requires": "64 位，Ubuntu 22.04、Debian 12 或更新的系统（glibc 2.35）",
+  "platform.linux.requires": "64 位，Ubuntu\u00a022.04、Debian\u00a012 或更新的系统（glibc 2.35）",
   "platform.linux.package": "下载 AppImage",
 
   "download.seoTitle": "下载 SynaRoute",
@@ -202,6 +214,7 @@ export const zh: Dict = {
   "download.checkFailed": "没能联网确认是否有更新的版本。",
   "download.releases": "全部历史版本",
   "download.onGithub": "去 GitHub 下载",
+  "download.yourSystem": "你的系统",
   "download.windowsTitle": "Windows 提示「未知发布者」",
   "download.windowsNote":
     "安装包还没有代码签名证书，第一次运行时 SmartScreen 可能会拦一下。点「更多信息」，再点「仍要运行」。不放心的话，先到 GitHub 发布页核对安装包的 SHA-256。",
@@ -221,7 +234,7 @@ export const zh: Dict = {
 
   // ---------- 功能页 ----------
   "features.heading": "功能",
-  "features.lead": "SynaRoute 能做的事都在这里，按用途分组。具体怎么设置，看每组旁边的说明。",
+  "features.lead": "SynaRoute 能做的事都在这里，按用途分组。怎么设置，看标题旁边的「使用说明」。",
   "features.seoDesc":
     "SynaRoute 的全部功能：自动换 Key、接入 11 个客户端、协议转换、路由策略、大脑聚合、会话与 Skills 管理、用量花费和日志排障。",
   "features.guide": "使用说明",

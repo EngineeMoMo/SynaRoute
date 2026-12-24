@@ -635,6 +635,8 @@ export const api = {
 
   // ---- 版本与更新 ----
   getAppVersion: () => call<string>("get_app_version", undefined, () => "0.2.0"),
+  /** 标题栏染成这个颜色（红、绿、蓝）；空 = 交还给系统。 */
+  tintTitleBar: (color: [number, number, number] | null) => call<void>("tint_title_bar", { color }, () => undefined),
 
   checkForUpdates: () =>
     call<UpdateCheckResult>("check_for_updates", undefined, async () => ({

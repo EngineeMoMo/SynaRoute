@@ -7,9 +7,13 @@ import type { TFunc } from "@/lib/i18n";
 import { inRange, lastNDayKeys, localDateKey, startOfMonthKey, startOfWeekKey } from "@/lib/usagePeriods";
 import type { DailyCost, PricingStatus, TokenUsage, UnpricedReason, UsageCostRow, UsagePartCost } from "@/types";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { Badge } from "@/components/ui/Badge";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { Metric } from "@/components/ui/Metric";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Section } from "@/components/ui/Section";
+
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
 
@@ -232,7 +236,7 @@ export function UsagePage() {
   ];
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="sr-scroll h-full">
       <PageHeader
         title={t("usage.title")}
         description={t("usage.subtitle")}
@@ -269,77 +273,65 @@ export function UsagePage() {
           <p className="text-text-secondary">{t("usage.empty")}</p>
         ) : (
           <>
-            <div className="sr-split sr-split--even items-end">
-              <table className="sr-table">
-                <caption className="sr-only">{t("usage.figures")}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col"><span className="sr-only">{t("usage.colPeriod")}</span></th>
-                    <th scope="col" className="text-right">{t("usage.colCostEstimated")}</th>
-                    <th scope="col" className="text-right">{t("usage.colTokens")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {figures.map((f) => (
-                    <tr key={f.key}>
-                      <th scope="row" className="align-middle">{f.label}</th>
-                      <td className="align-middle">
-                        {/* 有一部分用量算不出钱时，这个数字只是下限。标记必须贴在**数字本身**上（≥）——
-                            「累计」会被当成总计读，只在别处写一句说明，看数字的人未必看得到。 */}
-                        <Tooltip content={<div className="space-y-1">{f.hint.map((line) => <div key={line}>{line}</div>)}</div>} side="bottom">
-                          <span
-                            tabIndex={0}
-                            role="note"
-                            aria-label={[`${f.atLeast ? "≥ " : ""}${fmtUsd(f.cost)}`, ...f.hint].join(" ")}
-                            className="ml-auto block w-fit cursor-default font-label text-lg font-semibold leading-6"
-                          >
-                            <AnimatedNumber value={f.cost} format={(n) => `${f.atLeast ? "≥ " : ""}${fmtUsd(n)}`} />
-                          </span>
-                        </Tooltip>
-                      </td>
-                      <td className="text-right align-middle">{fmt(f.tokens)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* 近 7 日趋势：纯 CSS 柱状图，不引图表库。只有 7 根，每根直接标数值，故不再画纵轴。 */}
-              <section aria-labelledby="usage-trend">
-                <h2 id="usage-trend" className="text-[13px] text-text-secondary">{t("usage.trend7d")}</h2>
-                <ol className="mt-3 flex items-end">
-                  {trend.map((d, i) => {
-                    const today = i === trend.length - 1;
-                    const tip = t(d.unpriced > 0 ? "usage.trendTipPartial" : "usage.trendTip", {
-                      date: d.date,
-                      tokens: fmt(d.tokens),
-                      cost: fmtUsd(d.cost),
-                      unpriced: fmt(d.unpriced),
-                    });
-                    return (
-                      <Tooltip key={d.date} content={tip} side="top">
-                        <li className="min-w-0 flex-1 cursor-default text-center text-xs tabular-nums text-text-secondary">
-                          <span className="sr-only">{tip}</span>
-                          <span aria-hidden className="flex flex-col items-center">
-                            {fmt(d.tokens)}
-                            <span
-                              className="mt-1 w-6 rounded-t bg-primary"
-                              style={{
-                                // 至少 2px：完全没用量的那天也要有个可见的底座，
-                                // 否则用户分不清「没数据」与「柱子没渲染出来」。
-                                height: `${Math.max(2, Math.round((d.tokens / trendMax) * 104))}px`,
-                              }}
-                            />
-                            <span className={cn("w-full border-t border-border-strong pt-1.5", today && "font-bold text-text-primary")}>
-                              {today ? t("usage.trendToday") : d.date.slice(5)}
-                            </span>
-                          </span>
-                        </li>
-                      </Tooltip>
-                    );
-                  })}
-                </ol>
-              </section>
+            <div className="sr-metrics">
+              {figures.map((f) => (
+                <Metric
+                  key={f.key}
+                  label={f.label}
+                  /* 有一部分用量算不出钱时，这个数字只是下限。标记必须贴在**数字本身**上（≥）——
+                     「累计」会被当成总计读，只在别处写一句说明，看数字的人未必看得到。 */
+                  value={
+                    <Tooltip content={<div className="space-y-1">{f.hint.map((line) => <div key={line}>{line}</div>)}</div>} side="bottom">
+                      <span
+                        tabIndex={0}
+                        role="note"
+                        aria-label={[`${f.atLeast ? "≥ " : ""}${fmtUsd(f.cost)}`, ...f.hint].join(" ")}
+                        className="cursor-default"
+                      >
+                        <AnimatedNumber value={f.cost} format={(n) => `${f.atLeast ? "≥ " : ""}${fmtUsd(n)}`} />
+                      </span>
+                    </Tooltip>
+                  }
+                  note={t("usage.periodTokens", { tokens: fmt(f.tokens) })}
+                />
+              ))}
             </div>
+
+            {/* 近 7 日趋势：纯 CSS 柱状图，不引图表库。只有 7 根，每根直接标数值，故不再画纵轴。 */}
+            <Section title={t("usage.trend7d")}>
+              <ol className="flex items-end">
+                {trend.map((d, i) => {
+                  const today = i === trend.length - 1;
+                  const tip = t(d.unpriced > 0 ? "usage.trendTipPartial" : "usage.trendTip", {
+                    date: d.date,
+                    tokens: fmt(d.tokens),
+                    cost: fmtUsd(d.cost),
+                    unpriced: fmt(d.unpriced),
+                  });
+                  return (
+                    <Tooltip key={d.date} content={tip} side="top">
+                      <li className="group min-w-0 flex-1 cursor-default text-center text-xs tabular-nums text-text-secondary">
+                        <span className="sr-only">{tip}</span>
+                        <span aria-hidden className="flex flex-col items-center">
+                          {fmt(d.tokens)}
+                          <span
+                            className={cn("mt-1.5 w-7 rounded-t-[5px]", today ? "bg-primary" : "bg-primary/45 group-hover:bg-primary/70")}
+                            style={{
+                              // 至少 2px：完全没用量的那天也要有个可见的底座，
+                              // 否则用户分不清「没数据」与「柱子没渲染出来」。
+                              height: `${Math.max(2, Math.round((d.tokens / trendMax) * 92))}px`,
+                            }}
+                          />
+                          <span className={cn("w-full border-t border-border pt-1.5", today && "font-semibold text-text-primary")}>
+                            {today ? t("usage.trendToday") : d.date.slice(5)}
+                          </span>
+                        </span>
+                      </li>
+                    </Tooltip>
+                  );
+                })}
+              </ol>
+            </Section>
 
             {/* 有行算不出金额时先用一句话解释上面的「≥」，展开后**按成因**如实说明、各自指路。
                 旧实现是一句「模型名不在单价表中」—— 对四种成因里的三种都是假话。 */}
@@ -372,7 +364,7 @@ export function UsagePage() {
             <table className="sr-table">
               <caption className="sr-only">{t("usage.byKey")}</caption>
               <thead className="sticky top-0 z-[1] bg-background">
-                <tr className="[&>th]:pt-2">
+                <tr>
                   <th scope="col">{t("usage.colKey")}</th>
                   <th scope="col" className="pl-5 text-right">{t("usage.input")}</th>
                   <th scope="col" className="pl-5 text-right">{t("usage.output")}</th>
@@ -390,7 +382,7 @@ export function UsagePage() {
                         <div className="flex items-baseline gap-2">
                           <span className="min-w-0 truncate" title={name}>{name}</span>
                           {r.keyDeleted && <span className="shrink-0 text-xs text-text-secondary">{t("usage.keyDeletedTag")}</span>}
-                          {r.overBudget && <span className="shrink-0 text-xs font-bold text-danger">{t("usage.overBudget")}</span>}
+                          {r.overBudget && <Badge variant="danger">{t("usage.overBudget")}</Badge>}
                           {/* 只给已离开配置的 Key：用删除按钮删的 Key 会自动连用量一起删，不会出现在这里。 */}
                           {r.keyDeleted && r.keyId && (
                             <PurgeControl
@@ -407,7 +399,7 @@ export function UsagePage() {
                       <td className="text-right">{fmt(r.usage.input)}</td>
                       <td className="text-right">{fmt(r.usage.output)}</td>
                       <td className="text-right">{fmt(r.usage.cacheRead ?? 0)}</td>
-                      <td className="text-right font-bold">
+                      <td className="text-right font-semibold">
                         {fmt(
                           (r.usage.cacheRead ?? 0) +
                             (r.usage.cacheCreation ?? 0) +

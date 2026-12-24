@@ -86,7 +86,7 @@ where
 /// 比报错糟得多（用户看不出哪里变了）。
 fn not_found(category: CategoryType, key_id: &str) -> AppError {
     AppError::NotFound(format!(
-        "分类 {} 下没有 id={key_id} 的 Key",
+        "客户端 {} 下没有 id={key_id} 的 Key",
         category.as_str()
     ))
 }

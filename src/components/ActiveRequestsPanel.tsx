@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowDownUp, Square } from "lucide-react";
 import type { CategoryType } from "@/types";
 import { api } from "@/lib/bridge";
 import { ACTIVE_REQUESTS_IDLE_POLL_MS, ACTIVE_REQUESTS_POLL_MS, ActiveRequestFeed, requestBytes, requestDuration, sameActiveRequests, type ActiveRequest } from "@/lib/activeRequests";
@@ -8,6 +8,7 @@ import { useT } from "@/lib/useT";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { RowToggle } from "./ui/RowToggle";
 
 /** 列表展不展开由使用者决定，换客户端后保持。它不自己弹开：每来一个请求就展开一次，会把下面的 Key 往下挤。 */
 let keepOpen = false;
@@ -70,22 +71,20 @@ export function ActiveRequestsPanel({ category }: { category: CategoryType }) {
 
   return (
     <section aria-label={t("active.title")} data-active-requests>
-      <button type="button" onClick={toggle} aria-expanded={expanded}
-        className="flex items-center gap-1.5 text-xs text-text-secondary hover:text-text-primary">
-        {/* 黄色只表示正在走的请求，和线路图上那辆车是同一个意思 */}
-        {rows.length > 0 && <span aria-hidden className="mr-0.5 h-2 w-3.5 border-2 border-[#15131f] bg-go" />}
-        {t("active.title")} <span className={cn("tabular-nums", rows.length > 0 && "font-bold text-text-primary")}>{loaded && !error ? rows.length : "—"}</span>
-        <ChevronDown size={13} aria-hidden className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
-      </button>
-      {error && <p role="alert" className="mt-1 break-words text-xs text-danger">{t("active.error", { error })}</p>}
-      {expanded && <div className="mt-2 text-xs">
+      <RowToggle icon={ArrowDownUp} color={rows.length > 0 ? "bg-primary-solid" : undefined} title={t("active.title")} open={expanded} onToggle={toggle}>
+        <span className={cn("flex-1 text-right tabular-nums", rows.length > 0 ? "font-semibold text-primary" : "text-text-secondary")}>
+          {loaded && !error ? rows.length : "—"}
+        </span>
+      </RowToggle>
+      {error && <p role="alert" className="break-words px-3.5 pb-3 pl-[50px] text-xs text-danger">{t("active.error", { error })}</p>}
+      {expanded && <div className="px-3.5 pb-3.5 pl-[50px] text-xs">
         <p className="max-w-[46rem] leading-relaxed text-text-secondary">{t("active.scope")}</p>
         {note && <p role="status" className="mt-2 text-text-primary">{note}</p>}
         {!loaded && !error && <p className="mt-2 text-text-secondary">{t("active.loading")}</p>}
         {loaded && !error && rows.length === 0 && <p className="mt-2">{t("active.empty")}</p>}
         {rows.length > 0 && <div className="mt-3 max-h-64 overflow-auto">
           <table className="sr-table min-w-[700px]">
-            <thead className="sticky top-0 bg-background">
+            <thead className="sticky top-0 bg-group">
               <tr>{["active.model", "active.key", "active.phase", "active.time", "active.bytes"].map((key) => <th key={key} scope="col">{t(key)}</th>)}<th scope="col"><span className="sr-only">{t("active.stop")}</span></th></tr>
             </thead>
             <tbody>{rows.map((row) => {
@@ -107,7 +106,7 @@ export function ActiveRequestsPanel({ category }: { category: CategoryType }) {
                   <div>{requestBytes(row.bytesReceived)}</div>
                   <div className="text-text-secondary" title={t("active.lastRead")}>{row.lastReadMs === null ? t("active.noData") : `${t("active.lastRead")} ${requestDuration(row.lastReadMs)}`}</div>
                 </td>
-                <td className="text-right"><Button variant="danger-outline" size="sm" disabled={stopping || !!busy} onClick={() => setConfirm(row)}>{t(stopping ? "active.stopping" : "active.stop")}</Button></td>
+                <td className="text-right"><Button variant="danger-outline" size="sm" disabled={stopping || !!busy} onClick={() => setConfirm(row)}><Square size={12} aria-hidden />{t(stopping ? "active.stopping" : "active.stop")}</Button></td>
               </tr>;
             })}</tbody>
           </table>

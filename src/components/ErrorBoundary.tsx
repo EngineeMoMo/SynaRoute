@@ -1,6 +1,7 @@
 import * as React from "react";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, DialogTitle } from "@/components/ui/DialogFrame";
 import { useT } from "@/lib/useT";
 
 /**
@@ -90,10 +91,10 @@ function RenderFailure({ label, detail, onRetry, onClose }: {
   if (onClose) {
     return (
       <DialogFrame size="md" role="alertdialog" ariaLabelledBy="render-error-title" overlayClassName="z-[90]" onClose={onClose}>
-        <DialogHeader><h2 id="render-error-title" className={dialogTitle}>{title}</h2></DialogHeader>
+        <DialogHeader><DialogTitle id="render-error-title" icon={AlertTriangle} tone="danger">{title}</DialogTitle></DialogHeader>
         <DialogBody className="space-y-3">
           <p className="leading-relaxed">{t("renderError.dialogDesc")}</p>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all bg-background p-3 font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
+          <pre className="sr-code max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onRetry}>{t("renderError.retry")}</Button>
@@ -104,12 +105,12 @@ function RenderFailure({ label, detail, onRetry, onClose }: {
   }
 
   return (
-    <div role="alert" className="h-full overflow-y-auto">
+    <div role="alert" className="sr-scroll h-full">
       <div className="max-w-[46rem] space-y-3 px-[var(--workspace-inset)] py-6">
         <h1 className="text-2xl font-bold leading-snug">{title}</h1>
         <p className="leading-relaxed text-text-secondary">{t("renderError.desc")}</p>
         <Button variant="outline" size="sm" onClick={onRetry}>{t("renderError.retry")}</Button>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-3 font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
+        <pre className="sr-code max-h-72 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { Downloads } from "@/components/home/Downloads";
 import { Faq } from "@/components/home/Faq";
 import { Hero } from "@/components/home/Hero";
 import { MoreAbilities } from "@/components/home/MoreAbilities";
+import { RoutingDemo } from "@/components/home/RoutingDemo";
 import { RulesTable } from "@/components/home/RulesTable";
 import { Screens } from "@/components/home/Screens";
 import { useLang, useT } from "@/hooks/useLang";
@@ -15,6 +16,7 @@ export default function HomePage() {
   return (
     <>
       <Hero />
+      <RoutingDemo />
       <ClientBoard />
       <RulesTable />
       <Screens />

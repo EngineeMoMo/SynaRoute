@@ -1,9 +1,10 @@
-barlow-500.woff2, barlow-600.woff2, barlow-800.woff2
-A Latin subset of Barlow, unchanged otherwise. https://github.com/jpt/barlow
-Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+inter.woff2
+Inter with only Latin letters, digits and common symbols, weights 400 to 700. https://github.com/rsms/inter
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 
-han-900.woff2
-A subset of Noto Sans SC Black with only the characters used in this site's headings.
+han.woff2 (desktop app), title.woff2 (website)
+Subsets of Noto Sans SC. han.woff2 has the common Chinese characters in weights 400 to 600,
+title.woff2 has only the characters used on the website, in weight 600.
 https://github.com/notofonts/noto-cjk
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 

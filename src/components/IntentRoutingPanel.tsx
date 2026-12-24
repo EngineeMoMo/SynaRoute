@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Copy, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, X, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Section } from "@/components/ui/Section";
@@ -28,14 +28,14 @@ export function IntentRoutingPanel({ row, groups, onChange, busy, onError }: {
       <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("routing.intent.limit")}</p>
       {removedEntry && <InlineAlert tone="warning">{t("routing.intent.removeBody")}</InlineAlert>}
       {!groups.length && <p>{t("routing.intent.empty")}</p>}
-      <Button size="sm" variant="outline" disabled={busy || groups.length >= 16} onClick={() => onChange([...groups, { id: crypto.randomUUID(), name: "", enabled: false, defaultModel: "", judge: null, rules: [], strategy: "smart", fallbackModels: [] }])}>{t("routing.intent.add")}</Button>
+      <Button size="sm" variant="outline" disabled={busy || groups.length >= 16} onClick={() => onChange([...groups, { id: crypto.randomUUID(), name: "", enabled: false, defaultModel: "", judge: null, rules: [], strategy: "smart", fallbackModels: [] }])}><Plus size={14} aria-hidden />{t("routing.intent.add")}</Button>
     </Section>
     {groups.map((group) => <Section
       key={group.id}
       title={<span className="break-words">{group.name || t("routing.intent.untitled")}</span>}
-      actions={<div className="space-y-1">
-        <label className="flex items-center gap-2.5"><input type="checkbox" checked={group.enabled} disabled={busy} onChange={(e) => patch(group.id, { enabled: e.target.checked })} />{t("routing.intent.enable")}</label>
-        <Button size="sm" variant="ghost" className="-ml-3" disabled={busy} onClick={() => removeGroup(group)}>{t("routing.intent.removeGroup")}</Button>
+      actions={<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={group.enabled} disabled={busy} onChange={(e) => patch(group.id, { enabled: e.target.checked })} />{t("routing.intent.enable")}</label>
+        <Button size="sm" variant="ghost" className="-mr-2" disabled={busy} onClick={() => removeGroup(group)}><Trash2 size={14} aria-hidden />{t("routing.intent.removeGroup")}</Button>
       </div>}
     >
       <RoutingField label={t("routing.intent.name")}><input className={routingInput} maxLength={120} value={group.name} disabled={busy} onChange={(e) => patch(group.id, { name: e.target.value })} /></RoutingField>
@@ -61,12 +61,12 @@ export function IntentRoutingPanel({ row, groups, onChange, busy, onError }: {
           <IconButton variant="ghost" disabled={busy} label={t("routing.intent.removeRule")} title={t("routing.intent.removeRule")} icon={<X size={15} />} onClick={() => patch(group.id, { rules: group.rules.filter((r) => r.id !== rule.id) })} />
         </div>
       </li>)}</ol>}
-      <Button variant="outline" size="sm" disabled={busy || group.rules.length >= 16} onClick={() => patch(group.id, { rules: [...group.rules, { id: crypto.randomUUID(), intent: "", model: "" }] })}>{t("routing.intent.addRule")}</Button>
+      <Button variant="outline" size="sm" disabled={busy || group.rules.length >= 16} onClick={() => patch(group.id, { rules: [...group.rules, { id: crypto.randomUUID(), intent: "", model: "" }] })}><Plus size={14} aria-hidden />{t("routing.intent.addRule")}</Button>
     </Section>)}
     {/* 贴在保存栏上方：删掉的组可能在很上面，撤销要始终够得着。 */}
-    {removed?.after === groups && <div role="status" className="sticky bottom-16 z-10 mb-3 flex items-center justify-between gap-3 border border-border-strong bg-surface-overlay px-3 py-2">
-      <span className="min-w-0 break-words">{t("routing.intent.removed", { name: removed.name })}</span>
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => { onChange(removed.before); setRemoved(null); }}>{t("routing.intent.undo")}</Button>
+    {removed?.after === groups && <div role="status" className="sr-dock bottom-20 mb-3 flex-nowrap justify-between">
+      <span className="min-w-0 break-words pl-1.5">{t("routing.intent.removed", { name: removed.name })}</span>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => { onChange(removed.before); setRemoved(null); }}><Undo2 size={14} aria-hidden />{t("routing.intent.undo")}</Button>
     </div>}
   </>;
 }

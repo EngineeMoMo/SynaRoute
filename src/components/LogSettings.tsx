@@ -88,7 +88,7 @@ export function LogSettings({
 
   return (
     <Section id="settings-logs" title={t("settings.logTitle")}>
-      <div>
+      <div className="sr-setting"><div className="min-w-0 flex-1">
         <label htmlFor="settings-log-dir" className="block">
           {t("settings.logDirLabel")}
         </label>
@@ -131,7 +131,7 @@ export function LogSettings({
               }
             }}
           />
-          <Button size="sm" variant="outline" onClick={() => void pickLogDir()}>{t("settings.logBrowse")}</Button>
+          <Button size="sm" variant="outline" onClick={() => void pickLogDir()}><FolderOpen size={14} aria-hidden />{t("settings.logBrowse")}</Button>
           {settings?.logDir && (
             <Button
               size="sm"
@@ -153,9 +153,9 @@ export function LogSettings({
         <p className="mt-1.5 break-all text-xs text-text-secondary">
           {t("settings.logDirNow", { path: effectiveLogDir || "—" })}
         </p>
-      </div>
+      </div></div>
 
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="sr-setting flex-wrap">
         <div className="min-w-0 flex-1 basis-72">
           <p>{t("settings.diagTitle")}</p>
           <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">

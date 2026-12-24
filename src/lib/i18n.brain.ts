@@ -12,7 +12,7 @@ export const brainRunZh: Dict = {
   "brain.unsaved": "有未保存的更改",
   "brain.unavailableDecider": "所选决策者不可用，请在下方检查 Key 和模型。",
   "brain.unavailableMembers": "已选成员均不可用，请检查成员或指定决策者。",
-  "brain.modelSummary": "{n} 位成员，决策者 {decider}",
+  "brain.modelSummary": "{n} 位成员，决策者：{decider}",
   "brain.skippedMembers": "另有 {n} 位成员的 Key 或模型不可用。",
   "brain.consultCost": "成员、汇总和决策分别消耗对应 Key 的额度。",
   "brain.runThinking": "会诊中…",

@@ -98,7 +98,7 @@ describe("联网和系统要求", () => {
     // 在哪个版本的 Ubuntu 上构建，就需要那个版本以上的 glibc
     const runner = read(".github/workflows/release.yml").match(/platform: 'ubuntu-(\d+\.\d+)'/)?.[1];
     expect(runner).toBeTruthy();
-    for (const words of [zh, en]) expect(words["platform.linux.requires"]).toContain(`Ubuntu ${runner}`);
+    for (const words of [zh, en]) expect(words["platform.linux.requires"].replace(/\u00a0/g, " ")).toContain(`Ubuntu ${runner}`);
   });
 
   it("macOS 的最低版本与安装包一致", () => {

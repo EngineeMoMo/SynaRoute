@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2, X, ArrowUpCircle, Download, ExternalLink, SquareTerminal } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppSection } from "@/components/AppList";
+import { CommandText } from "@/components/CommandText";
 import { Badge } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
 import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshButton } from "@/components/ui/RefreshButton";
+import { RowsPlaceholder } from "@/components/ui/RowsPlaceholder";
+import { Section } from "@/components/ui/Section";
 import { api } from "@/lib/bridge";
 import { APP_CATEGORY, groupManagedApps, resolveSelectedInstallation, updateForInstallation, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { openExternalUrl } from "@/lib/openExternal";
@@ -93,8 +96,8 @@ function InstallDialog({
                     <span className="font-bold">{method.label}</span>
                     {method.recommended && <Badge variant="primary">{t("apps.recommended")}</Badge>}
                   </div>
-                  <code className="mt-1 block whitespace-pre-wrap break-all text-xs leading-5 text-text-secondary">
-                    {method.command}
+                  <code className="mt-1 block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-5 text-text-secondary">
+                    <CommandText>{method.command}</CommandText>
                   </code>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -102,7 +105,7 @@ function InstallDialog({
                     {copiedMethod === method.id ? t("apps.copied") : t("apps.copyCommand")}
                   </Button>
                   <Button size="sm" variant={method.recommended ? "primary" : "outline"} onClick={() => void install(method)} disabled={busyMethod !== null}>
-                    {busyMethod === method.id && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                    {busyMethod === method.id ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Download size={14} aria-hidden />}
                     {busyMethod === method.id ? t("apps.installing") : t("apps.install")}
                   </Button>
                 </div>
@@ -113,7 +116,7 @@ function InstallDialog({
         {app.guideUrl && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <p className="text-xs leading-5 text-text-secondary">{t("apps.recheckAfterInstall")}</p>
-            <Button size="sm" variant="outline" onClick={() => void openGuide()}>{t("apps.openDownload")}</Button>
+            <Button size="sm" variant="outline" onClick={() => void openGuide()}><ExternalLink size={14} aria-hidden />{t("apps.openDownload")}</Button>
           </div>
         )}
       </DialogBody>
@@ -204,8 +207,8 @@ function WindowCommandDialog({
             {t("common.loading")}
           </div>
         ) : command ? (
-          <code className="block whitespace-pre-wrap break-all bg-background px-3 py-2.5 text-xs leading-6">
-            {command}
+          <code className="sr-code block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-6">
+            <CommandText>{command}</CommandText>
           </code>
         ) : null}
       </DialogBody>
@@ -217,7 +220,7 @@ function WindowCommandDialog({
           {copied ? t("apps.copied") : t("apps.copyCommand")}
         </Button>
         <Button size="sm" onClick={() => onOpenWindow(app, path)} disabled={loading || !command}>
-          {t("apps.openWindow")}
+          <SquareTerminal size={14} aria-hidden />{t("apps.openWindow")}
         </Button>
       </DialogFooter>
     </DialogFrame>
@@ -314,8 +317,8 @@ function UninstallDialog({
             {plan.command ? (
               <div className="space-y-1.5">
                 <p className="text-xs text-text-secondary">{t("apps.uninstallWillRun")}</p>
-                <code className="block whitespace-pre-wrap break-all bg-background px-3 py-2.5 text-xs leading-6">
-                  {plan.command}
+                <code className="sr-code block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-6">
+                  <CommandText>{plan.command}</CommandText>
                 </code>
               </div>
             ) : (
@@ -329,8 +332,8 @@ function UninstallDialog({
                     <div key={item.command} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
                       <div className="min-w-0 flex-1 basis-56">
                         <div>{item.label}</div>
-                        <code className="block whitespace-pre-wrap break-all text-xs leading-5 text-text-secondary">
-                          {item.command}
+                        <code className="block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-5 text-text-secondary">
+                          <CommandText>{item.command}</CommandText>
                         </code>
                       </div>
                       <Button size="sm" variant="ghost" onClick={() => void copy(item.command)}>
@@ -658,9 +661,9 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       <PageHeader
         title={t("apps.title")}
         description={
-          <p>
-            {t("apps.subtitle")}
-            {checkedAt && <span className="ml-3 whitespace-nowrap tabular-nums">{t("apps.lastChecked", { time: new Date(checkedAt).toLocaleTimeString() })}</span>}
+          <p className="flex flex-wrap gap-x-3">
+            <span>{t("apps.subtitle")}</span>
+            {checkedAt && <span className="tabular-nums">{t("apps.lastChecked", { time: new Date(checkedAt).toLocaleTimeString() })}</span>}
           </p>
         }
         actions={
@@ -681,7 +684,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
               onClick={() => void handleCheckUpdates()}
               disabled={checkingUpdates || updatingId !== null}
             >
-              {checkingUpdates && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+              {checkingUpdates ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ArrowUpCircle size={14} aria-hidden />}
               {checkingUpdates ? t("apps.checkingUpdates") : t("apps.checkUpdates")}
             </Button>
             <RefreshButton
@@ -692,11 +695,11 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
           </>
         }
       />
-      <div className="sr-page-body min-h-0 flex-1 overflow-y-auto">
+      <div className="sr-page-body sr-scroll min-h-0 flex-1">
         {error && <InlineAlert tone="danger" role="alert" className="mb-4">{error}</InlineAlert>}
         {notice && <InlineAlert tone="success" role="status" className="mb-4">{notice}</InlineAlert>}
         {!apps && !error ? (
-          <p role="status" className="text-text-secondary">{t("common.loading")}</p>
+          <Section title={t("apps.scanning")} className="py-1"><RowsPlaceholder label={t("apps.scanning")} /></Section>
         ) : apps ? (
           <div>
             <AppSection

@@ -15,7 +15,7 @@ import type {
   Vendor,
 } from "@/types";
 import { translate, type Lang } from "@/lib/i18n";
-import { api, isTauri } from "@/lib/bridge";
+import { api } from "@/lib/bridge";
 import type { UserPrefs } from "@/lib/prefs";
 import { persistPreferences } from "@/lib/prefsWriter";
 // 与后端 key_order::reorder_before / mockData.reorderKey 同语义的顺序变换（三处共用一份判据）
@@ -25,6 +25,7 @@ import { createCategoryRefresh } from "@/lib/categoryRefresh";
 import { runProxyAction } from "@/lib/proxyStates";
 import { createRefreshQueue } from "@/lib/refreshQueue";
 import { mergeEventDelta, type EventCursor } from "@/lib/eventFeed";
+import { syncTitleBar } from "@/lib/titleBar";
 
 let activeCategoryRevision = 0;
 
@@ -696,7 +697,7 @@ const refreshEventData = createRefreshQueue(
   },
 );
 
-/** 应用主题到 <html> class（shadcn/ui 深色约定）+ 同步系统窗口装饰（标题栏）。 */
+/** 把主题写到 <html> 的 class 上，系统画的标题栏跟着换。 */
 export function applyTheme(theme: ThemePref) {
   const root = document.documentElement;
   const isDark =
@@ -704,19 +705,5 @@ export function applyTheme(theme: ThemePref) {
     (theme === "system" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
   root.classList.toggle("dark", isDark);
-  // 标题栏由**系统**绘制，不在 WebView 里，故 CSS 变量管不到它——深色下顶部会留一条白条。
-  // 必须显式告知窗口当前主题，Windows 才会把标题栏换成深色（Tauri v2 Window.setTheme）。
-  // 浏览器预览模式没有 Tauri 注入，跳过；失败只告警不影响页面主题。
-  void syncWindowTheme(isDark);
-}
-
-/** 把主题同步给系统窗口装饰（标题栏）。仅 Tauri 环境生效。 */
-async function syncWindowTheme(isDark: boolean) {
-  if (!isTauri()) return;
-  try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().setTheme(isDark ? "dark" : "light");
-  } catch (e) {
-    console.warn("setTheme(window) failed", e);
-  }
+  void syncTitleBar(isDark);
 }

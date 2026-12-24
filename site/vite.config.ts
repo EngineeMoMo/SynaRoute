@@ -87,6 +87,8 @@ export default defineConfig(({ isSsrBuild }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // 客户端图标直接用程序的那一份，不另抄
+      "@apps": path.resolve(__dirname, "../src/assets/apps"),
     },
   },
   build: {
@@ -125,5 +127,7 @@ export default defineConfig(({ isSsrBuild }) => ({
     // 应用 dev server 固定占用 1420，官网另起端口避免两边同时开发时打架
     port: 1430,
     strictPort: true,
+    // 图标在上一级目录里，开发服务器默认不给读
+    fs: { allow: [".."] },
   },
 }));

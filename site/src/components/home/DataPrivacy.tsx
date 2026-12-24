@@ -1,33 +1,23 @@
+import { LockKeyhole } from "lucide-react";
 import { Link } from "react-router-dom";
 import { siteConfig } from "@/config/site";
 import { useLocalizedPath, useT } from "@/hooks/useLang";
 import { externalLinkProps } from "@/lib/utils";
 
-const FACTS = [
-  { i18nPrefix: "data.stored" },
-  { i18nPrefix: "data.sent" },
-  { i18nPrefix: "data.access" },
-  { i18nPrefix: "data.collected" },
-];
+const FACTS = ["stored", "sent", "access", "collected"];
 
+/** 两种主题里都是深色的一段，所以外层直接套 .dark，颜色全部取深色那一组。 */
 export function DataPrivacy() {
   const t = useT();
   const path = useLocalizedPath();
   return (
-    <section aria-labelledby="data-title" className="border-t border-border">
-      <div className="wrap grid gap-x-16 gap-y-8 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:py-24">
-        <h2 id="data-title" className="title-section">
-          {t("data.heading")}
-        </h2>
+    <section aria-labelledby="data-title" className="stage dark bg-tile text-text-primary">
+      <div className="wrap grid gap-x-20 gap-y-12 py-16 sm:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:py-32">
         <div>
-          <dl className="space-y-5">
-            {FACTS.map(({ i18nPrefix }) => (
-              <div key={i18nPrefix} className="grid gap-x-8 gap-y-1 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-                <dt className="text-lg font-bold leading-relaxed">{t(`${i18nPrefix}.name`)}</dt>
-                <dd className="leading-relaxed text-text-secondary">{t(`${i18nPrefix}.desc`)}</dd>
-              </div>
-            ))}
-          </dl>
+          <LockKeyhole size={60} strokeWidth={1.5} className="-ml-1 text-primary" aria-hidden="true" />
+          <h2 id="data-title" className="title-section mt-7">
+            {t("data.heading")}
+          </h2>
           <p className="mt-7 flex flex-wrap gap-x-7 gap-y-2">
             <Link to={path("privacy")} className="link">
               {t("privacy.title")}
@@ -37,6 +27,14 @@ export function DataPrivacy() {
             </a>
           </p>
         </div>
+        <dl className="divide-y divide-border">
+          {FACTS.map((id) => (
+            <div key={id} className="py-7 first:pt-0 last:pb-0 lg:first:pt-2">
+              <dt className="title-tile">{t(`data.${id}.name`)}</dt>
+              <dd className="mt-1.5 text-text-secondary">{t(`data.${id}.desc`)}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );

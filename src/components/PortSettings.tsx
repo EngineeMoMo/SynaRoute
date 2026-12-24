@@ -67,7 +67,7 @@ export function PortSettings({
               type="number"
               min={1024}
               max={65535}
-              className="sr-control w-24 shrink-0 px-2.5 py-1 font-label text-sm tabular-nums"
+              className="sr-control w-24 shrink-0 px-2.5 py-1 text-sm tabular-nums"
               value={drafts[category] ?? String(portOf(category))}
               disabled={saving === category}
               onChange={(e) => setDrafts((d) => ({ ...d, [category]: e.target.value }))}

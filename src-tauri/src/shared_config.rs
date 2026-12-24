@@ -250,7 +250,7 @@ fn undo(store: &Store, token: &str) -> AppResult<()> {
         for old in &record.keys {
             let current = cfg.keys.iter().find(|k| k.id == old.id);
             if current.map(serde_json::to_value).transpose()? != Some(serde_json::to_value(old)?) {
-                return Err(AppError::Invalid("导入线路已被修改，未撤销；请在分类页手动管理 / Imported routes changed; nothing removed".into()));
+                return Err(AppError::Invalid("导入线路已被修改，未撤销；请在客户端页手动管理 / Imported routes changed; nothing removed".into()));
             }
         }
         cfg.keys.retain(|k| !record.keys.iter().any(|old| old.id == k.id));

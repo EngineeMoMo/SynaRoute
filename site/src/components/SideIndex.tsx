@@ -6,14 +6,17 @@ export function SideIndex({ items, className }: { items: { id: string; text: str
   const t = useT();
   if (items.length < 2) return null;
   return (
-    <nav aria-label={t("common.onThisPage")} className={cn("text-[0.94rem]", className)}>
-      <p className="font-bold">{t("common.onThisPage")}</p>
-      <ul className="mt-3 space-y-2 border-l border-border">
+    <nav
+      aria-label={t("common.onThisPage")}
+      className={cn("sticky top-24 hidden max-h-[calc(100vh-8rem)] self-start overflow-y-auto text-[0.94rem]", className)}
+    >
+      <p className="font-semibold">{t("common.onThisPage")}</p>
+      <ul className="mt-3 space-y-2.5">
         {items.map(({ id, text, level }) => (
           <li key={id}>
             <a
               href={`#${id}`}
-              className={cn("block leading-snug text-text-secondary hover:text-text-primary hover:underline underline-offset-4", level === 3 ? "pl-8" : "pl-4")}
+              className={cn("block leading-snug text-text-secondary transition-colors hover:text-primary", level === 3 && "pl-4")}
             >
               {text}
             </a>

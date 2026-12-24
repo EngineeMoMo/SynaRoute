@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useT } from "@/lib/useT";
 import { openExternalUrl } from "@/lib/openExternal";
 import { useStore } from "@/store";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Github, Globe, Mail, Star, type LucideIcon } from "lucide-react";
 
 /** 作者的 GitHub 用户名 —— 头像、主页都由它派生，改人只需改这一处。 */
 const GH_USER = "EngineeMoMo";
@@ -44,11 +44,13 @@ async function openExternal(url: string, onError: (msg: string) => void) {
 
 /** 一行「可复制 + 可打开」的联系信息。值为空时渲染成「待补充」灰字，不给可点的假链接。 */
 function ContactRow({
+  icon: Icon,
   label,
   value,
   href,
   t,
 }: {
+  icon: LucideIcon;
   label: string;
   value: string;
   href?: string;
@@ -60,6 +62,7 @@ function ContactRow({
   if (!value) {
     return (
       <div className="flex items-center gap-2.5 py-2">
+        <Icon size={16} aria-hidden className="shrink-0 text-text-secondary" />
         <span className="w-24 shrink-0">{label}</span>
         <span className="text-xs text-text-secondary">{t("about.tbd")}</span>
       </div>
@@ -75,8 +78,9 @@ function ContactRow({
 
   return (
     <div className="flex items-center gap-1 py-1">
+      <Icon size={16} aria-hidden className="mr-1.5 shrink-0 text-text-secondary" />
       <span className="mr-1.5 w-24 shrink-0">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary" title={value}>{value}</span>
+      <span className="min-w-0 flex-1 truncate text-xs text-text-secondary" title={value}>{value}</span>
       <IconButton
         variant="ghost"
         label={t("about.copy")}
@@ -102,13 +106,13 @@ export function AboutPage() {
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="sr-scroll h-full">
       <PageHeader title={t("about.title")} description={t("about.subtitle")} />
 
       <div className="sr-page-body">
-        <div className="sr-section">
+        <div className="sr-section flex items-start gap-5">
           {/* 首字母垫在头像下面：离线、公司网络屏蔽 github.com 或还没加载完时，这里不会空着。 */}
-          <div className="relative flex h-20 w-20 items-center justify-center bg-rail font-label text-3xl font-semibold">
+          <div className="relative flex h-[76px] w-[76px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/12 text-3xl font-semibold text-primary">
             <span aria-hidden>{GH_USER.slice(0, 1).toUpperCase()}</span>
             {!avatarFailed && (
               <img
@@ -121,7 +125,7 @@ export function AboutPage() {
           </div>
           <div className="min-w-0 max-w-[46rem]">
             <div className="flex flex-wrap items-baseline gap-x-3">
-              <h2 className="font-label text-xl font-semibold leading-tight">MoMo</h2>
+              <h2 className="text-lg font-semibold leading-tight">MoMo</h2>
               <span className="text-xs text-text-secondary">@{GH_USER}</span>
             </div>
             <p className="mt-1.5 leading-relaxed text-text-secondary">{t("about.authorBlurb")}</p>
@@ -131,30 +135,32 @@ export function AboutPage() {
                 variant="outline"
                 onClick={() => void openExternal(AUTHOR_URL, (m) => showToast("error", m))}
               >
-                {t("about.viewProfile")}
+                <Github size={14} aria-hidden />{t("about.viewProfile")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => void openExternal(REPO_URL, (m) => showToast("error", m))}
               >
-                {t("about.starRepo")}
+                <Star size={14} aria-hidden />{t("about.starRepo")}
               </Button>
             </div>
           </div>
         </div>
 
         <Section title={t("about.contactTitle")}>
-          <div className="sr-rows">
-            <ContactRow label={t("about.github")} value={AUTHOR_URL} href={AUTHOR_URL} t={t} />
-            <ContactRow label={t("about.repo")} value={REPO_URL} href={REPO_URL} t={t} />
+          <div className="sr-rows -my-1.5">
+            <ContactRow icon={Github} label={t("about.github")} value={AUTHOR_URL} href={AUTHOR_URL} t={t} />
+            <ContactRow icon={Github} label={t("about.repo")} value={REPO_URL} href={REPO_URL} t={t} />
             <ContactRow
+              icon={Globe}
               label={t("about.site")}
               value={SITE_URL}
               href={SITE_URL || undefined}
               t={t}
             />
             <ContactRow
+              icon={Mail}
               label={t("about.email")}
               value={AUTHOR_EMAIL}
               href={AUTHOR_EMAIL ? `mailto:${AUTHOR_EMAIL}` : undefined}

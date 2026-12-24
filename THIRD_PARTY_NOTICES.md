@@ -45,7 +45,7 @@ Codex 对未知模型（也就是走 SynaRoute 路由的每一个非 GPT 模型�
 
 ## CC Switch —— 应用品牌图标与安装命令
 
-- **文件**：`src/assets/apps/` 下的 18 个品牌图标（`antigravity.svg`、`claude.svg`、`codebuddy.svg`、`deepseek.svg`、`gemini.svg`、`githubcopilot.svg`、`grok.svg`、`hermes.png`、`kimi.svg`、`minimax.svg`、`omp.svg`、`openai.svg`、`openclaw.svg`、`opencode.svg`、`pi.svg`、`qoder.svg`、`workbuddy.svg`、`zcode.png`）
+- **文件**：`src/assets/apps/` 下的 18 个品牌图标（`antigravity.svg`、`claude.svg`、`codebuddy.svg`、`deepseek.svg`、`gemini.svg`、`githubcopilot.svg`、`grok.svg`、`hermes.png`、`kimi.svg`、`minimax.svg`、`omp.svg`、`openai.svg`、`openclaw.svg`、`opencode.svg`、`pi.svg`、`qoder.svg`、`workbuddy.svg`、`zcode.png`）。官网也用其中的 12 个，`site/src/assets/hermes.webp` 是缩小的 `hermes.png`
 - **来源**：<https://github.com/farion1231/cc-switch>（`origin/main`）的 `src/icons/extracted/index.ts` 内联 SVG 注册表（`src/components/shell/AppGlyph.tsx` 的图标映射）；安装命令来自同仓库 `src/config/appInstallers.json` 与 `src/components/apps/installCommands.ts`
 - **取用时间**：2026-12-20
 - **许可**：MIT License（Copyright (c) 2025 Jason Young）
@@ -76,12 +76,18 @@ Codex 对未知模型（也就是走 SynaRoute 路由的每一个非 GPT 模型�
   SOFTWARE.
   ```
 
-## 程序和官网的标题字体 —— Barlow 与 Noto Sans SC
+## 程序和官网的字体 —— Inter 与 Noto Sans SC
 
-- **文件**：`public/fonts/`（桌面程序，打包时一起嵌入）和 `site/public/fonts/`（官网）下的 `barlow-500.woff2`、`barlow-600.woff2`、`barlow-800.woff2`、`han-900.woff2`
-- **来源**：Google Fonts 提供的子集。Barlow <https://github.com/jpt/barlow>，Noto Sans SC <https://github.com/notofonts/noto-cjk>
-- **取用时间**：2026-12-23
-- **许可**：SIL Open Font License 1.1（Barlow：Copyright 2017 The Barlow Project Authors；Noto Sans SC：Copyright 2014-2021 Adobe，保留字体名「Source」）
-- **改动**：只保留标题用到的字符。样式表里汉字子集的名字是「SynaRoute Han」，没有使用保留字体名
+- **文件**：`public/fonts/`（桌面程序，打包时一起嵌入）下的 `inter.woff2`、`han.woff2`，`site/public/fonts/`（官网）下的 `inter.woff2`、`title.woff2`
+- **来源**：Google Fonts。Inter <https://github.com/rsms/inter>，Noto Sans SC <https://github.com/notofonts/noto-cjk>
+- **取用时间**：2026-12-24
+- **许可**：SIL Open Font License 1.1（Inter：Copyright 2020 The Inter Project Authors；Noto Sans SC：Copyright 2014-2021 Adobe，保留字体名「Source」）
+- **改动**：只保留用到的字符和字重。`inter.woff2` 是拉丁字母、数字和常用符号；`han.woff2` 是 GB2312 的 6763 个常用汉字；`title.woff2` 只有官网文案里出现的汉字。样式表里汉字子集的名字是「SynaRoute Han」和「SynaRoute Title」，没有使用保留字体名
 - **许可全文**：两个目录各有一份 `LICENSE.txt`，随程序和网站一起发布
-- **更新**：改了程序或官网的中文标题后，在 `site/` 目录运行 `npm run fonts`，两处会一起更新
+- **更新**：改了官网的中文文案后，在 `site/` 目录运行 `npm run fonts`。程序的两个字体和文案无关，要重做时照 `site/scripts/gen-fonts.mjs` 开头的命令
+
+## 官网的系统标志 —— Simple Icons
+
+- **文件**：`site/src/components/ui/PlatformIcon.tsx` 里苹果和 Linux 的图形
+- **来源**：Simple Icons <https://github.com/simple-icons/simple-icons>
+- **许可**：CC0 1.0，可以自由使用。图形所代表的商标归各自的所有者

@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "@/store";
-import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Choices } from "@/components/ui/Choices";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -14,25 +13,26 @@ import { usePolling } from "@/lib/usePolling";
 import { useBackendEvent, FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
 import { cn, formatLatency } from "@/lib/utils";
 import type { CategoryType, EventLogEntry, RequestTrace } from "@/types";
-import { Check, ChevronRight, Copy } from "lucide-react";
+import { Check, ChevronRight, Copy, ScrollText, Search, Activity, AlertCircle, AlertTriangle, ArrowLeftRight, ArrowUpRight, Brain, KeyRound, Radio, Settings2, type LucideIcon } from "lucide-react";
 
-const TYPE_META: Record<EventLogEntry["type"], { tKey: string; variant: BadgeProps["variant"] }> = {
-  route: { tKey: "logs.type.route", variant: "success" },
-  failover: { tKey: "logs.type.failover", variant: "warning" },
-  health: { tKey: "logs.type.health", variant: "neutral" },
-  aggregate: { tKey: "logs.type.aggregate", variant: "neutral" },
-  mcp: { tKey: "logs.type.mcp", variant: "neutral" },
-  config: { tKey: "logs.type.config", variant: "neutral" },
-  error: { tKey: "logs.type.error", variant: "danger" },
-  warning: { tKey: "logs.type.warning", variant: "warning" },
-  request: { tKey: "logs.type.request", variant: "neutral" },
+/** 类型的颜色只落在图标上；要处理的几种（换了 Key、告警、错误）连文字一起变色。 */
+const TYPE_META: Record<EventLogEntry["type"], { tKey: string; color: string; loud?: boolean; icon: LucideIcon }> = {
+  route: { tKey: "logs.type.route", color: "text-success", icon: Radio },
+  failover: { tKey: "logs.type.failover", color: "text-warning", loud: true, icon: ArrowLeftRight },
+  health: { tKey: "logs.type.health", color: "text-info", icon: Activity },
+  aggregate: { tKey: "logs.type.aggregate", color: "text-primary", icon: Brain },
+  mcp: { tKey: "logs.type.mcp", color: "text-primary", icon: Brain },
+  config: { tKey: "logs.type.config", color: "text-info", icon: Settings2 },
+  error: { tKey: "logs.type.error", color: "text-danger", loud: true, icon: AlertCircle },
+  warning: { tKey: "logs.type.warning", color: "text-warning", loud: true, icon: AlertTriangle },
+  request: { tKey: "logs.type.request", color: "text-text-muted", icon: ArrowUpRight },
   // 后端每次启动都发一条 kind=system 的「启动自检」（lib.rs，记录本实例实际配置路径/keys 数/
   // 用户/exe，是 MSIX 平行宇宙问题的唯一判据，CLAUDE.md 明确「勿删」）。此前这里没登记它，
   // 于是走 `TYPE_META[type] ?? TYPE_META.route` 兜底 → 全项目最重要的诊断行被渲染成
   // 绿色「路由」成功，语义相反且极难找到。与 warning 那条是同一缺陷形态。
-  system: { tKey: "logs.type.system", variant: "neutral" },
+  system: { tKey: "logs.type.system", color: "text-text-muted", icon: ScrollText },
   // 余额查询成功。失败不走这里：后端按结果分流成 warning（否则失败会被埋在信息态里）。
-  balance: { tKey: "logs.type.balance", variant: "neutral" },
+  balance: { tKey: "logs.type.balance", color: "text-info", icon: KeyRound },
 };
 
 /** 日志分组：把事件类型归到用户可辨识的大类。
@@ -59,6 +59,7 @@ const GROUP_OF: Record<EventLogEntry["type"], LogGroup> = {
 };
 
 const GROUP_ORDER: LogGroup[] = ["system", "brain", "route", "failover", "error"];
+const GROUP_ICON: Record<LogGroup, LucideIcon> = { system: Settings2, brain: Brain, route: Radio, failover: ArrowLeftRight, error: AlertCircle };
 
 /** 首屏/每次「显示更多」渲染的条数。500 条一次性挂载会产生约 1.2 万 DOM 节点，
  *  首屏只渲染 80 条即可把插入与布局成本压到原来的六分之一左右。 */
@@ -154,39 +155,43 @@ export function LogsPage() {
                 aria-label={t("logs.filter.client")}
                 value={catFilter ?? ""}
                 onChange={(e) => setCatFilter((e.target.value || null) as CategoryType | null)}
-                className="sr-control h-9 px-2 text-xs"
+                className="sr-control h-9 pl-3 text-xs"
               >
                 <option value="">{t("logs.filter.allCategories")} ({allByCat})</option>
                 {loggedCategories.map((cat) => <option key={cat} value={cat}>{t(`nav.${cat}`)} ({catCounts[cat]})</option>)}
               </select>
             )}
-            <input
-              data-page-search
-              type="search"
-              title={withShortcut(t("logs.searchPlaceholder"), "F")}
-              aria-keyshortcuts="Control+f Meta+f"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("logs.searchPlaceholder")}
-              aria-label={t("logs.searchPlaceholder")}
-              className="sr-control h-9 w-60 max-w-full px-2.5 text-xs placeholder:text-text-muted"
-            />
+            <div className="relative max-w-full">
+              <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+              <input
+                data-page-search
+                type="search"
+                title={withShortcut(t("logs.searchPlaceholder"), "F")}
+                aria-keyshortcuts="Control+f Meta+f"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("logs.searchPlaceholder")}
+                aria-label={t("logs.searchPlaceholder")}
+                className="sr-control h-9 w-72 max-w-full pl-8 pr-2.5 text-xs"
+              />
+            </div>
           </>
         }
         tabs={
           <Choices
+            chips
             label={t("logs.filter.type")}
             value={filter ?? "all"}
             items={[
               { value: "all" as const, label: t("logs.filter.all"), count: allByGroup },
-              ...GROUP_ORDER.map((g) => ({ value: g, label: t(`logs.group.${g}`), count: counts[g] })),
+              ...GROUP_ORDER.map((g) => ({ value: g, label: t(`logs.group.${g}`), icon: GROUP_ICON[g], count: counts[g] })),
             ]}
             onChange={(next) => setFilter(next === "all" ? null : next)}
           />
         }
       />
 
-      <div className="sr-page-body min-h-0 flex-1 overflow-y-auto pt-0">
+      <div className="sr-page-body sr-scroll min-h-0 flex-1 pt-0">
         {visible.length === 0 ? (
           // 区分「真的没有事件」与「搜索没命中」：后者若也显示「还没有记录」，
           // 用户会以为日志功能坏了，而实际只是搜索词太窄。
@@ -203,11 +208,11 @@ export function LogsPage() {
             {groupByDay(shown).map((day) => (
               <section key={day.key} aria-label={day.name(lang)}>
                 {/* 表头贴在滚动区顶上：翻到哪都看得到这是哪一天。 */}
-                <h2 className="sticky top-0 z-[1] border-b-2 border-text-primary bg-background pb-1.5 pt-4 font-bold">
-                  {day.isToday && <>{t("logs.today")}<span aria-hidden className="inline-block w-3" /></>}
-                  <span className={day.isToday ? "font-normal text-text-secondary" : undefined}>{day.name(lang)}</span>
+                <h2 className="sticky top-0 z-[1] -mx-2.5 bg-background px-2.5 pb-1.5 pt-3.5 text-[16px] font-semibold">
+                  {day.isToday && <>{t("logs.today")}<span aria-hidden className="inline-block w-2.5" /></>}
+                  <span className={day.isToday ? "text-xs font-normal text-text-secondary" : undefined}>{day.name(lang)}</span>
                 </h2>
-                <ul className="sr-rows">
+                <ul className="sr-lines">
                   {day.rows.map((e) => <LogRow key={e.id} entry={e} showClient={loggedCategories.length > 1 && !catFilter} />)}
                 </ul>
               </section>
@@ -286,6 +291,7 @@ const LogRow = React.memo(function LogRow({ entry, showClient }: { entry: EventL
   const [traceRepeat, setTraceRepeat] = useState<number | undefined>(undefined);
   const repeat = entry.repeat ?? 1;
   const meta = TYPE_META[entry.type] ?? TYPE_META.route;
+  const lang = useStore((s) => s.lang);
   const textId = `log-${entry.id}`;
   // 详情里多半已经写了 Key 名，只在它被截到看不见、或压根没写时单独补上。
   const keyAt = entry.keyName ? entry.detail.indexOf(entry.keyName) : 0;
@@ -335,10 +341,10 @@ const LogRow = React.memo(function LogRow({ entry, showClient }: { entry: EventL
   }, [repeat, open, entry.hasTrace, entry.id]);
 
   return (
-    <li className={cn("text-[13px]", open && "pb-4")}>
+    <li className={cn("text-[13px]", open && "bg-group", open && entry.hasTrace && "pb-4")}>
       {/* 整行都能用鼠标点开；键盘走行首那个按钮。按钮的点击会冒泡到这里，所以处理只写一份。 */}
       <div
-        className="group -mx-2 flex cursor-pointer items-baseline gap-x-3 px-2 py-2 hover:bg-surface-hover"
+        className="group flex cursor-pointer items-baseline gap-x-3 px-2.5 py-2.5"
         onClick={(event) => {
           // 正在拖选这一行的文字（要复制报错），不算点击。
           const selection = window.getSelection();
@@ -351,11 +357,14 @@ const LogRow = React.memo(function LogRow({ entry, showClient }: { entry: EventL
         </button>
         <time dateTime={new Date(entry.ts).toISOString()} className="w-[3.75rem] shrink-0 text-xs tabular-nums text-text-secondary">{CLOCK.format(entry.ts)}</time>
         {showClient && <span className="w-24 shrink-0 truncate text-xs text-text-secondary" title={t(`nav.${entry.categoryId}`)}>{t(`nav.${entry.categoryId}`)}</span>}
-        <Badge variant={meta.variant} className="w-[4.25rem] shrink-0">{t(meta.tKey)}</Badge>
+        <span className={cn("flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs", lang === "en" ? "w-[7rem]" : "w-[5.25rem]", meta.loud ? cn("font-medium", meta.color) : "text-text-secondary")}>
+          <meta.icon size={14} aria-hidden className={cn("shrink-0", meta.color)} />
+          <span className="self-baseline">{t(meta.tKey)}</span>
+        </span>
         {/* 收起时只显示一行；展开后不截断，长报错能看全。 */}
         <span id={textId} title={open ? undefined : entry.detail} className={cn("min-w-0 flex-1", open ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>
           {/* 走了哪条 Key：后端按 id 回填的名字，不靠从详情里解析（FR-028 之三）。 */}
-          {showKey && <span className="mr-3 font-bold">{entry.keyName}</span>}
+          {showKey && <span className="mr-3 font-semibold">{entry.keyName}</span>}
           {entry.detail}
         </span>
         {/* token 用量给独立位置，不只埋在详情里。合并条目上是 N 次的累计值（见后端 append_event_full）。 */}
@@ -373,11 +382,11 @@ const LogRow = React.memo(function LogRow({ entry, showClient }: { entry: EventL
           </span>
         )}
         {/* 连续同类事件合并成一条时显示「×N」。 */}
-        {repeat > 1 && <span className="shrink-0 text-xs font-bold tabular-nums" title={t("logs.repeatHint")}>×{repeat}</span>}
+        {repeat > 1 && <span className="shrink-0 text-xs font-semibold tabular-nums" title={t("logs.repeatHint")}>×{repeat}</span>}
       </div>
 
       {open && entry.hasTrace && (
-        <div className="pl-[26px]">
+        <div className="pl-9 pr-2.5">
           {loadingTrace ? (
             <p role="status" className="text-xs text-text-secondary">{t("logs.trace.loading")}</p>
           ) : trace ? (
@@ -407,7 +416,7 @@ function TraceDetail({ trace }: { trace: RequestTrace }) {
         </Field>
         <Field label={t("logs.trace.url")}><span className="font-mono">{trace.url || "—"}</span></Field>
         <Field label={t("logs.trace.status")}>
-          <span className={trace.ok ? "text-success" : "font-bold text-danger"}>
+          <span className={trace.ok ? "text-success" : "font-medium text-danger"}>
             {trace.status != null ? `HTTP ${trace.status}` : t("logs.trace.noResponse")}
           </span>
           <span className="ml-4 tabular-nums">{formatLatency(trace.latencyMs)}</span>
@@ -448,7 +457,7 @@ function CodeBlock({ title, body, danger }: { title: string; body: string; dange
           icon={copied ? <Check size={14} /> : <Copy size={14} />}
         />
       </div>
-      <pre className={cn("max-h-72 overflow-auto bg-surface p-3 font-mono leading-relaxed", danger && "text-danger")}>
+      <pre className={cn("sr-code max-h-72 overflow-auto font-mono leading-relaxed", danger && "text-danger")}>
         {body || "—"}
       </pre>
     </div>

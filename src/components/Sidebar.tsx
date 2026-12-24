@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
-import { isTauri } from "@/lib/bridge";
-import { MODIFIER, withShortcut } from "@/lib/shortcuts";
-import { Kbd } from "@/components/ui/Kbd";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { QuickToggles } from "@/components/QuickToggles";
 import { isCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { visibleSidebarCategories } from "@/lib/apps";
 import { splitByUse, useClientsInUse } from "@/lib/clientsInUse";
@@ -24,11 +20,8 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Workflow,
-  Search,
   Sparkles,
   ChevronRight,
-  PanelLeftClose,
-  PanelLeftOpen,
 } from "lucide-react";
 import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 
@@ -52,63 +45,67 @@ interface NavItem {
   tKey: string;
   icon: CategoryIcon;
   group: "category" | "feature" | "system";
+  /** 图标小方块的底色（RGB）。客户端没有：它们用自己的图标。 */
+  tint?: string;
 }
 
+const BLUE = "47 125 246";
+const GRAY = "113 113 122";
+
 const NAV: NavItem[] = [
-  { key: "overview", tKey: "nav.overview", icon: LayoutDashboard, group: "feature" },
+  { key: "overview", tKey: "nav.overview", icon: LayoutDashboard, group: "feature", tint: BLUE },
   ...ROUTING_CATEGORIES.map((key): NavItem => ({ key, tKey: `nav.${key}`, icon: CATEGORY_ICONS[key], group: "category" })),
-  { key: "policies", tKey: "nav.policies", icon: Workflow, group: "feature" },
-  { key: "brain", tKey: "nav.brain", icon: Brain, group: "feature" },
-  { key: "skills", tKey: "nav.skills", icon: Sparkles, group: "feature" },
+  { key: "policies", tKey: "nav.policies", icon: Workflow, group: "feature", tint: "101 85 242" },
+  { key: "brain", tKey: "nav.brain", icon: Brain, group: "feature", tint: "217 70 143" },
+  { key: "skills", tKey: "nav.skills", icon: Sparkles, group: "feature", tint: "232 113 10" },
   // Codex 专属：本地历史对话（每条自带 provider，与当前不一致时打开会走错上游）
-  { key: "sessions", tKey: "nav.sessions", icon: History, group: "feature" },
-  { key: "logs", tKey: "nav.logs", icon: ScrollText, group: "feature" },
-  { key: "usage", tKey: "nav.usage", icon: Gauge, group: "feature" },
-  { key: "resilience", tKey: "nav.resilience", icon: ShieldCheck, group: "feature" },
-  { key: "apps", tKey: "nav.apps", icon: LayoutGrid, group: "system" },
-  { key: "vendors", tKey: "nav.vendors", icon: Building2, group: "system" },
-  { key: "settings", tKey: "nav.settings", icon: Settings, group: "system" },
-  { key: "about", tKey: "nav.about", icon: UserRound, group: "system" },
+  { key: "sessions", tKey: "nav.sessions", icon: History, group: "feature", tint: "13 148 136" },
+  { key: "logs", tKey: "nav.logs", icon: ScrollText, group: "feature", tint: GRAY },
+  { key: "usage", tKey: "nav.usage", icon: Gauge, group: "feature", tint: "22 160 90" },
+  { key: "resilience", tKey: "nav.resilience", icon: ShieldCheck, group: "feature", tint: "14 143 203" },
+  { key: "apps", tKey: "nav.apps", icon: LayoutGrid, group: "system", tint: BLUE },
+  { key: "vendors", tKey: "nav.vendors", icon: Building2, group: "system", tint: "161 98 7" },
+  { key: "settings", tKey: "nav.settings", icon: Settings, group: "system", tint: GRAY },
+  { key: "about", tKey: "nav.about", icon: UserRound, group: "system", tint: "101 85 242" },
 ];
 
 /** 所有页面，按侧栏里从上到下的顺序；命令面板也用这一份。 */
 export const NAV_KEYS = (["feature", "category", "system"] as const).flatMap((group) =>
   NAV.filter((item) => item.group === group).map((item) => item.key),
 );
+export const NAV_ICONS = Object.fromEntries(NAV.map((item) => [item.key, item.icon])) as Record<NavKey, CategoryIcon>;
+export const NAV_TINTS = Object.fromEntries(NAV.map((item) => [item.key, item.tint])) as Record<NavKey, string | undefined>;
+
+/** 彩色小方块上一个白色图形。`tint` 是底色（RGB），不传就是灰色。 */
+export function NavTile({ icon: Icon, tint = GRAY }: { icon: CategoryIcon; tint?: string }) {
+  return <span aria-hidden className="sr-nav-tile" style={{ "--tint": tint } as CSSProperties}><Icon size={13} strokeWidth={2.2} /></span>;
+}
 
 interface SidebarProps {
   active: NavKey;
   onSelect: (key: NavKey) => void;
   collapsed?: boolean;
-  onToggle?: () => void;
-  onOpenPalette?: () => void;
 }
 
-/** 客户端的代理不在正常运行时，名字后面写什么颜色。运行中直接写端口，不用颜色。 */
-const statusText = {
-  running: "",
-  stopped: "text-text-muted",
-  unknown: "text-text-muted",
-  error: "font-bold text-danger",
-  stale: "text-warning",
-  restorePending: "text-warning",
-};
-/** 收起后只剩图标，用图标旁的一个方点表示状态；停着的和还不知道的不标。 */
-const statusDot = { running: "bg-primary", error: "bg-danger", stale: "bg-warning", restorePending: "bg-warning", stopped: "", unknown: "" };
+/** 代理状态的小圆点。停着的和还不知道的不画：一列里只有要看的才有颜色。 */
+export const PROXY_DOT = { running: "bg-success", error: "bg-danger", stale: "bg-warning", restorePending: "bg-warning", stopped: "", unknown: "" };
+/** 名字后面写状态的只有这几种；运行中写端口，停着的不写。 */
+const NEEDS_LOOK: Record<string, string> = { error: "text-danger", stale: "text-warning", restorePending: "text-warning" };
 
 /**
- * 侧栏：品牌、搜索、页面、客户端、系统，最下面是语言和主题。
+ * 侧栏：品牌、页面、客户端、系统。
  *
- * 展开时只有文字，图标只在收起后出现：十几行图标并排时谁也认不出来，端口号才是
- * 用户要抄走的东西。当前页的标记是独立的一个元素，切页时由视图过渡把它移到新的一项。
+ * 客户端那一组单独滚动，上下两组一直在原位。选中项的底色是独立的一个元素，
+ * 切页时由视图过渡把它滑到新的一项。
  */
-export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenPalette }: SidebarProps) {
+export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
   const t = useT();
   const states = useProxyStates();
   const clientsRef = useRef<HTMLDivElement>(null);
   const updateCheck = useStore((s) => s.updateCheck);
   const hiddenSidebarApps = useStore((s) => s.settings?.sidebarHiddenApps);
-  const clients = splitByUse(visibleSidebarCategories(hiddenSidebarApps ?? []), useClientsInUse((s) => s.ids));
+  const visible = visibleSidebarCategories(hiddenSidebarApps ?? []);
+  const clients = splitByUse(visible, useClientsInUse((s) => s.ids));
   // 当前页就是还没接入的客户端时（从命令面板、应用页过来），展开让选中项看得见。
   const activeUnused = clients.unused.some((category) => category === active);
   const [showUnused, setShowUnused] = useState(false);
@@ -136,7 +133,7 @@ export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenP
       const proxy = client ? states[client] : undefined;
       const status = proxyStatus(proxy);
       const port = status === "running" ? proxy?.port : null;
-      const dot = updated ? "bg-primary" : statusDot[status];
+      const dot = updated ? "bg-primary" : client ? PROXY_DOT[status] : "";
       const label = t(item.tKey);
       const state = t(`sidebar.proxy.${status}`);
       const description = client
@@ -151,23 +148,24 @@ export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenP
             aria-current={isActive ? "page" : undefined}
             title={!collapsed ? description : undefined}
             onClick={() => onSelect(item.key)}
-            className={cn("sr-nav-item", port != null && "text-text-primary")}
+            className="sr-nav-item"
           >
             {isActive && <span aria-hidden className="sr-nav-mark" />}
-            {collapsed ? (
-              <span className="relative grid place-items-center">
-                <Icon size={17} aria-hidden />
-                {dot && <span aria-hidden className={cn("absolute -right-1.5 -top-1 h-1.5 w-1.5", dot)} />}
-              </span>
-            ) : (
+            <span className="sr-nav-icon">
+              {item.tint
+                ? <NavTile icon={Icon} tint={item.tint} />
+                : <Icon size={18} aria-hidden />}
+              {dot && <span aria-hidden className={cn("sr-nav-dot", dot)} />}
+            </span>
+            {!collapsed && (
               <>
                 <span className="truncate">{label}</span>
-                {port != null && <span className="ml-auto shrink-0 font-label text-xs font-normal tabular-nums">{port}</span>}
-                {client && port == null && status !== "unknown" && (
-                  <span className={cn("ml-auto shrink-0 text-xs font-normal", statusText[status])}>{state}</span>
+                {port != null && <span className="ml-auto shrink-0 text-[12px] font-normal tabular-nums text-text-muted">:{port}</span>}
+                {client && NEEDS_LOOK[status] && (
+                  <span className={cn("ml-auto shrink-0 text-[12px] font-medium", NEEDS_LOOK[status])}>{state}</span>
                 )}
                 {updated && (
-                  <span className="ml-auto shrink-0 font-label text-xs font-normal text-primary">
+                  <span className="ml-auto shrink-0 rounded-full bg-primary/12 px-2 py-1 text-[12px] font-medium leading-none text-primary">
                     {updateCheck?.version ? `v${updateCheck.version}` : t("settings.updateBadge")}
                   </span>
                 )}
@@ -178,39 +176,20 @@ export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenP
       );
     });
 
-  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const toggleLabel = t(collapsed ? "sidebar.expand" : "sidebar.collapse");
-  const search = t("palette.launcher");
   return (
     <aside id="workspace-sidebar" data-collapsed={collapsed} className="sr-sidebar flex h-full shrink-0 flex-col">
       <div className="sr-brand">
-        <img src="/app-icon.png" alt="" width={26} height={26} className="shrink-0" />
-        {!collapsed && <span className="font-label text-[17px] font-semibold">SynaRoute</span>}
-        <button
-          type="button"
-          className="grid h-7 w-7 shrink-0 place-items-center text-text-secondary transition-colors hover:text-text-primary"
-          onClick={onToggle}
-          aria-label={toggleLabel}
-          aria-expanded={!collapsed}
-          aria-controls="workspace-sidebar"
-          aria-keyshortcuts="Control+b Meta+b"
-          title={withShortcut(toggleLabel, "B")}
-        >
-          <ToggleIcon size={16} aria-hidden />
-        </button>
+        <img src="/app-icon.png" alt="" width={30} height={30} className="shrink-0" />
+        {!collapsed && <span className="text-[15px] font-semibold tracking-[-0.01em]">SynaRoute</span>}
       </div>
-      <Tooltip side="right" content={withShortcut(search, "K")} disabled={!collapsed} delayMs={120}>
-        <button type="button" onClick={onOpenPalette} className="sr-nav-item" aria-label={search} aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
-          {collapsed ? <Search size={17} aria-hidden /> : <>
-            <span className="truncate">{search}</span>
-            <Kbd className="ml-auto">{MODIFIER} K</Kbd>
-          </>}
-        </button>
-      </Tooltip>
       <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div role="group" aria-label={t("sidebar.groupFeature")} className="shrink-0">{renderGroup("feature")}</div>
-        <hr className="sr-nav-rule" />
-        <div ref={clientsRef} role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients flex-1">
+        <div role="group" aria-label={t("sidebar.groupFeature")} className="sr-nav-group">{renderGroup("feature")}</div>
+        <div role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients">
+          <div className="sr-nav-caption" aria-hidden>
+            <span>{t("sidebar.groupTools")}</span>
+            <span className="tabular-nums">{visible.length}</span>
+          </div>
+          <div ref={clientsRef} className="sr-nav-group">
           {renderGroup("category", clients.used)}
           {clients.unused.length > 0 && <>
             <Tooltip side="right" content={unusedLabel} disabled={!collapsed} delayMs={120}>
@@ -222,21 +201,21 @@ export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenP
                 onClick={() => setShowUnused((open) => !open)}
                 className="sr-nav-item"
               >
-                {!collapsed && <span className="truncate">{t("overview.unused")}</span>}
-                <ChevronRight size={collapsed ? 17 : 14} className={cn("shrink-0 transition-transform motion-reduce:transition-none", showUnused && "rotate-90")} aria-hidden />
-                {!collapsed && <span className="ml-auto shrink-0 font-label text-xs tabular-nums">{clients.unused.length}</span>}
+                <span className="sr-nav-icon">
+                  <ChevronRight size={16} className={cn("transition-transform motion-reduce:transition-none", showUnused && "rotate-90")} aria-hidden />
+                </span>
+                {!collapsed && <>
+                  <span className="truncate">{t("overview.unused")}</span>
+                  <span className="ml-auto shrink-0 text-[12px] tabular-nums text-text-muted">{clients.unused.length}</span>
+                </>}
               </button>
             </Tooltip>
             <div id="sidebar-unused-clients" hidden={!showUnused}>{showUnused && renderGroup("category", clients.unused)}</div>
           </>}
+          </div>
         </div>
-        <hr className="sr-nav-rule" />
-        <div role="group" aria-label={t("sidebar.groupSystem")} className="shrink-0">{renderGroup("system")}</div>
+        <div role="group" aria-label={t("sidebar.groupSystem")} className="sr-nav-group">{renderGroup("system")}</div>
       </nav>
-      <div className="sr-nav-foot">
-        <QuickToggles />
-        {!isTauri() && <span title={t("app.browserPreview")} className="text-xs text-warning">{t("app.previewBadge")}</span>}
-      </div>
     </aside>
   );
 }

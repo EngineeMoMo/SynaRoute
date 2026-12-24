@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
-import { AlertCircle, AlertTriangle, ChevronDown } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { AlertCircle, AlertTriangle } from "lucide-react";
+import { RowToggle } from "@/components/ui/RowToggle";
 import { useT } from "@/lib/useT";
 
 export interface CategoryNotice {
@@ -26,34 +26,31 @@ export function CategoryNotices({ items }: { items: CategoryNotice[] }) {
   if (items.length === 0) return null;
 
   const danger = items.some((item) => item.tone === "danger");
-  const Icon = danger ? AlertCircle : AlertTriangle;
   const single = items.length === 1 ? items[0] : null;
   const summary = single ? single.hint : items.map((item) => item.title).join(t("common.listSep"));
   return (
     <section
       aria-label={t("category.notices")}
-      className={cn("text-xs text-text-primary", danger ? "bg-danger/12" : "bg-warning/12")}
+      className="text-[13px]"
     >
       <h2>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((value) => !value)}
-          className="flex w-full items-center gap-2.5 px-3 py-2 text-left"
+        <RowToggle
+          icon={danger ? AlertCircle : AlertTriangle}
+          color={danger ? "bg-danger" : "bg-warning"}
+          title={single ? single.title : t("category.noticeCount", { n: items.length })}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
+          controls={id}
         >
-          <Icon size={15} className={cn("shrink-0", danger ? "text-danger" : "text-warning")} aria-hidden />
-          <span className="shrink-0 font-bold">{single ? single.title : t("category.noticeCount", { n: items.length })}</span>
           <span className="min-w-0 flex-1 truncate text-text-secondary" title={summary}>{summary}</span>
-          <ChevronDown size={15} className={cn("shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
-        </button>
+        </RowToggle>
       </h2>
       <div id={id} hidden={!open}>
         {open && (
-          <ul className="divide-y divide-border-strong/40 border-t border-border-strong/40">
+          <ul className="sr-rows pb-1.5 pl-[50px] pr-3.5">
             {items.map((item) => (
-              <li key={item.id} className="py-2.5 pl-[37px] pr-3 leading-relaxed [overflow-wrap:anywhere]">
-                {!single && <h3 className="mb-1 font-bold">{item.title}</h3>}
+              <li key={item.id} className="py-3 leading-relaxed [overflow-wrap:anywhere] first:pt-1">
+                {!single && <h3 className="mb-1 font-semibold">{item.title}</h3>}
                 {item.body}
               </li>
             ))}
