@@ -312,7 +312,7 @@ export const zh: Dict = {
     "按项目找 Codex、Claude Code 和 Claude 桌面端的本地会话，复制命令接着聊。删除前先备份；Codex 会话还能归档、导出成 Markdown。",
   "features.manage.skills.name": "Skills 管理",
   "features.manage.skills.desc":
-    "从 GitHub、ZIP 或本地文件夹安装 Skills，选好同步给 Claude CLI 还是 Codex。Claude 桌面端可以导出 ZIP 再上传。",
+    "从 GitHub、ZIP 或本地文件夹安装 Skills，选好同步给 Claude CLI、Codex 还是 Antigravity。改动前先列清单，工具里原有的 Skills 可以备份后接管。Claude 桌面端可以导出 ZIP 再上传。",
   "features.manage.apps.name": "应用管理",
   "features.manage.apps.desc":
     "看 19 个常用 AI 应用装没装、是什么版本，直接安装、更新或卸载。同一个应用装了几份，也能分开管。",
