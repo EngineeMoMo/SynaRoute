@@ -400,30 +400,6 @@ pub async fn discover_repos(repos: Vec<SkillRepo>, refresh: bool) -> DiscoveryRe
     result
 }
 
-#[cfg(test)]
-mod remote_safety_tests {
-    use super::*;
-
-    #[test]
-    fn redirects_must_keep_https_host_and_default_port() {
-        let valid = Url::parse("https://git.example.com/archive.zip").unwrap();
-        assert!(validate_download_target(&valid, "git.example.com").is_ok());
-        for value in [
-            "http://git.example.com/archive.zip",
-            "https://other.example.com/archive.zip",
-            "https://git.example.com:8443/archive.zip",
-            "https://user:pass@git.example.com/archive.zip",
-            "https://127.0.0.1/archive.zip",
-        ] {
-            let url = Url::parse(value).unwrap();
-            assert!(
-                validate_download_target(&url, "git.example.com").is_err(),
-                "{value}"
-            );
-        }
-    }
-}
-
 pub fn resolve_skill(
     repository: &Repository,
     skill: &DiscoverableSkill,
@@ -527,4 +503,28 @@ pub async fn search(query: String, limit: usize, offset: usize) -> AppResult<Dis
         .append_pair("limit", &limit.to_string())
         .append_pair("offset", &offset.to_string());
     parse_search(&download(url, 4 * 1024 * 1024).await?, offset)
+}
+
+#[cfg(test)]
+mod remote_safety_tests {
+    use super::*;
+
+    #[test]
+    fn redirects_must_keep_https_host_and_default_port() {
+        let valid = Url::parse("https://git.example.com/archive.zip").unwrap();
+        assert!(validate_download_target(&valid, "git.example.com").is_ok());
+        for value in [
+            "http://git.example.com/archive.zip",
+            "https://other.example.com/archive.zip",
+            "https://git.example.com:8443/archive.zip",
+            "https://user:pass@git.example.com/archive.zip",
+            "https://127.0.0.1/archive.zip",
+        ] {
+            let url = Url::parse(value).unwrap();
+            assert!(
+                validate_download_target(&url, "git.example.com").is_err(),
+                "{value}"
+            );
+        }
+    }
 }

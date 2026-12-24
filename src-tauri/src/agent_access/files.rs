@@ -180,7 +180,7 @@ impl State {
     fn original(&self) -> Option<&str> {
         self.backup
             .as_ref()
-            .map_or_else(|| self.disk.as_deref(), |backup| backup.original.as_deref())
+            .map_or(self.disk.as_deref(), |backup| backup.original.as_deref())
     }
 
     fn preview(
