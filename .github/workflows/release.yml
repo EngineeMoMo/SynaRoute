@@ -69,9 +69,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest'
+          # 两个 macOS 包都在 Intel 机器上构建，Apple 芯片的包用交叉编译。
+          # Apple 芯片机器（macos-latest、macos-15）在 2026-12-23～24 有三次等满 15 分钟
+          # 仍没分到，任务被取消；发版时遇到，Release 会停在草稿。
+          # Apple 芯片上的原生测试由 macos-check.yml 负责。
+          - platform: 'macos-26-intel'
             args: '--target aarch64-apple-darwin'
-          - platform: 'macos-latest'
+          - platform: 'macos-26-intel'
             args: '--target x86_64-apple-darwin'
           - platform: 'ubuntu-22.04'
             args: ''
@@ -91,7 +95,7 @@ jobs:
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
