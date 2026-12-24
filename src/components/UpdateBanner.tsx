@@ -44,7 +44,7 @@ export function UpdateBanner({ onOpenSettings }: { onOpenSettings: () => void })
   };
 
   return (
-    <div className="mx-2 mt-2 flex shrink-0 items-center gap-2.5 rounded-card bg-primary/12 py-1 pl-4 pr-1.5">
+    <div className="mx-2 mt-2 flex shrink-0 items-center gap-2.5 rounded-card bg-primary/12 py-1 pl-4 pr-1.5 forced-colors:border">
       <ArrowUpCircle size={17} className="shrink-0 text-primary" aria-hidden />
       {/* 文案整块可点：跳设置页看更新说明。比单独一个「详情」链接更好点中。 */}
       <button

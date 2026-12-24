@@ -193,7 +193,7 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
                       key={c}
                       type="button"
                       onClick={() => pickClient(c)}
-                      className="flex items-center gap-3 rounded-card bg-group p-2.5 text-left transition-colors duration-150 hover:bg-surface-hover"
+                      className="flex items-center gap-3 rounded-card bg-group p-2.5 text-left transition-colors duration-150 hover:bg-surface-hover forced-colors:border"
                     >
                       <span aria-hidden className="sr-app-tile h-9 w-9"><Icon size={22} /></span>
                       <span className="min-w-0 flex-1 truncate font-medium">{t(`nav.${c}`)}</span>

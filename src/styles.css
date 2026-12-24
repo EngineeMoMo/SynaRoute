@@ -1425,6 +1425,108 @@
   }
 }
 
+/**
+ * Windows 的高对比度主题：系统换掉所有自定义颜色，去掉渐变和阴影，只保留用系统颜色名写的颜色。
+ * 文字、边框和线条图标它会处理好；只靠底色画出来的东西会直接消失，在这里用系统颜色重画。
+ * 平时的外观不受影响。用 Tailwind 写的按钮和标签，边线写在组件里（`forced-colors:border`）。
+ */
+@media (forced-colors: active) {
+  /* 没有内容、只有底色的元素就是图形：状态点、用量柱、余额条、开关、拖动时的插入线。 */
+  :is(span, div):empty[class*="bg-"],
+  [data-app-icon] > span:empty,
+  .sr-step + .sr-step::before {
+    background-color: CanvasText !important;
+    /* 过渡到一半的颜色不是系统颜色，会被换成背景色：开关一拨就先消失一下。 */
+    transition: none;
+  }
+  /* 能展开的一行，系统把文字换成链接的颜色，前面的箭头跟着它。 */
+  summary::before {
+    background-color: LinkText;
+  }
+  /* 灰色表示停着、关着：画成空心的，和运行中的分开。 */
+  :is(span, div):empty[class*="bg-border-strong"] {
+    border: 1px solid CanvasText;
+    background-color: Canvas !important;
+  }
+  [role="switch"][aria-checked="true"] > :first-child {
+    background-color: Highlight !important;
+  }
+  [role="switch"][aria-checked="true"] > :last-child {
+    background-color: HighlightText !important;
+  }
+  .sr-placeholder {
+    background: GrayText;
+  }
+  .sr-key__meter {
+    height: 8px;
+    margin-block: 1px;
+    border: 1px solid;
+  }
+  .sr-nav-dot {
+    outline: 2px solid Canvas;
+  }
+  /* 有的标志自带深色块，要留住它的浅色底。 */
+  [data-app-icon] > span:has(> img) {
+    forced-color-adjust: none;
+  }
+
+  /*
+   * 主按钮、选中的一段、正在用的 Key、向导的当前一步：换成系统的选中色。
+   * 不加 forced-color-adjust: none 的话，浏览器会给底上的字再垫一块背景色，字就看不见了。
+   */
+  button.bg-primary-solid:not(:disabled),
+  [aria-current="step"] > .bg-primary-solid,
+  .sr-tab:is([aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [aria-current="page"], :has(:checked)),
+  :is(.sr-key[data-lit] .sr-key__number, .sr-step[data-lit] > .sr-step__order) {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight !important;
+    color: HighlightText !important;
+    outline-color: Highlight;
+  }
+  /* 当前页：左边一条粗线。围一整圈的线留给键盘焦点，两样不能长得一样。 */
+  .sr-nav-mark {
+    right: auto;
+    width: 5px;
+    border-radius: 9999px;
+    background: Highlight;
+  }
+  /* 命令面板和下拉列表里停着的那一行。 */
+  [role="option"]:is(.bg-surface-hover, .bg-primary\/12) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* 只靠底色或阴影分出来的块描一圈线，画在里面，不占位置。写在 :where 里，焦点框才盖得过它。 */
+  :where(.sr-group, .sr-fold, .sr-metric, .sr-step, .sr-band, .sr-code, .sr-tabs, .sr-chips .sr-tab) {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+  .sr-panel,
+  .sr-dialog,
+  .sr-drawer,
+  .sr-dock,
+  .shadow-elevated,
+  .sr-chrome__search,
+  .sr-key__primary {
+    border: 1px solid;
+  }
+  /* 这两个类是一圈透明的线，在这里会显出来。菜单项上的要留着，它就是靠这圈线看出停在哪一项。 */
+  .outline-none,
+  .focus\:outline-none[tabindex="-1"]:focus {
+    outline: none;
+  }
+
+  /* 平时靠颜色认、指着才出现下划线的链接。 */
+  .text-primary[class*="hover:underline"] {
+    text-decoration-line: underline;
+  }
+  /* 不能用的控件由系统换成专门的颜色，不再变淡。开关和分段没有专门的颜色，仍然变淡。 */
+  :disabled:not([role="switch"], .sr-tab) {
+    opacity: 1 !important;
+  }
+}
+
 @keyframes synaroute-fade-in {
   from {
     opacity: 0;

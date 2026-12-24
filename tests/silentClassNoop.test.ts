@@ -116,6 +116,10 @@ describe("静默失效的类名（判据取自产物 CSS）", () => {
     expect(css).toContain(sel(cls));
   });
 
+  it.each(["forced-colors:border", "forced-colors:border-2"])("高对比度主题下的边线 %s 生成了真实 CSS 规则", (cls) => {
+    expect(css).toContain(sel(cls));
+  });
+
   it.each(["bg-primary-solid", "bg-warning-soft", "text-danger-foreground", "text-primary-foreground"])("带下级的颜色 %s 已在 Tailwind 注册（未注册则零 CSS）", (cls) => {
     // 下级颜色没在 tailwind.config.js 里注册时不报错，也不生成任何规则：
     // 实心按钮会变成没有底色、只剩白字。

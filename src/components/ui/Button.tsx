@@ -8,11 +8,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // 不能点的时候换成灰底，不用淡紫色：淡紫色看着像另一种能点的按钮。
-        primary: "bg-primary-solid text-primary-foreground hover:bg-primary-deep dark:hover:bg-primary-solid/85 disabled:bg-text-primary/[0.07] disabled:text-text-muted disabled:opacity-100 dark:disabled:bg-text-primary/10",
-        outline: "bg-text-primary/[0.07] text-text-primary hover:bg-text-primary/[0.12] dark:bg-text-primary/10 dark:hover:bg-text-primary/[0.16]",
+        primary: "bg-primary-solid text-primary-foreground hover:bg-primary-deep dark:hover:bg-primary-solid/85 disabled:bg-text-primary/[0.07] disabled:text-text-muted disabled:opacity-100 dark:disabled:bg-text-primary/10 forced-colors:border",
+        outline: "bg-text-primary/[0.07] text-text-primary hover:bg-text-primary/[0.12] dark:bg-text-primary/10 dark:hover:bg-text-primary/[0.16] forced-colors:border",
         ghost: "text-text-secondary hover:bg-text-primary/[0.07] hover:text-text-primary",
-        danger: "bg-danger text-danger-foreground hover:bg-danger/90",
-        "danger-outline": "bg-danger/10 text-danger hover:bg-danger/[0.16] dark:bg-danger/[0.18] dark:hover:bg-danger/25",
+        danger: "bg-danger text-danger-foreground hover:bg-danger/90 forced-colors:border",
+        "danger-outline": "bg-danger/10 text-danger hover:bg-danger/[0.16] dark:bg-danger/[0.18] dark:hover:bg-danger/25 forced-colors:border",
       },
       size: {
         sm: "h-8 px-3.5 text-xs",

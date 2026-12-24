@@ -351,7 +351,7 @@ export const KeyCard = React.memo(function KeyCard({ k, order, onEdit, onDuplica
               <span
                 key={m.id}
                 title={m.title}
-                className={cn("rounded-full bg-text-primary/[0.06] px-2.5 py-[2px] leading-[18px] [overflow-wrap:anywhere] dark:bg-text-primary/10", k.enabled && "text-text-primary")}
+                className={cn("rounded-full bg-text-primary/[0.06] px-2.5 py-[2px] leading-[18px] [overflow-wrap:anywhere] dark:bg-text-primary/10 forced-colors:border", k.enabled && "text-text-primary")}
               >
                 {m.text}
               </span>

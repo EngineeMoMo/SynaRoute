@@ -244,9 +244,9 @@ export function BrandPresetPicker({
                     disabled={disabled}
                     // 点已选中的 = 取消选择，回到自动匹配
                     onClick={() => onChange(active ? undefined : b.key)}
-                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-full py-1 pl-2 pr-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-full py-1 pl-2 pr-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 forced-colors:border ${
                       active
-                        ? "bg-primary/12 font-medium text-primary"
+                        ? "bg-primary/12 font-medium text-primary forced-colors:border-2 forced-colors:border-[Highlight]"
                         : "bg-text-primary/[0.06] text-text-primary hover:bg-text-primary/10"
                     }`}
                   >

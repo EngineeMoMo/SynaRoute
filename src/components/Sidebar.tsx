@@ -165,7 +165,7 @@ export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
                   <span className={cn("ml-auto shrink-0 text-[12px] font-medium", NEEDS_LOOK[status])}>{state}</span>
                 )}
                 {updated && (
-                  <span className="ml-auto shrink-0 rounded-full bg-primary/12 px-2 py-1 text-[12px] font-medium leading-none text-primary">
+                  <span className="ml-auto shrink-0 rounded-full bg-primary/12 px-2 py-1 text-[12px] font-medium leading-none text-primary forced-colors:border">
                     {updateCheck?.version ? `v${updateCheck.version}` : t("settings.updateBadge")}
                   </span>
                 )}
