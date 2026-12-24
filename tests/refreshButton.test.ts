@@ -50,7 +50,7 @@ describe("RefreshButton 的行为", () => {
     expect(src).toMatch(/disabled=\{busy/);
     expect(src).toMatch(/aria-busy=\{busy\}/);
     // 转圈只在忙时加，稳定态不转（否则又是「一直在动」的噪音）。
-    expect(src).toMatch(/busy \? "animate-spin" : ""/);
+    expect(src).toMatch(/busy \? "animate-spin" : (?:""|undefined)/);
   });
 
   it("两页都接了这个共享按钮（否则不一致的问题没真正消掉）", () => {

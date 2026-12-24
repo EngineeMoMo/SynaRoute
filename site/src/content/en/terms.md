@@ -29,8 +29,8 @@ To the maximum extent permitted by law, the author is not liable for any direct 
 
 Please note in particular:
 
-- **"Confirm execution" in brain aggregation really does write to your files.** Use it with version control or backups in place.
-- **Aggregation and proxying really do consume your API quota.** Enabling tool calls increases that noticeably.
+- **Brain Aggregation can write to your files.** It does so only after you have reviewed the list of files and pressed Write. Use it with version control or backups in place.
+- **Forwarding and consultations use your own API quota.** Letting members retrieve files on demand increases that noticeably.
 - **The application modifies your client config files** (backing them up first). If you keep custom content in those files, mind the backups.
 
 ## 5. Third-party content

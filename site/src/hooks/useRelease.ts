@@ -1,240 +1,152 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import builtLatest from "virtual:latest-release";
 import { siteConfig } from "@/config/site";
-import type { Platform } from "@/data/platforms";
+import { stripReleaseBoilerplate } from "@/lib/releaseNotes";
+import { compareVersions, parseRelease, type ReleaseInfo, type ReleaseNote } from "@/lib/releases";
 
-export interface ReleaseAsset {
-  name: string;
-  url: string;
-  size: number;
+/**
+ * 页面里的版本数据在构建时就写好了。官网不是每次发版都会重新部署，所以打开首页、下载页和
+ * 更新日志时再问一次 GitHub 有没有更新的版本；问不到也不影响使用，照样显示构建时的数据。
+ */
+
+/** 等首屏忙完再发请求。 */
+const CHECK_DELAY_MS = 800;
+const TIMEOUT_MS = 10_000;
+/** GitHub 匿名接口每小时只有 60 次，同一个标签页里只问一次。 */
+const CACHE_KEY = "synaroute-newer-release";
+
+interface LatestState {
+  release: ReleaseInfo;
+  /** 请求确实失败过才为 true；还没问、正在问都不算 */
+  checkFailed: boolean;
 }
 
-export interface ReleaseInfo {
-  version: string;
-  publishedAt: string;
-  assets: ReleaseAsset[];
-  /** api = 实时取到的真实数据；fallback = 请求失败后用的静态兜底 */
-  source: "api" | "fallback";
+const builtState: LatestState = { release: builtLatest, checkFailed: false };
+let latest = builtState;
+let checking = false;
+const listeners = new Set<() => void>();
+
+function publish(next: LatestState) {
+  latest = next;
+  listeners.forEach((listener) => listener());
 }
 
-export interface ReleaseNote extends ReleaseInfo {
-  name: string;
-  body: string;
-  htmlUrl: string;
+async function fetchJson(url: string): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
-
-/** 网络失败时用的兜底：版本号来自配置，资产列表为空 → 下载按钮回落到发布页链接 */
-const FALLBACK: ReleaseInfo = {
-  version: siteConfig.fallbackVersion,
-  publishedAt: "",
-  assets: [],
-  source: "fallback",
-};
-
-// GitHub 匿名 API 限流是 60 次/小时/IP。站内每次路由切换都请求一遍很容易撞上，
-// 故在会话内缓存；关掉标签页即失效，不会长期拿着过期版本号。
-const CACHE_KEY = "synaroute-latest-release";
-let cachedRelease: ReleaseInfo | null = null;
 
 function readCache(): ReleaseInfo | null {
-  if (cachedRelease) return cachedRelease;
   try {
-    const raw = sessionStorage.getItem(CACHE_KEY);
-    cachedRelease = raw ? (JSON.parse(raw) as ReleaseInfo) : null;
-    return cachedRelease;
+    const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) ?? "null") as ReleaseInfo | null;
+    return cached && typeof cached.version === "string" && Array.isArray(cached.assets) ? cached : null;
   } catch {
     return null;
   }
 }
 
-interface GhAsset {
-  name?: unknown;
-  browser_download_url?: unknown;
-  size?: unknown;
+function adoptIfNotOlder(release: ReleaseInfo) {
+  if (compareVersions(release.version, latest.release.version) >= 0) publish({ release, checkFailed: false });
 }
 
-function parseAssets(raw: unknown): ReleaseAsset[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((a: GhAsset) => {
-    const name = typeof a?.name === "string" ? a.name : "";
-    const url = typeof a?.browser_download_url === "string" ? a.browser_download_url : "";
-    if (!name || !url) return [];
-    return [{ name, url, size: typeof a?.size === "number" ? a.size : 0 }];
-  });
-}
-
-let latestReleasePromise: Promise<ReleaseInfo> | null = null;
-
-function fetchLatestRelease(): Promise<ReleaseInfo> {
+async function checkLatest() {
+  if (checking) return;
+  checking = true;
   const cached = readCache();
-  if (cached) return Promise.resolve(cached);
-  if (latestReleasePromise) return latestReleasePromise;
-
-  latestReleasePromise = (async () => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
-
+  if (cached) {
+    adoptIfNotOlder(cached);
+    return;
+  }
+  try {
+    const parsed = parseRelease(await fetchJson(siteConfig.github.apiLatestRelease));
+    if (!parsed) throw new Error("unexpected payload");
+    const { body: _body, ...release } = parsed;
+    adoptIfNotOlder(release);
     try {
-      const res = await fetch(siteConfig.github.apiLatestRelease, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as Record<string, unknown>;
-      const info: ReleaseInfo = {
-        version: typeof data.tag_name === "string" ? data.tag_name : FALLBACK.version,
-        publishedAt: typeof data.published_at === "string" ? data.published_at : "",
-        assets: parseAssets(data.assets),
-        source: "api",
-      };
-      cachedRelease = info;
-      try {
-        sessionStorage.setItem(CACHE_KEY, JSON.stringify(info));
-      } catch {
-        /* 隐私模式下 sessionStorage 可能不可写，缓存失败不影响功能 */
-      }
-      return info;
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify(release));
     } catch {
-      return FALLBACK;
-    } finally {
-      window.clearTimeout(timer);
-      latestReleasePromise = null;
+      /* 隐私模式下可能写不进去，下一页再问一次就是了 */
     }
-  })();
+  } catch {
+    // 留着机会：换一页再试一次，不把一次网络抖动记到整个会话
+    checking = false;
+    publish({ ...latest, checkFailed: true });
+  }
+}
 
-  return latestReleasePromise;
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** 最新版本。第一次渲染一定是构建时的数据，和页面里已有的 HTML 一致。 */
+export function useLatestRelease(): LatestState {
+  const state = useSyncExternalStore(subscribe, () => latest, () => builtState);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void checkLatest(), CHECK_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return state;
 }
 
 /**
- * 取最新发布版本。
- *
- * 关键约束：**任何失败路径都必须给出可用结果**。拿不到 API 就用配置里的静态版本号，
- * 下载按钮回落到 releases/latest 页面 —— 官网绝不能因为 GitHub 抽风就变成
- * 一个没有下载入口的页面。
+ * 更新日志。构建时已有最近二十个版本，这里只补上构建之后新发布的。
+ * 补的内容来自网络，渲染后再过一遍 DOMPurify；没有新版本时连解析器都不会下载。
  */
-export function useLatestRelease(): { release: ReleaseInfo; loading: boolean } {
-  const cached = readCache();
-  const [release, setRelease] = useState<ReleaseInfo>(() => cached ?? FALLBACK);
-  const [loading, setLoading] = useState(() => cached === null);
+export function useReleaseNotes(built: ReleaseNote[]): { notes: ReleaseNote[]; checkFailed: boolean } {
+  const [newer, setNewer] = useState<ReleaseNote[]>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
 
   useEffect(() => {
-    const cachedNow = readCache();
-    if (cachedNow) {
-      setRelease(cachedNow);
-      setLoading(false);
-      return;
+    let alive = true;
+    const newest = built[0]?.version;
+
+    async function load() {
+      const data = await fetchJson(siteConfig.github.apiReleases);
+      if (!Array.isArray(data)) throw new Error("unexpected payload");
+      const fresh = data
+        .map(parseRelease)
+        .filter((release) => release !== null)
+        .filter((release) => !newest || compareVersions(release.version, newest) > 0);
+      if (!fresh.length) return;
+      const [{ renderMarkdown }, { default: DOMPurify }] = await Promise.all([
+        import("@/lib/markdown"),
+        import("dompurify"),
+      ]);
+      if (!alive) return;
+      setNewer(
+        fresh.map(({ version, publishedAt, body }) => ({
+          version,
+          publishedAt,
+          html: DOMPurify.sanitize(renderMarkdown(stripReleaseBoilerplate(body), { headingOffset: 1 }).html, {
+            ADD_ATTR: ["target"],
+          }),
+        })),
+      );
     }
 
-    let alive = true;
-    const schedule = window.setTimeout(() => {
-      fetchLatestRelease().then((info) => {
-        if (!alive) return;
-        setRelease(info);
-        setLoading(false);
+    const timer = window.setTimeout(() => {
+      load().catch(() => {
+        if (alive) setCheckFailed(true);
       });
-    }, 800);
-
+    }, CHECK_DELAY_MS);
     return () => {
       alive = false;
-      window.clearTimeout(schedule);
-    };
-  }, []);
-
-  return { release, loading };
-}
-
-export interface ResolvedDownload {
-  /** null 表示不可下载 —— 组件必须渲染成不可点的「即将推出」，不能生成假链接 */
-  href: string | null;
-  size: number;
-  /** true 表示没匹配到具体安装包、退而链到发布页 */
-  isPageFallback: boolean;
-}
-
-/**
- * 把「平台 + 发布信息」解析成一个下载入口。
- *
- * 三种结果：
- * 1. 平台还没做出来（status = coming-soon）→ href 为 null，**绝不给链接**
- * 2. 在发布资产里匹配到安装包 → 直链
- * 3. 匹配不到（API 失败，或该版本确实没传这个平台的包）→ 链到 releases/latest 页面
- */
-export function resolveDownload(platform: Platform, release: ReleaseInfo): ResolvedDownload {
-  if (platform.status === "coming-soon") {
-    return { href: null, size: 0, isPageFallback: false };
-  }
-  const asset = release.assets.find((a) => platform.assetPattern.test(a.name));
-  if (asset) {
-    return { href: asset.url, size: asset.size, isPageFallback: false };
-  }
-  return { href: siteConfig.github.latestRelease, size: 0, isPageFallback: true };
-}
-
-/**
- * 同平台的其它包格式 / 架构（macOS 的 Intel dmg、Linux 的 deb/rpm）。
- *
- * 与主下载分开取而不是塞进 `resolveDownload`：这些是**并列的补充入口**，
- * 拿不到时应当整条不显示（而不是像主下载那样回落到 releases 页）——
- * 一个指向发布页的「Intel」链接会让用户以为点进去有个专门的 Intel 包，
- * 而他要在一堆资产里自己找。
- */
-export function resolveExtraDownloads(
-  platform: Platform,
-  release: ReleaseInfo,
-): { label: string; href: string; size: number }[] {
-  if (platform.status === "coming-soon" || !platform.extraDownloads) return [];
-  return platform.extraDownloads.flatMap((extra) => {
-    const asset = release.assets.find((a) => extra.assetPattern.test(a.name));
-    return asset
-      ? [{ label: extra.labelSuffix, href: asset.url, size: asset.size }]
-      : [];
-  });
-}
-
-/** 更新日志页用：取最近若干个版本的发布说明 */
-export function useReleaseNotes(): { notes: ReleaseNote[]; loading: boolean; failed: boolean } {
-  const [notes, setNotes] = useState<ReleaseNote[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 10000);
-
-    (async () => {
-      try {
-        const res = await fetch(siteConfig.github.apiReleases, {
-          headers: { Accept: "application/vnd.github+json" },
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as Record<string, unknown>[];
-        if (!Array.isArray(data)) throw new Error("unexpected payload");
-        const list: ReleaseNote[] = data.map((r) => ({
-          version: typeof r.tag_name === "string" ? r.tag_name : "",
-          name: typeof r.name === "string" ? r.name : "",
-          body: typeof r.body === "string" ? r.body : "",
-          htmlUrl: typeof r.html_url === "string" ? r.html_url : siteConfig.github.releases,
-          publishedAt: typeof r.published_at === "string" ? r.published_at : "",
-          assets: parseAssets(r.assets),
-          source: "api",
-        }));
-        if (!alive) return;
-        setNotes(list.filter((n) => n.version));
-      } catch {
-        if (alive) setFailed(true);
-      } finally {
-        window.clearTimeout(timer);
-        if (alive) setLoading(false);
-      }
-    })();
-
-    return () => {
-      alive = false;
-      controller.abort();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [built]);
 
-  return { notes, loading, failed };
+  return { notes: newer.length ? [...newer, ...built] : built, checkFailed };
 }

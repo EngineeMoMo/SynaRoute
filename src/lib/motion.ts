@@ -49,10 +49,17 @@ function supportsViewTransition(): boolean {
  *
  * 🔴 **任何情况下 `mutate` 都必须被调用一次**：它承载的是真实的业务状态变更
  * （切页、切分类），不是装饰。早期一版在不支持时直接 return，结果点导航没反应。
+ *
+ * 🔴 **`leaving` 只在换页前带名字，换页时立刻摘掉**：浏览器只给旧内容拍快照、盖在上面淡出，
+ * 新内容从第一帧起就是真的页面。名字要是一直挂着，新内容也会变成快照，
+ * 动画放完之前点新页面里的任何按钮都没有反应。
  */
 let pendingCommit: (() => void) | null = null;
 
-export function startViewTransition(mutate: () => void, { animate = true } = {}): void {
+export function startViewTransition(
+  mutate: () => void,
+  { animate = true, leaving = null }: { animate?: boolean; leaving?: HTMLElement | null } = {},
+): void {
   if (pendingCommit || !animate || !supportsViewTransition() || prefersReducedMotion()) {
     pendingCommit?.();
     mutate();
@@ -62,6 +69,7 @@ export function startViewTransition(mutate: () => void, { animate = true } = {})
   const commit = () => {
     if (committed) return;
     committed = true;
+    if (leaving) leaving.style.viewTransitionName = "";
     mutate();
   };
   let transition: ViewTransition | undefined;
@@ -69,6 +77,7 @@ export function startViewTransition(mutate: () => void, { animate = true } = {})
     transition?.skipTransition?.();
     commit();
   };
+  if (leaving) leaving.style.viewTransitionName = "page-leaving";
   try {
     transition = document.startViewTransition(commit);
   } catch (error) {

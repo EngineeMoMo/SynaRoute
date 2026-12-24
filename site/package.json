@@ -6,15 +6,17 @@
   "description": "SynaRoute 官网（独立于桌面应用的静态站点）",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/check-i18n.mjs && tsc && vite build && node scripts/check-opacity.mjs && node scripts/postbuild.mjs && node scripts/prerender.mjs && node scripts/check-seo.mjs && node scripts/check-forbidden.mjs",
+    "build": "node scripts/check-i18n.mjs && node scripts/gen-fonts.mjs --check && tsc && node scripts/fetch-releases.mjs && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/check-markdown.mjs && node scripts/check-opacity.mjs && node scripts/postbuild.mjs && node scripts/prerender.mjs && node scripts/check-seo.mjs && node scripts/check-forbidden.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "check:seo:live": "node scripts/check-live-seo.mjs",
+    "fonts": "node scripts/gen-fonts.mjs",
+    "shots": "node scripts/capture-shots.mjs",
+    "review": "node scripts/review.mjs",
     "icons": "node scripts/gen-favicon.mjs && node scripts/gen-og.mjs",
-    "check": "node scripts/check-i18n.mjs && node scripts/check-forbidden.mjs"
+    "check": "node scripts/check-i18n.mjs && node scripts/gen-fonts.mjs --check && node scripts/check-forbidden.mjs"
   },
   "dependencies": {
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.0",
     "lucide-react": "^0.469.0",

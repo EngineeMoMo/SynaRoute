@@ -1,76 +1,95 @@
 # Privacy policy
 
-This policy describes what information the SynaRoute application and this website each handle.
+This page explains what data the SynaRoute app and this website handle: where it is kept, who receives it and how to delete it.
 
-## 1. The SynaRoute application
+In one sentence: the app runs on your computer, there are no accounts and there is no server of ours. Your keys and conversations go only to the upstreams you set up yourself.
 
-### No personal information is collected
+## 1. The app
 
-SynaRoute is a desktop application that runs entirely on your own machine. It has **no account system, requires no registration or sign-in, performs no config sync, and collects no usage data or analytics**. There is no server of ours receiving anything from you.
+### What isn't collected
 
-### Where data is stored
+You don't register or sign in. There are no usage statistics, and logs, settings and crash details are never sent to us.
 
-Config (config.json) and keys (secrets.enc) live in the user data directory: usually %APPDATA%\SynaRoute on Windows, ~/Library/Application Support/SynaRoute on macOS, and $XDG_DATA_HOME/SynaRoute (or ~/.local/share/SynaRoute) on Linux. Logs may be elsewhere; check the actual path in Settings.
+### Where data is kept
 
-SYNAROUTE_DATA_DIR overrides the config and vault directory when set; use the actual configured path. Keys are stored locally, not uploaded to a SynaRoute cloud; upstream requests use them to authenticate to your configured endpoints.
+| What | Where |
+| --- | --- |
+| Settings: key names, addresses, models, options | `config.json` in the data folder |
+| Keys, encrypted | `secrets.enc` in the data folder |
+| Usage figures, backups made before changes | The data folder |
+| Logs | The log folder shown in Settings |
 
-- `config.json` — your key list, model mappings and settings;
-- `secrets.enc` — your encrypted API keys.
-
-Logs contain metadata by default; enabling conversation logging includes message bodies and system prompts, so use it only temporarily for troubleshooting. Windows/Linux prefer logs beside the executable, falling back to SynaRoute/logs in the user data directory if unwritable. macOS defaults to ~/Library/Logs/SynaRoute. Custom log directories are supported; check Settings for the active path.
+The data folder is `%APPDATA%\SynaRoute` on Windows, `~/Library/Application Support/SynaRoute` on macOS and `~/.local/share/SynaRoute` on Linux (or under `XDG_DATA_HOME` if you set it). If you set the environment variable `SYNAROUTE_DATA_DIR`, that folder is used instead.
 
 ### How keys are protected
 
-Windows defaults to account-bound DPAPI; macOS keeps a random encryption key in Keychain. Both can switch to master-password mode. Linux requires a master password and has no fixed-key fallback. Master-password mode uses Argon2id + AES-256-GCM and requires unlocking each launch; forgotten passwords cannot recover keys.
+- **Windows** encrypts them with DPAPI, so only your Windows account can open them.
+- **macOS** encrypts them with a random key that is stored in Keychain.
+- **Linux** requires a master password before any key can be saved.
 
-Legacy Linux fixed-key vaults are not automatically migrated or overwritten. Back up before upgrading. If a legacy vault is rejected, quit, move secrets.enc out of the data directory, restart, set a master password and re-enter upstream keys. Rotate old keys and securely remove old backups after verifying the new vault.
+On Windows and macOS you can choose a master password too. You then enter it each time the app opens. If you forget it, the keys can't be recovered and have to be entered again.
 
-To be clear about what this protects against: encryption guards against the file being copied away. It does **not** guard against software already running under your own account.
+Encryption protects the file if someone copies it. **It can't protect you from a program already running under your account.**
 
-### What the application sends over the network
+### What the logs record
 
-By default, three things only:
+By default: the time, which client, which key, which model, status code and duration, and whether the key was switched.
 
-1. The upstream vendor requests you configured — the AI calls being proxied, sent to the addresses you entered on your keys;
-2. A request to the project's releases page when checking for updates;
-3. Once a day, a download of a public model price file (maintained by LiteLLM, via jsDelivr, falling back to GitHub), used to estimate costs on the usage page. It is an anonymous GET request and carries no local data, keys or usage.
+If you turn on Log model calls, logs also contain **your full conversations, including the system prompt**. It's off by default. Turn it on only while you're tracking down a problem.
 
-The following optional requests happen only after you enable or confirm them:
+Logs are written to this computer and nowhere else.
 
-4. Dynamic reasoning in Brain aggregation (off by default): when enabled, each round's task text is sent to the decision service you chose — a local Laya service stays on your machine; Jev or a compatible endpoint receives it at that address. Retrieved files and images are not sent.
-5. One-click setup of the local Laya service (Windows, only after you confirm): if Python is missing, the official installer is downloaded from python.org, dependencies from PyPI and the official PyTorch index, and the model from Hugging Face. If you turn on "Download the model through hf-mirror.com" in the panel (off by default), the model comes from that third-party mirror instead, which sees those download requests. These are ordinary downloads and carry no local configuration, keys or conversation content.
+### What the app connects to
 
-6. Intent routing (unconfigured by default): only when you select an enabled Auto entry may the latest user text and intent rule descriptions be sent to your chosen judge key/model, with usage charged to that key. Full history, images, and tool outputs are not additionally sent.
+These happen whenever the app is running:
 
-Nothing else leaves your machine.
+| Where | Why | What is sent |
+| --- | --- | --- |
+| The addresses you entered in your keys | Forwarding requests, loading model lists, checking whether keys work (every 60 seconds by default), checking balances | The key, and when forwarding, the request itself |
+| github.com | Looks for a new version of SynaRoute every 30 minutes. It downloads one only when you choose to update | None of your data |
+| jsDelivr, or raw.githubusercontent.com if that fails | Downloads a public price list once a day, used to estimate cost | None of your data |
 
-### Optional sensitive content checks
+You can enter your own address for balance checks, and it's then used as written. Keys for StepFun's international site (`.ai`) are checked at `api.stepfun.com`.
 
-Checks run locally before intent judging and ordinary proxy forwarding. Warning mode still sends original text; blocking mode rejects matches, rule-loading failures, and scan limit overruns. Custom terms are encrypted in the vault and only their count is displayed. Local test scans do not call models or save test text. Detection can miss content or produce false positives; it does not inspect images, binary attachments, or encrypted reasoning, and does not cover independent brain consultations, native controlled clients, or calls bypassing the proxy. Warning mode does not turn off raw body logging you have enabled.
+These happen only if you turn the feature on, set it up or click it:
 
-### About logging
+| Feature | Where | What is sent |
+| --- | --- | --- |
+| Brain Aggregation | The addresses of the keys your members and decider use | Your question, plus any project files and images you allow it to read |
+| Intent routing | The address of the judge key you chose | Your latest message and the rules |
+| Dynamic reasoning | The service you chose. With Laya on your own computer, nothing leaves it | The text of your question |
+| Installing Laya | python.org, PyPI, PyTorch and Hugging Face. With the mirror option on, the model comes from hf-mirror.com instead | None of your data |
+| Checking, installing or updating under Apps | npm, PyPI, GitHub and the download sites of each app's own maker | None of your data |
+| Discovering, installing or updating under Skills | GitHub or a GitLab repository you added; skills.sh for searches | What you search for, or the repository name |
 
-Request logs record metadata only by default: the timestamp, which key served the request, what the requested model resolved to, the upstream status code and whether a failover occurred.
+The app doesn't contact anything else on its own. Every connection reveals your IP address to the other side; that's how networks work.
 
-Settings contains a "Log model calls" switch that is **off by default**. Turning it on additionally records the **full conversation text, including system prompts**. Enable it only while troubleshooting and turn it back off afterwards. All logs are written locally and are never transmitted.
+### Sensitive content check
+
+The check in Routing policies runs on this computer and sends nothing to anyone. With Warn only, the original text still goes to the upstream. It doesn't catch everything: images, attachments and encrypted reasoning aren't checked, and neither are clients that don't go through SynaRoute or consultations started on the Brain Aggregation page.
 
 ### Deleting your data
 
-Before uninstalling, stop the proxy and restore client configuration. Note the data and log directories in Settings, then quit. Remove the SynaRoute data folder (including config, vault and backups), the active log directory, and any previously used custom log directories. Separately remove exported configs, diagnostic reports and client config backups from their saved locations. Deleting only the data directory is not a complete cleanup.
+1. On each client's page, press Stop, and Revert managed changes where there is one. That restores the client's config.
+2. Note the log folder shown in Settings, then quit the app from the tray.
+3. Uninstall it, then delete the data folder and the log folder.
+
+Settings, diagnostics and conversations you exported stay wherever you saved them. The `.synaroute.bak` files next to client configs are copies from before SynaRoute was connected and may contain keys for other vendors. Delete them too once you don't need them.
 
 ## 2. This website
 
-This is a static site hosted on GitHub Pages.
+This is a static site on GitHub Pages.
 
-- The site itself **sets no tracking cookies** and loads no third-party advertising or analytics scripts;
-- Your theme and language choices are kept in your browser's local storage purely so they persist on your next visit; they are not sent anywhere;
-- The download page queries GitHub's public API for the latest release, in order to show the version number and download links;
-- As the host, GitHub may log requests (such as IP addresses) under its own policies. That is outside our control — see GitHub's privacy statement for details.
+- There are no cookies, no ads and no analytics.
+- If you switch between light and dark, that choice is kept in your browser and sent to no one.
+- The home page, download page and changelog ask GitHub's public API for the latest version. The result is kept in the current tab and is gone when you close it.
+- Images, fonts and scripts all come from this site. Nothing is loaded from anyone else.
+- GitHub, as the host, may keep access logs, including IP addresses, under its own policy.
 
-## 3. Third-party services
+## 3. The vendors you use
 
-Every upstream vendor you configure in SynaRoute is an **independent third party**. Your request content is sent to them, and how they handle it is governed by their own terms. Please read the privacy policy of whichever vendors you use.
+Every vendor or relay you enter in SynaRoute is an independent third party. Your requests go to them and are handled under their terms, so please read those first.
 
 ## 4. Changes
 
-If this policy changes, this page will be updated.
+This page is updated along with the app. Every change can be found in the [GitHub repository](https://github.com/EngineeMoMo/SynaRoute).

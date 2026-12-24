@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CheckCircle, FileWarning, Files, FolderOpen, Loader2, Play, Users } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ConsultationReport } from "./ConsultationReport";
 import { ConsultationTemplates } from "./ConsultationTemplates";
 import {
@@ -8,9 +8,11 @@ import {
 } from "@/lib/consultation";
 import { prepareConsultation } from "@/lib/brainQuickStart";
 import { api } from "@/lib/bridge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Section } from "@/components/ui/Section";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Kbd } from "@/components/ui/Kbd";
+import { MODIFIER } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 import type { AggregatePreview, AggregateResult, BrainConfig, PlannedChange, ProviderKey } from "@/types";
 
@@ -121,99 +123,96 @@ export function BrainRunPanel({ config, keys, dirty, saving, onSave }: Props) {
   const stale = session && (session.config !== config || session.request !== request);
   const progress = phase === "planning" ? "runThinking" : phase === "previewing" ? "runPreviewing" : phase === "writing" ? "runWriting" : null;
   return (
-    <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle>{t("brain.runTitle")}</CardTitle>
-        <ConsultationTemplates value={template} onChange={setTemplate} disabled={busy} />
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="overflow-hidden rounded-control border border-border bg-background focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
-          <textarea
-            aria-label={t("brain.consultQuestion")}
-            className="block min-h-24 w-full resize-y bg-transparent p-3 text-sm leading-relaxed text-text-primary outline-none placeholder:text-text-muted"
-            rows={4}
-            value={prompt}
-            disabled={busy}
-            placeholder={t(`brain.template.${template}.placeholder`)}
-            onChange={(event) => setPrompt(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing && !event.repeat) {
-                event.preventDefault();
-                void runPlan();
-              }
-            }}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3">
-            {hasProject ? (
-              <label className="flex items-center gap-2 text-xs text-text-secondary">
-                <input className="accent-primary" type="checkbox" disabled={busy} checked={autoPreview} onChange={(event) => setAutoPreview(event.target.checked)} />
-                {t("brain.autoPreview")}
-              </label>
-            ) : (
-              <button type="button" className="flex items-center gap-1 text-xs text-text-secondary hover:text-primary" onClick={() => document.getElementById("brain-project")?.scrollIntoView({ block: "start" })}>
-                <FolderOpen size={14} />{t("brain.setProject")}
-              </button>
-            )}
-            <div className="ml-auto flex items-center gap-3">
-              <kbd className="hidden text-xs text-text-muted sm:inline">Ctrl / ⌘ ↵</kbd>
-              <Button disabled={busy || !prompt.trim() || "error" in setup} onClick={() => void runPlan()}>
-                {progress ? <Loader2 className="animate-spin" size={14} /> : <Play size={14} />}
-                {t(`brain.${progress ?? ("error" in setup ? "runStart" : setup.action)}`)}
-              </Button>
-            </div>
+    <Section title={t("brain.runTitle")} className="space-y-3">
+      <ConsultationTemplates value={template} onChange={setTemplate} disabled={busy} />
+      <div className="sr-control">
+        <textarea
+          aria-label={t("brain.consultQuestion")}
+          className="block min-h-24 w-full resize-y bg-transparent p-3 leading-relaxed outline-none placeholder:text-text-muted"
+          rows={4}
+          value={prompt}
+          disabled={busy}
+          placeholder={t(`brain.template.${template}.placeholder`)}
+          onChange={(event) => setPrompt(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing && !event.repeat) {
+              event.preventDefault();
+              void runPlan();
+            }
+          }}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3">
+          {hasProject ? (
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <input type="checkbox" disabled={busy} checked={autoPreview} onChange={(event) => setAutoPreview(event.target.checked)} />
+              {t("brain.autoPreview")}
+            </label>
+          ) : (
+            <button
+              type="button"
+              className="text-xs text-primary underline underline-offset-4 hover:no-underline"
+              onClick={() => {
+                const section = document.getElementById("brain-project");
+                section?.focus({ preventScroll: true });
+                section?.scrollIntoView({ block: "start" });
+              }}
+            >
+              {t("brain.setProject")}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-3">
+            <Kbd className="hidden sm:inline-flex">{MODIFIER} Enter</Kbd>
+            <Button disabled={busy || !prompt.trim() || "error" in setup} onClick={() => void runPlan()}>
+              {progress && <Loader2 className="animate-spin" size={14} aria-hidden />}
+              {t(`brain.${progress ?? ("error" in setup ? "runStart" : setup.action)}`)}
+            </Button>
           </div>
         </div>
-        {"error" in setup ? <p className="text-xs text-warning">{t(`brain.${setup.error}`)}</p> : (
-          <details key={setup.action} open={setup.action === "configureAndRun"} className="text-xs text-text-secondary">
-            <summary className="cursor-pointer break-words">
-              <Users className="mx-1 inline" size={14} />
-              {t("brain.modelSummary", { n: setup.members.length, decider: setup.decider })}
-            </summary>
-            <div className="mt-2 space-y-1 break-words border-l-2 border-border pl-3 leading-relaxed">
-              {setup.members.map((label, index) => <div key={index}>{label}</div>)}
-              {setup.summarizer && <div>{t("brain.summarizer")} · {setup.summarizer}</div>}
-              {setup.members.length < setup.next.members.length && <p className="text-warning">{t("brain.skippedMembers", { n: setup.next.members.length - setup.members.length })}</p>}
-              <p>{t("brain.consultCost")}</p>
-            </div>
-          </details>
-        )}
-        {session && (
-          <div className="space-y-3 border-t border-border pt-3">
-            <ConsultationReport answer={session.answer} />
-            {result ? (
-              <div className="space-y-2 text-xs">
-                <div role="status" className="flex items-center gap-2 font-medium text-text-primary">
-                  {result.filesModified?.length === writable.length ? <CheckCircle className="text-success" size={15} /> : <FileWarning className="text-warning" size={15} />}
-                  {t("brain.runResultTitle", { n: result.filesModified?.length ?? 0, total: writable.length })}
-                </div>
-                <p className="break-words font-mono text-text-secondary">{result.filesModified?.join(" · ")}</p>
-                <details open={(result.filesModified?.length ?? 0) < writable.length}>
-                  <summary className="cursor-pointer text-text-secondary">{t("brain.writeDetails")}</summary>
-                  <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-text-secondary">{result.content}</pre>
-                </details>
-              </div>
-            ) : stale ? <p role="status" className="text-xs text-warning">{t("brain.stale")}</p>
-              : preview ? (
-                <>
-                  <PreviewList preview={preview} writable={writable} rejected={rejected} />
-                  {phase === "preview" && canWrite(session, config, request, preview) && (
-                    <Button disabled={busy} onClick={() => void runWrite()}>
-                      <CheckCircle size={15} />{t("brain.runWrite", { n: writable.length })}
-                    </Button>
-                  )}
-                </>
-              ) : phase === "planned" && canPreview(session, config, request) ? (
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => void runPreview(session)}>
-                  <Files size={15} />{t("brain.runConfirm")}
-                </Button>
-              ) : autoPreview && hasProject && session.answer.source !== "members" && !canPreview(session, config, request) && (
-                <p role="status" className="text-xs text-warning">{t("brain.runNoWorkDir")}</p>
-              )}
+      </div>
+      {"error" in setup ? <p className="text-xs text-warning">{t(`brain.${setup.error}`)}</p> : (
+        <details key={setup.action} open={setup.action === "configureAndRun"} className="text-xs text-text-secondary">
+          <summary className="cursor-pointer break-words">
+            {t("brain.modelSummary", { n: setup.members.length, decider: setup.decider })}
+          </summary>
+          <div className="mt-1.5 space-y-0.5 break-words pl-4 leading-relaxed">
+            {setup.members.map((label, index) => <div key={index}>{label}</div>)}
+            {setup.summarizer && <div>{t("brain.summarizer")} {setup.summarizer}</div>}
+            {setup.members.length < setup.next.members.length && <p className="text-warning">{t("brain.skippedMembers", { n: setup.next.members.length - setup.members.length })}</p>}
+            <p>{t("brain.consultCost")}</p>
           </div>
-        )}
-        {error && <p role="alert" className="whitespace-pre-wrap break-words text-xs text-danger">{error}</p>}
-      </CardContent>
-    </Card>
+        </details>
+      )}
+      {session && (
+        <div className="space-y-3 border-t border-border pt-3">
+          <ConsultationReport answer={session.answer} />
+          {result ? (
+            <div className="space-y-2 text-xs">
+              <div role="status" className={`font-bold ${result.filesModified?.length === writable.length ? "text-success" : "text-warning"}`}>
+                {t("brain.runResultTitle", { n: result.filesModified?.length ?? 0, total: writable.length })}
+              </div>
+              <ul className="break-all font-mono text-text-secondary">{result.filesModified?.map((path) => <li key={path}>{path}</li>)}</ul>
+              <details open={(result.filesModified?.length ?? 0) < writable.length}>
+                <summary className="cursor-pointer text-text-secondary">{t("brain.writeDetails")}</summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-text-secondary">{result.content}</pre>
+              </details>
+            </div>
+          ) : stale ? <p role="status" className="text-xs text-warning">{t("brain.stale")}</p>
+            : preview ? (
+              <>
+                <PreviewList preview={preview} writable={writable} rejected={rejected} />
+                {phase === "preview" && canWrite(session, config, request, preview) && (
+                  <Button disabled={busy} onClick={() => void runWrite()}>{t("brain.runWrite", { n: writable.length })}</Button>
+                )}
+              </>
+            ) : phase === "planned" && canPreview(session, config, request) ? (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void runPreview(session)}>{t("brain.runConfirm")}</Button>
+            ) : autoPreview && hasProject && session.answer.source !== "members" && !canPreview(session, config, request) && (
+              <p role="status" className="text-xs text-warning">{t("brain.runNoWorkDir")}</p>
+            )}
+        </div>
+      )}
+      {error && <p role="alert" className="whitespace-pre-wrap break-words text-xs text-danger">{error}</p>}
+    </Section>
   );
 }
 
@@ -230,25 +229,23 @@ function PreviewList({
   const t = useT();
   return (
     <div className="space-y-2">
-      <div className="text-xs font-medium text-text-secondary">{t("brain.runPreviewTitle")}</div>
+      <h3 className="font-bold">{t("brain.runPreviewTitle")}</h3>
       {preview.changes.length === 0 ? (
-        <div className="rounded-control border border-border bg-background p-2 text-xs text-text-secondary">
-          {t("brain.runNoChanges")}
-        </div>
+        <p className="text-xs text-text-secondary">{t("brain.runNoChanges")}</p>
       ) : (
         <>
-          <div className="text-xs text-text-muted">{t("brain.runPreviewHint")}</div>
+          <div className="text-xs text-text-secondary">{t("brain.runPreviewHint")}</div>
           {preview.workDir && (
-            <div className="break-all font-mono text-xs text-text-muted">{preview.workDir}</div>
+            <div className="break-all font-mono text-xs text-text-secondary">{preview.workDir}</div>
           )}
-          <ul className="space-y-1">
+          <ul className="sr-rows">
             {/* key 必须带序号：同一路径**可以**在清单里出现两次（决策者重复输出时，第二条
                 会带「重复块」的拒绝原因），裸用 path 会撞 React key —— 同 BrainPage 里
                 `updateMemberModel` 那条确定性 id 踩过的坑。 */}
             {preview.changes.map((c, i) => (
               <li
                 key={`${i}-${c.path}`}
-                className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-background px-2 py-1.5 text-xs"
+                className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-xs"
               >
                 {c.rejected ? (
                   <Badge variant="danger">{t("brain.runRejectedTag")}</Badge>
@@ -258,22 +255,18 @@ function PreviewList({
                   <Badge variant="success">{t("brain.runCreate")}</Badge>
                 )}
                 <span className="break-all font-mono text-text-primary">{c.path}</span>
-                <span className="text-text-muted">{c.bytes} B</span>
-                {c.rejected && (
-                  <span className="flex items-center gap-1 text-text-secondary">
-                    <FileWarning size={12} /> {c.rejected}
-                  </span>
-                )}
+                <span className="tabular-nums text-text-secondary">{c.bytes} B</span>
+                {c.rejected && <span className="basis-full text-text-secondary">{c.rejected}</span>}
               </li>
             ))}
           </ul>
           {rejected.length > 0 && (
             <div className="text-xs text-warning">
-              {t("brain.runRejectedCount").replace("{n}", String(rejected.length))}
+              {t("brain.runRejectedCount", { n: rejected.length })}
             </div>
           )}
           {writable.some((c) => c.exists) && (
-            <div className="text-xs text-text-muted">{t("brain.runBackupNote")}</div>
+            <div className="text-xs text-text-secondary">{t("brain.runBackupNote")}</div>
           )}
         </>
       )}
@@ -281,7 +274,7 @@ function PreviewList({
         <summary className="cursor-pointer text-xs text-text-secondary">
           {t("brain.runDeciderOutput")}
         </summary>
-        <pre className="mt-1 max-h-64 overflow-auto rounded-control border border-border bg-background p-3 font-mono text-xs leading-relaxed text-text-primary">
+        <pre className="mt-1 max-h-64 overflow-auto bg-surface p-3 font-mono text-xs leading-relaxed">
           {preview.content}
         </pre>
       </details>

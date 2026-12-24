@@ -1,5 +1,4 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { History, Undo2 } from "lucide-react";
 import { api } from "@/lib/bridge";
 import { defaultAgentFilters, filterAgentSessions, sessionClientName, SESSION_CLIENTS, type AgentSession, type SessionClientTab } from "@/lib/agentSessions";
 import { agentSessionStore, querySignature, sessionView } from "@/lib/agentSessionStore";
@@ -69,30 +68,30 @@ export function SessionsPage() {
   const restore = async () => {
     if (!undo || busy) return;
     setBusy(true); setError("");
-    try { await api.undoCodexSessionDelete(undo); setUndo(null); setNotice(t("agents.restored")); }
+    try { await api.undoCodexSessionDelete(undo); setUndo(null); setNotice(t("agents.sessionRestored")); }
     catch (failure) { setError(String(failure)); }
     finally { await refresh(); setBusy(false); }
   };
   if (advanced) return <CodexSessionsPage clientTabs={tabs} />;
   return <div className="h-full overflow-y-auto">
-    <PageHeader icon={History} title={t("agents.title")} description={t("agents.subtitle")}
-      actions={<RefreshButton onRefresh={refresh} disabled={busy || loading} idleLabel={t("sessions.refresh")} busyLabel={t("sessions.refreshing")} />} />
-    <div className="sr-page-body space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-    {tabs(busy || pending !== null)}
-    {(client === "all" || client === "codex") && <Button variant="outline" size="sm" disabled={busy || pending !== null} onClick={() => { setClient("codex"); setAdvanced(true); }}>{t("agents.manageCodex")}</Button>}
+    <PageHeader title={t("agents.title")} description={t("agents.subtitle")} tabs={tabs(busy || pending !== null)}
+      actions={<>
+        {(client === "all" || client === "codex") && <Button variant="outline" size="sm" disabled={busy || pending !== null} onClick={() => { setClient("codex"); setAdvanced(true); }}>{t("agents.manageCodex")}</Button>}
+        <RefreshButton onRefresh={refresh} disabled={busy || loading} idleLabel={t("sessions.refresh")} busyLabel={t("sessions.refreshing")} />
+      </>} />
+    <div className="sr-page-body">
+    <div className="space-y-3 empty:hidden [&:not(:empty)]:pb-4">
+      {(warnings.length > 0 || failed.length > 0) && <InlineAlert tone="warning" role="alert"><p>{t("agents.incomplete")}</p>
+        <ul className="mt-1 list-inside list-disc break-all">{[...warnings, ...failed.map((item) => `${item}: ${state.errors[item]}`)].map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+        <Button size="sm" variant="outline" className="mt-2" disabled={busy || loading} onClick={() => void agentSessionStore.load([...new Set([...failed, ...wanted.filter((item) => state.lists[item]?.warnings.length)])], filters, true)}>{t("agents.retryFailed")}</Button>
+      </InlineAlert>}
+      {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
+      {(notice || undo) && <InlineAlert tone="success" role="status" action={undo && <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}>{t("agents.undo")}</Button>}><p className="break-all">{notice}</p></InlineAlert>}
     </div>
-    <p className="text-xs leading-5 text-text-secondary">{t("agents.scope")}</p>
-    {(warnings.length > 0 || failed.length > 0) && <InlineAlert tone="warning" role="alert"><p>{t("agents.incomplete")}</p>
-      <ul className="mt-1 list-inside list-disc break-all">{[...warnings, ...failed.map((item) => `${item}: ${state.errors[item]}`)].map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-      <Button size="sm" variant="outline" disabled={busy || loading} onClick={() => void agentSessionStore.load([...new Set([...failed, ...wanted.filter((item) => state.lists[item]?.warnings.length)])], filters, true)}>{t("agents.retryFailed")}</Button>
-    </InlineAlert>}
-    {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
-    {notice && <InlineAlert tone="success" role="status"><p className="break-all">{notice}</p></InlineAlert>}
-    {undo && <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}><Undo2 size={14} />{t("agents.undo")}</Button>}
     <AgentSessionBrowser rows={rows} filters={filters} onFilters={(next) => { sessionView.query = next.query; setFilters(next); }}
       disabled={busy} loading={loading} failed={failed.length === wanted.length} total={wanted.reduce((sum, item) => sum + (counts[item] ?? 0), 0)}
       onCopy={(text) => navigator.clipboard.writeText(text)} onDelete={setPending} />
+    <p className="max-w-[46rem] border-t border-border pt-4 text-xs leading-relaxed text-text-secondary">{t("agents.scope")}</p>
     {pending && <ConfirmDialog title={t("sessions.delete")} description={t("agents.deleteConfirm", { title: pending.title || pending.id, client: sessionClientName(pending) })}
       confirmLabel={t("sessions.delete")} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void remove()} />}
   </div></div>;

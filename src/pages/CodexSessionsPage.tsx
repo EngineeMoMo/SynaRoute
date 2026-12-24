@@ -11,7 +11,6 @@ import type {
   CodexSessionRow,
 } from "@/types";
 import { ToggleRow } from "@/components/ToggleRow";
-import { FolderOpen, Wand2 } from "lucide-react";
 import { SessionBrowser } from "@/components/SessionBrowser";
 import { SessionDetailDialog } from "@/components/SessionDetailDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -20,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Section } from "@/components/ui/Section";
 
 /**
  * Codex 会话管理页。
@@ -278,24 +278,29 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
   };
 
   return (
-    // 🔴 **`h-full overflow-y-auto`：整页一起滚。** `App` 的 `<main>` 是
+    // 🔴 **`overflow-y-auto`：整页一起滚。** `App` 的 `<main>` 是
     // `flex-1 overflow-hidden`，子页面自己不滚动的话内容一长就被裁掉 ——
     // 用户 2026-09-10 实报的「没有滚动条、页面不自适应」就是这个（此前本页外壳只有
     // `space-y-4`，一个高度约束都没有）。
     //
-    // ⚠️ **刻意不用日志页那套「固定头部 + 内层滚动」**（我第一版抄错了）：那套要求头部
-    // 恒定矮，而本页头部有 6 段（统计卡 + 同步区 + 两条横幅 + 索引审计），
-    // 实测 **801px** —— 比 520px 高的窗口整个视口都装不下，于是表格区被压到 16px、
-    // 一行都看不见。头部可能超高的页（设置 / 大脑 / 厂商 / 关于）全是本页这套。
-    <div className="h-full overflow-y-auto">
+    // ⚠️ **刻意不用日志页那套「固定头部 + 内层滚动」**：那套要求头部恒定矮，而本页
+    // 「会话修复与同步」展开后比整个窗口还高，表格区会被压到一行都看不见。
+    // `scroll-pb`：勾选会话后底部会贴一条操作栏，Tab 走到的控件不能藏在它下面。
+    <div className="h-full scroll-pb-20 overflow-y-auto">
       <PageHeader
-        icon={Wand2}
         title={t("sessions.title")}
-        description={t("sessions.subtitle")}
+        description={data ? (
+          <span className="flex flex-wrap gap-x-5">
+            <span>{t("sessions.summaryTotal", { n: data.stats.total })}</span>
+            {data.stats.archived > 0 && <span>{t("sessions.summaryArchived", { n: data.stats.archived })}</span>}
+            {mismatched > 0 && <span className="font-bold text-danger">{t("sessions.summaryMismatched", { n: mismatched })}</span>}
+            {modelGone > 0 && <span className="font-bold text-danger">{t("sessions.summaryModelGone", { n: modelGone })}</span>}
+          </span>
+        ) : t("sessions.subtitle")}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void doOpenExports()}>
-              <FolderOpen className="h-4 w-4" /> {t("sessions.openExports")}
+              {t("sessions.openExports")}
             </Button>
             <RefreshButton
               onRefresh={load}
@@ -304,149 +309,116 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
             />
           </>
         }
+        tabs={clientTabs?.(busy || syncing || repairing)}
       />
 
-      <div className="sr-page-body space-y-3">
-      {clientTabs?.(busy || syncing || repairing)}
-      {data && (
-        <div className="rounded-control border border-border">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-2 p-4 text-sm sm:grid-cols-4">
-            <Stat label={t("sessions.statTotal")} value={String(data.stats.total)} />
-            <Stat label={t("sessions.statActive")} value={String(data.stats.active)} />
-            <Stat label={t("sessions.statArchived")} value={String(data.stats.archived)} />
-            <Stat
-              label={t("sessions.statMismatched")}
-              value={String(mismatched)}
-              danger={mismatched > 0}
-            />
-          </dl>
-          <div className="border-t border-border px-4 py-2 text-xs text-text-muted">
-            <span>{t("sessions.statDb")}: </span>
-            <code className="text-text-primary">{data.stats.dbPath || t("sessions.dbNone")}</code>
-            {data.stats.inDb < data.stats.total && (
-              <p className="mt-1">
-                {t("sessions.inDbHint", { n: data.stats.inDb, total: data.stats.total })}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      <div className="sr-page-body space-y-4">
+      {note && <InlineAlert role="status"><p className="whitespace-pre-wrap break-words">{note}</p></InlineAlert>}
+      {error && <InlineAlert tone="danger" role="alert"><p className="break-words">{t("sessions.loadFailed")}: {error}</p></InlineAlert>}
 
-      <details className="space-y-3 rounded-control border border-border p-4">
-      <summary className="cursor-pointer text-sm font-medium text-text-primary">{t("sessions.maintenance")}</summary>
-      {maintenanceError && <p className="whitespace-pre-wrap text-sm text-warning">{maintenanceError}</p>}
-      {targets && (
-        <div className="space-y-3 rounded-control border border-border p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-text-muted">{t("sessions.targetLabel")}</span>
-              <select
-                value={target}
-                disabled={busy || syncing || repairing}
-                onChange={(e) => { setTarget(e.target.value); setSyncNote(null); }}
-                className="min-w-[18rem] rounded-control border border-border bg-surface px-2 py-1.5 text-sm text-text-primary"
-              >
-                {!target && <option value="" disabled>{t("sessions.noAvailableTarget")}</option>}
-                {targets.targets.map((o) => (
-                  <option key={o.id} value={o.id} disabled={!o.available}>
-                    {o.id}
-                    {"  ·  "}
-                    {o.sources.map(srcLabel).join(" / ")}
-                    {o.isCurrent ? `  ·  ${t("sessions.current").replace("：", "").replace(":", "")}` : ""}
-                    {o.id === targets.ours ? `  ·  ${t("sessions.targetOurs")}` : ""}
-                    {!o.available ? `  ·  ${t("sessions.unavailableTarget")}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button
-              size="sm"
-              disabled={busy || syncing || repairing || !target}
-              onClick={() => setConfirmingSync(true)}
-            >
-              <Wand2 className="h-4 w-4" />
-              {syncing ? t("sessions.syncing") : t("sessions.syncNow")}
-            </Button>
-          </div>
-          <p className="text-xs text-text-muted">{t("sessions.targetHint")}</p>
-          <p className="text-xs text-text-muted">{t("sessions.syncHint")}</p>
-          {!syncNote && <SessionMaintenanceProgress value={syncProgress} />}
-          {syncNote && <p role="status" className="whitespace-pre-wrap break-words text-sm text-text-primary">{syncNote}</p>}
-          {/* 改用户的对话文件之前先让他看清会动几条、动成什么 —— 同大脑聚合落盘前那一屏预览 */}
-          {confirmingSync && (
-            <div className="rounded-control border border-warning/50 bg-warning/8 p-3">
-              <p className="font-medium text-text-primary">{t("sessions.syncConfirmTitle")}</p>
-              <p className="mt-1 text-sm text-text-muted">
-                {willChange > 0
-                  ? t("sessions.syncConfirmBody", { n: willChange, target })
-                  : t("sessions.syncConfirmNone", { total: visibleTotal, target })}
-              </p>
-              <div className="mt-3 flex gap-2">
-                <Button size="sm" disabled={busy || syncing || repairing || !target} onClick={() => void doSync()}>
-                  {t("sessions.syncConfirmOk")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setConfirmingSync(false)}>
-                  {t("sessions.cancel")}
+      <details className="sr-fold sr-fold--first">
+        <summary>{t("sessions.maintenance")}</summary>
+        <div>
+          {(maintenanceError || mismatched > 0 || modelGone > 0) && <div className="space-y-2 pb-5">
+            {maintenanceError && <InlineAlert tone="warning"><p className="whitespace-pre-wrap break-words">{maintenanceError}</p></InlineAlert>}
+            {mismatched > 0 && <InlineAlert tone="warning">{t("sessions.mismatchHint", { n: mismatched })}</InlineAlert>}
+            {/* 🔴 只有代理侧能给的那一位：provider 对了、模型却没人服务得了 */}
+            {modelGone > 0 && <InlineAlert tone="danger">{t("sessions.modelGoneHint", { n: modelGone })}</InlineAlert>}
+          </div>}
+          {targets && (
+            <Section title={t("sessions.syncTitle")} className="space-y-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-0 flex-1 basis-72">
+                  <span className="mb-1 block text-xs text-text-secondary">{t("sessions.targetLabel")}</span>
+                  <select
+                    value={target}
+                    disabled={busy || syncing || repairing}
+                    onChange={(e) => { setTarget(e.target.value); setSyncNote(null); }}
+                    className="sr-control h-9 w-full px-2"
+                  >
+                    {!target && <option value="" disabled>{t("sessions.noAvailableTarget")}</option>}
+                    {targets.targets.map((o) => (
+                      <option key={o.id} value={o.id} disabled={!o.available}>
+                        {`${o.id} (${[
+                          o.id === targets.ours && t("sessions.targetOurs"),
+                          o.isCurrent && t("sessions.current"),
+                          ...o.sources.map(srcLabel),
+                          !o.available && t("sessions.unavailableTarget"),
+                        ].filter(Boolean).join(t("common.listSep"))})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  disabled={busy || syncing || repairing || !target}
+                  onClick={() => setConfirmingSync(true)}
+                >
+                  {syncing ? t("sessions.syncing") : t("sessions.syncNow")}
                 </Button>
               </div>
-            </div>
+              {/* 改用户的对话文件之前先让他看清会动几条、动成什么 —— 同大脑聚合落盘前那一屏预览 */}
+              {confirmingSync && (
+                <InlineAlert tone="warning">
+                  <p className="font-bold">{t("sessions.syncConfirmTitle")}</p>
+                  <p className="mt-1">
+                    {willChange > 0
+                      ? t("sessions.syncConfirmBody", { n: willChange, target })
+                      : t("sessions.syncConfirmNone", { total: visibleTotal, target })}
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button size="sm" disabled={busy || syncing || repairing || !target} onClick={() => void doSync()}>
+                      {t("sessions.syncConfirmOk")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setConfirmingSync(false)}>
+                      {t("sessions.cancel")}
+                    </Button>
+                  </div>
+                </InlineAlert>
+              )}
+              {!syncNote && <SessionMaintenanceProgress value={syncProgress} />}
+              {syncNote && <InlineAlert role="status"><p className="whitespace-pre-wrap break-words">{syncNote}</p></InlineAlert>}
+              <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("sessions.targetHint")}</p>
+              <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("sessions.syncHint")}</p>
+              <ToggleRow
+                title={t("sessions.autoSync")}
+                disabled={busy || syncing || repairing}
+                desc={t("sessions.autoSyncHint")}
+                checked={!targets.prefs.autoSyncDisabled}
+                onChange={(v) => void doToggleAuto(v)}
+              />
+            </Section>
           )}
-          <ToggleRow
-            title={t("sessions.autoSync")}
-            disabled={busy || syncing || repairing}
-            desc={t("sessions.autoSyncHint")}
-            checked={!targets.prefs.autoSyncDisabled}
-            onChange={(v) => void doToggleAuto(v)}
-          />
+
+          <SessionIdRepairPanel disabled={busy || syncing} onBusyChange={setRepairing} onDone={load} />
+
+          {/* 索引孤儿：只在真有孤儿时才出现整块（恒 0 的一行是噪音） */}
+          {audit && audit.orphans > 0 && (
+            <Section title={t("sessions.indexTitle")} className="space-y-3">
+              <p>{t("sessions.indexOrphans", { n: audit.orphans })}</p>
+              <p className="text-xs text-text-secondary">{t("sessions.indexBackupNote")}</p>
+              <Button size="sm" variant="outline" disabled={busy || syncing || repairing} onClick={() => void doPrune()}>
+                {t("sessions.indexPrune")}
+              </Button>
+            </Section>
+          )}
+
+          {data && (
+            <Section title={t("sessions.statDb")} className="space-y-1">
+              <p className="break-all font-mono text-xs">{data.stats.dbPath || t("sessions.dbNone")}</p>
+              {data.stats.inDb < data.stats.total && (
+                <p className="text-xs text-text-secondary">{t("sessions.inDbHint", { n: data.stats.inDb, total: data.stats.total })}</p>
+              )}
+              {data.unreadable > 0 && <p className="text-xs text-text-secondary">{t("sessions.unreadable", { n: data.unreadable })}</p>}
+              {data.pathRejected > 0 && <p className="text-xs text-text-secondary">{t("sessions.pathRejected", { n: data.pathRejected })}</p>}
+            </Section>
+          )}
         </div>
-      )}
-
-      <SessionIdRepairPanel disabled={busy || syncing} onBusyChange={setRepairing} onDone={load} />
-
-      {mismatched > 0 && (
-        <InlineAlert tone="warning">{t("sessions.mismatchHint", { n: mismatched })}</InlineAlert>
-      )}
-
-      {/* 🔴 只有代理侧能给的那一位：provider 对了、模型却没人服务得了 */}
-      {modelGone > 0 && (
-        <InlineAlert tone="danger">{t("sessions.modelGoneHint", { n: modelGone })}</InlineAlert>
-      )}
-
-      {/* 索引孤儿：只在真有孤儿时才出现整块（恒 0 的一行是噪音） */}
-      {audit && audit.orphans > 0 && (
-        <div className="space-y-2 rounded-control border border-warning/40 bg-warning/8 p-3 text-sm text-text-primary">
-          <p className="font-medium">{t("sessions.indexTitle")}</p>
-          <p>{t("sessions.indexOrphans", { n: audit.orphans })}</p>
-          <p className="text-xs text-text-muted">{t("sessions.indexBackupNote")}</p>
-          <Button size="sm" variant="outline" disabled={busy || syncing || repairing} onClick={() => void doPrune()}>
-            {t("sessions.indexPrune")}
-          </Button>
-        </div>
-      )}
-
-      {(data?.unreadable || 0) > 0 && (
-        <p className="text-sm text-text-muted">
-          {t("sessions.unreadable", { n: data?.unreadable ?? 0 })}
-        </p>
-      )}
-      {(data?.pathRejected || 0) > 0 && (
-        <p className="text-sm text-text-muted">
-          {t("sessions.pathRejected", { n: data?.pathRejected ?? 0 })}
-        </p>
-      )}
-
       </details>
-      {note && <p role="status" className="whitespace-pre-wrap break-words rounded-control bg-surface-hover p-3 text-sm text-text-primary">{note}</p>}
-      {error && (
-        <p className="rounded-control border border-danger/40 bg-danger/8 p-3 text-sm text-text-primary">
-          {t("sessions.loadFailed")}: {error}
-        </p>
-      )}
 
       {data === null && !error ? (
-        <p className="text-sm text-text-muted">{t("sessions.loading")}</p>
+        <p role="status" className="text-text-secondary">{t("sessions.loading")}</p>
       ) : data?.stats.total === 0 ? (
-        <p className="text-sm text-text-muted">{t("sessions.empty")}</p>
+        <p className="border-t border-border pt-4">{t("sessions.empty")}</p>
       ) : data ? <SessionBrowser data={data} picked={picked} disabled={disabled}
         onQuery={setQuery}
         onSelect={(paths, selected) => setPicked((previous) => selectSessionPaths(previous, paths, selected))}
@@ -464,15 +436,6 @@ export function CodexSessionsPage({ clientTabs }: { clientTabs?: (disabled: bool
         onExport={(row) => { setDetail(null); void doExport(row); }}
         onArchive={(row) => requestArchive([row.relPath], !row.archived)} onDelete={(row) => requestDelete([row.relPath])} />}
       </div>
-    </div>
-  );
-}
-
-function Stat({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
-  return (
-    <div>
-      <dt className="text-text-muted">{label}</dt>
-      <dd className={`text-lg font-semibold ${danger ? "text-danger" : "text-text-primary"}`}>{value}</dd>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { api } from "@/lib/bridge";
-import { ArrowUpCircle, RefreshCw, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 
 /**
@@ -44,42 +44,33 @@ export function UpdateBanner({ onOpenSettings }: { onOpenSettings: () => void })
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-route/30 bg-route/12 px-4 py-2 text-text-primary shadow-sm">
-      <ArrowUpCircle size={17} className="shrink-0 text-route" />
-
+    <div className="flex shrink-0 items-center gap-2 border-b border-border-strong bg-surface py-1.5 pl-5 pr-3">
       {/* 文案整块可点：跳设置页看更新说明。比单独一个「详情」链接更好点中。 */}
       <button
         onClick={onOpenSettings}
-        className="min-w-0 flex-1 truncate text-left text-sm hover:underline"
+        className="group min-w-0 flex-1 truncate py-1 text-left"
         title={t("update.viewNotes")}
       >
-        <span className="font-semibold">{t("update.bannerTitle", { version: ver })}</span>
-        <span className="ml-2 text-xs opacity-80">{t("update.viewNotes")}</span>
+        <span className="font-bold">{t("update.bannerTitle", { version: ver })}</span>
+        <span className="ml-4 text-xs text-primary underline underline-offset-4 group-hover:no-underline">{t("update.viewNotes")}</span>
       </button>
 
       <Button
-        variant="secondary"
         size="sm"
         onClick={() => void install()}
         disabled={installing}
-        className="shrink-0 border-route/20 bg-surface/95 text-route hover:bg-surface"
+        className="shrink-0"
       >
-        {installing ? (
-          <span className="flex items-center gap-1.5">
-            <RefreshCw size={12} className="animate-spin" />
-            {t("update.installing")}
-          </span>
-        ) : (
-          t("update.installNow")
-        )}
+        {installing && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+        {installing ? t("update.installing") : t("update.installNow")}
       </Button>
 
       <IconButton
         variant="ghost"
         label={t("update.later")}
         onClick={() => setDismissedVer(ver)}
-        className="h-8 w-8 shrink-0 text-text-secondary hover:bg-route/12 hover:text-text-primary"
-        icon={<X size={14} />}
+        className="shrink-0"
+        icon={<X size={15} aria-hidden="true" />}
       />
     </div>
   );

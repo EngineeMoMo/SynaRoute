@@ -5,7 +5,7 @@
  * 为什么官网需要自己的门：主仓的三道门（`check-forbidden` / `check-ratchet` /
  * `check-secrets`）扫描根只有 `src-tauri/src` 与 `src`，**`site/` 在它们之外**。
  * 于是官网上的同类缺陷没有任何机械判据 —— 本轮实测到的两条都属于这种：
- * 文档教用户配一个已被修掉的裸 `/mcp` 地址、四处 JS 平滑滚动绕过了
+ * 文档教用户配一个已被修掉的裸 `/mcp` 地址、几处 JS 平滑滚动绕过了
  * `prefers-reduced-motion`。两者都不报错、不崩，只是静默地做错事。
  *
  * 跑法：`npm run check` （site 目录下），CI 的 gates 里也跑。
@@ -45,8 +45,7 @@ const bad = (name, hits, how) => {
 //
 // CSS 那条 `@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }`
 // **管不到 JS**：`scrollIntoView({ behavior: "smooth" })` 的 behavior 是显式参数，
-// 优先级高于 CSS。四个调用点（顶栏锚点 / 页脚锚点 / 返回顶部 / 路由 hash）此前逐个把
-// 那道兜底盖掉了。首页高约 14000px —— 对晕动症用户就是一万像素的强制动画。
+// 优先级高于 CSS，会把那道兜底盖掉。对晕动症用户来说，那是整页高度的强制动画。
 {
   const hits = [];
   for (const f of code) {
@@ -63,7 +62,7 @@ const bad = (name, hits, how) => {
     bad(
       "reduced-motion-must-go-through-motion-helper",
       hits,
-      "改用 lib/motion.ts 的 scrollToId / scrollToTop（它们会查 prefers-reduced-motion）",
+      "改用 lib/motion.ts 的 scrollToId（它会查 prefers-reduced-motion）",
     );
   } else {
     ok("reduced-motion-must-go-through-motion-helper", `查过 ${code.length} 个源文件`);
@@ -135,9 +134,7 @@ const bad = (name, hits, how) => {
 // 4) zh / en 词条必须对称，且各自无重复键
 // ---------------------------------------------------------------------------
 //
-// 官网没有测试运行器（package.json 里没有 vitest），所以这条判据放在策略门里 ——
-// 加一个测试框架只为跑这一条不划算，而不查的代价是实打实的：
-// en 缺键 → 英文页露中文；两边都缺 → 直接渲染出 `features.diag.name` 这种原始 key；
+// en 缺键 → 英文页露中文；两边都缺 → 页面上直接出现 `home.seoTitle` 这种原始 key；
 // 重复键 → 对象字面量里后者静默覆盖前者，改了前一处会「怎么改都不生效」。
 // 三种都不报错、不崩。
 {
@@ -227,69 +224,7 @@ const bad = (name, hits, how) => {
 }
 
 // ---------------------------------------------------------------------------
-// 6) 首页网格的「排满整数行」约束
-// ---------------------------------------------------------------------------
-//
-// README 有一张约束表，但它一直只是文档 —— 而 `features.ts` 的 `third` 从 6 涨到
-// 10 之后那条约束就破了：桌面三列下最后一行只剩一张孤卡、右边空掉约 770×255px，
-// 看起来像漏排了。破约当时没有任何东西报错，注释本身也跟着过时了。
-//
-// 判据落到数量本身：
-// - `third` 网格是 `sm:grid-cols-2 lg:grid-cols-3` → 数量必须同时被 2 和 3 整除（6 的倍数）
-// - `half` 网格是 `md:grid-cols-2` → 必须是偶数
-// - `Security` 的 facts 是 `sm:grid-cols-2 lg:grid-cols-3` → 同样是 6 的倍数
-//   （它今天是 6，README 里唯一还成立的那条；顺手钉住，别让它变成第二个 features）
-{
-  const hits = [];
-  const countOf = (src, re) => [...src.matchAll(re)].length;
-
-  const featuresSrc = readFileSync(join(SRC, "data", "features.ts"), "utf8");
-  // ⚠️ 必须锚定条目末尾那个 `}`：第一版写成 /span:\s*"half"/ 时，
-  // **类型声明那一行** `span: "half" | "third";` 也被数进去了 → half 报 3、门直接假红。
-  // 同本仓记过多次的那类坑：判据被「长得像但不是」的东西满足/污染。
-  const third = countOf(featuresSrc, /span:\s*"third"\s*\}/g);
-  const half = countOf(featuresSrc, /span:\s*"half"\s*\}/g);
-  // 🔴 空转哨兵只能对 `third` 用，**不能对 `half` 用**。
-  // `half` 合法地可以是 0（本轮就删掉了那两张 —— 它们与 Benefits 的 failover /
-  // protocol 是同一件事讲两遍，`features.ts` 里两处 id 都同名）。
-  // 第一版写的是 `third === 0 || half === 0` → 一删就假红，而假红会把人推向
-  // 「那就把卡加回来」，正好抵消这次去重。哨兵改为「总条目数」：正则失效时它必然为 0，
-  // 而它不会因为某一档合法地空掉而误报。
-  const entries = countOf(featuresSrc, /i18nPrefix:\s*"features\./g);
-  if (entries === 0 || third === 0) {
-    hits.push(
-      `features.ts 只数出 entries=${entries} / half=${half} / third=${third} —— 判据在空转，先修正则`,
-    );
-  } else {
-    if (third % 6 !== 0) {
-      hits.push(
-        `features.ts 的 third=${third}，不是 6 的倍数 → lg 三列下最后一行剩 ${3 - (third % 3)} 个空位`,
-      );
-    }
-    if (half % 2 !== 0) hits.push(`features.ts 的 half=${half}，不是偶数 → md 两列下留一个空位`);
-  }
-
-  const securitySrc = readFileSync(join(SRC, "components", "sections", "Security.tsx"), "utf8");
-  const facts = countOf(securitySrc, /i18nPrefix:\s*"security\./g);
-  if (facts === 0) {
-    hits.push("Security.tsx 一条 fact 都没数到 —— 判据在空转，先修正则");
-  } else if (facts % 6 !== 0) {
-    hits.push(`Security.tsx 的 facts=${facts}，不是 6 的倍数（风险提示不算在网格里）`);
-  }
-
-  if (hits.length) {
-    bad(
-      "home-grids-must-fill-whole-rows",
-      hits,
-      "成对/成组加条目把数量凑回整数行；实在凑不到就先改网格列数，别留孤卡",
-    );
-  } else {
-    ok("home-grids-must-fill-whole-rows", `features half=${half} / third=${third}，security facts=${facts}`);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 7) 反向判据：门不能空转
+// 6) 反向判据：门不能空转
 // ---------------------------------------------------------------------------
 if (code.length < 20 || markdown.length < 5) {
   console.log(

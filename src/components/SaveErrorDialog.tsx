@@ -1,8 +1,6 @@
-import { useEffect } from "react";
-import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/useT";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 
 /**
  * 保存失败的提示**弹窗**。
@@ -28,20 +26,6 @@ export function SaveErrorDialog({
 }) {
   const t = useT();
 
-  useEffect(() => {
-    if (!error) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // 捕获阶段 + 阻断：外层抽屉也监听 Esc，不拦住会连表单一起关掉、
-        // 用户刚填的内容全丢 —— 而他只是想关掉这条提示。
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [error, onClose]);
-
   if (!error) return null;
 
   return (
@@ -50,25 +34,14 @@ export function SaveErrorDialog({
       role="alertdialog"
       ariaLabel={t("editor.saveFailedTitle")}
       overlayClassName="z-[60]"
-      className="max-h-[min(420px,85vh)] w-[min(460px,100%)] border-danger/35"
-      onBackdropMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="max-h-[min(420px,85vh)] w-[min(460px,100%)]"
+      onClose={onClose}
     >
       <DialogHeader>
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-control bg-danger/12 text-danger">
-            <AlertTriangle size={16} aria-hidden="true" />
-          </span>
-          <h3 className="text-sm font-semibold text-text-primary">
-            {t("editor.saveFailedTitle")}
-          </h3>
-        </div>
+        <h2 className={dialogTitle}>{t("editor.saveFailedTitle")}</h2>
       </DialogHeader>
       <DialogBody>
-        <p className="whitespace-pre-line text-xs leading-relaxed text-text-secondary">
-          {error}
-        </p>
+        <p className="whitespace-pre-line break-words leading-relaxed">{error}</p>
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} autoFocus>

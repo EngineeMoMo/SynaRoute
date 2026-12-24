@@ -33,6 +33,29 @@ describe("navigation during a view transition", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it("snapshots only the outgoing page, so the new one can be clicked at once", () => {
+    let run!: () => void;
+    const start = vi.fn((update: () => void) => {
+      run = update;
+      return { skipTransition: vi.fn(), ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() };
+    });
+    vi.stubGlobal("document", { startViewTransition: start });
+    const leaving = { style: { viewTransitionName: "" } } as unknown as HTMLElement;
+    let nameWhenSwitching = "unset";
+    startViewTransition(() => { nameWhenSwitching = leaving.style.viewTransitionName; }, { leaving });
+    expect(leaving.style.viewTransitionName).toBe("page-leaving");
+    run();
+    expect(nameWhenSwitching).toBe("");
+    expect(leaving.style.viewTransitionName).toBe("");
+  });
+
+  it("does not leave the snapshot name behind when the browser refuses to start", () => {
+    vi.stubGlobal("document", { startViewTransition: () => { throw new Error("unavailable"); } });
+    const leaving = { style: { viewTransitionName: "" } } as unknown as HTMLElement;
+    startViewTransition(() => {}, { leaving });
+    expect(leaving.style.viewTransitionName).toBe("");
+  });
+
   it("keeps navigation working after the browser refuses to start a transition", () => {
     vi.stubGlobal("document", { startViewTransition: () => { throw new Error("unavailable"); } });
     const navigate = vi.fn();

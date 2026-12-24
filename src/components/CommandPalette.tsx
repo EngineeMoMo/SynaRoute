@@ -1,64 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  Waypoints,
-  Search,
-  Brain,
-  Sparkles,
-  ScrollText,
-  Gauge,
-  ShieldCheck,
-  History,
-  Building2,
-  Settings,
-  UserRound,
-  Play,
-  Square,
-  Star,
-  FolderOpen,
-  KeyRound,
-  CornerDownLeft,
-  LayoutGrid,
-} from "lucide-react";
-import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 import { Kbd } from "@/components/ui/Kbd";
 import type { CategoryType, ProviderKey } from "@/types";
 import { readProxyState, useProxyStates } from "@/lib/proxyStates";
-import type { NavKey } from "@/components/Sidebar";
+import { NAV_KEYS, type NavKey } from "@/components/Sidebar";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { fuzzyMatchAny } from "@/lib/fuzzyMatch";
 import { openLogDir } from "@/lib/openLogDir";
-
+import { useModalLayer } from "@/lib/useModalLayer";
+import { cn } from "@/lib/utils";
 import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
-
-const NAV_ICONS: Record<NavKey, CategoryIcon> = {
-  overview: Waypoints,
-  policies: ShieldCheck,
-  ...CATEGORY_ICONS,
-  brain: Brain,
-  skills: Sparkles,
-  sessions: History,
-  logs: ScrollText,
-  usage: Gauge,
-  resilience: ShieldCheck,
-  vendors: Building2,
-  settings: Settings,
-  about: UserRound,
-  apps: LayoutGrid,
-};
 
 /** 一条候选项。`run` 返回 false 表示执行失败（调用方据此不弹成功提示）。 */
 interface Item {
   id: string;
-  icon: CategoryIcon;
   title: string;
-  /** 副标题，用于说明「匹配到的是哪个字段」或补充上下文 */
+  /** 写在右边：这条 Key、这个操作属于哪个客户端，或者代理现在的状态。 */
   subtitle?: string;
   /** 分组标题（渲染时按此聚合） */
   group: string;
-  /** 参与模糊匹配的字段。label 会显示在 subtitle 里 */
+  /** 参与模糊匹配的字段。靠 label 不为空的字段匹配上时，右边会写出是哪个字段。 */
   haystack: { label: string; value: string }[];
   run: () => void | Promise<void>;
 }
@@ -90,7 +53,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
   const [cursor, setCursor] = useState(0);
   const [allKeys, setAllKeys] = useState<{ cat: CategoryType; keys: ProviderKey[] }[]>([]);
   const proxies = useProxyStates();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /**
    * 上一次**真实**的鼠标位置，用于识别「鼠标其实没动」的伪 mousemove。
@@ -131,7 +94,9 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     };
   }, []);
 
-  useEffect(() => inputRef.current?.focus(), []);
+  // 面板里只有输入框一个可聚焦元素（候选行是 role="option" 的 div），故打开即聚焦它、
+  // Tab 停在它上面，都由共用规则完成。
+  useModalLayer(panelRef, onClose);
 
   /** 执行一个动作：先关面板（让界面立刻有反应），再跑。 */
   const exec = (fn: () => void | Promise<void>) => {
@@ -143,12 +108,13 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
+    // 操作先攒着，最后接在 Key 后面：边遍历 Key 边插的话，两组会混在一起。
+    const actions: Item[] = [];
 
     // ---- 跳页 ----
-    for (const key of Object.keys(NAV_ICONS) as NavKey[]) {
+    for (const key of NAV_KEYS) {
       out.push({
         id: `nav:${key}`,
-        icon: NAV_ICONS[key],
         title: t(`nav.${key}`),
         group: t("palette.groupNav"),
         haystack: [{ label: "", value: t(`nav.${key}`) }],
@@ -163,8 +129,9 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
         const outward = k.mappings.map((m) => m.expectedName).filter(Boolean);
         out.push({
           id: `key:${k.id}`,
-          icon: KeyRound,
           title: k.name,
+          // 不同客户端下的 Key 常常同名
+          subtitle: t(`nav.${cat}`),
           group: t("palette.groupKeys"),
           haystack: [
             { label: "", value: k.name },
@@ -177,9 +144,8 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
 
         // 切主 Key：只对**启用**的 Key 提供（禁用的不进候选池，设为主毫无意义）
         if (k.enabled) {
-          out.push({
+          actions.push({
             id: `primary:${k.id}`,
-            icon: Star,
             title: t("palette.setPrimary", { name: k.name }),
             subtitle: t(`nav.${cat}`),
             group: t("palette.groupActions"),
@@ -204,9 +170,8 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       const running = status === "running";
       const restorePending = proxies[cat]?.restorePending;
       const title = t(restorePending ? "palette.retryRestore" : running ? "palette.stopProxy" : "palette.startProxy", { cat: t(`nav.${cat}`) });
-      out.push({
+      actions.push({
         id: `proxy:${cat}`,
-        icon: running ? Square : Play,
         title,
         subtitle: running ? t("proxy.running") : t("proxy.stopped"),
         group: t("palette.groupActions"),
@@ -225,17 +190,15 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     }
 
     // ---- 新建 Key / 打开日志目录 ----
-    out.push({
+    actions.push({
       id: "action:addKey",
-      icon: KeyRound,
       title: t("palette.addKey"),
       group: t("palette.groupActions"),
       haystack: [{ label: "", value: t("palette.addKey") }],
       run: () => onAddKey(),
     });
-    out.push({
+    actions.push({
       id: "action:logDir",
-      icon: FolderOpen,
       title: t("settings.logOpenDir"),
       group: t("palette.groupActions"),
       haystack: [{ label: "", value: t("settings.logOpenDir") }],
@@ -245,7 +208,7 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       },
     });
 
-    return out;
+    return [...out, ...actions];
   }, [
     allKeys,
     proxies,
@@ -259,7 +222,10 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
     showToast,
   ]);
 
-  /** 过滤 + 排序。空查询时保持声明顺序（跳页在前，便于纯键盘导航）。 */
+  /**
+   * 过滤 + 排序。空查询时保持声明顺序（跳页在前，便于纯键盘导航）。
+   * 有查询时按得分排，再把同一组的收到一起：最匹配的那条所在的组排在最前。
+   */
   const filtered = useMemo(() => {
     const scored = items
       .map((it) => {
@@ -268,7 +234,13 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
     if (query.trim()) scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, 50);
+    const groups = new Map<string, typeof scored>();
+    for (const entry of scored.slice(0, 50)) {
+      const group = groups.get(entry.it.group);
+      if (group) group.push(entry);
+      else groups.set(entry.it.group, [entry]);
+    }
+    return [...groups.values()].flat();
   }, [items, query]);
 
   // 查询变化后光标要回到第一条，否则会停在一个已被过滤掉的下标上（表现为「按回车没反应」）。
@@ -282,11 +254,8 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
   }, [cursor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-      return;
-    }
+    // 组字期间的方向键和回车属于输入法候选框，不能拿来选条目。
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setCursor((c) => Math.min(c + 1, filtered.length - 1));
@@ -301,18 +270,8 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       e.preventDefault();
       const target = filtered[cursor];
       if (target) exec(target.it.run);
-      return;
     }
-    // 焦点陷阱：面板里只有输入框一个可聚焦元素，Tab 应该什么都不做。
-    // 列表行用 div + role="option"（不是 button），否则 Tab 会在几十条候选里逐个走。
-    if (e.key === "Tab") e.preventDefault();
   };
-
-  // 分组渲染：记录每个分组第一次出现的位置，在那里插一个组标题。
-  const groupFirstIdx = new Map<string, number>();
-  filtered.forEach((f, i) => {
-    if (!groupFirstIdx.has(f.it.group)) groupFirstIdx.set(f.it.group, i);
-  });
 
   return createPortal(
     <div
@@ -322,25 +281,27 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
       // 遮罩关闭必须用 onMouseDown + target===currentTarget，禁止 onClick={onClose}：
       // 否则在输入框里拖选文字、松手落在遮罩上会误关面板并丢掉已输入的查询。
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
       }}
     >
       <div
+        ref={panelRef}
         className="sr-dialog flex max-h-[70vh] w-[min(640px,92vw)] flex-col overflow-hidden"
         onKeyDown={onKeyDown}
         role="dialog"
         aria-modal="true"
         aria-label={t("palette.title")}
       >
-        <div className="flex items-center gap-2 border-b border-border/80 px-3.5 py-3">
-          <Search size={16} className="shrink-0 text-text-muted" />
+        <div className="flex items-center gap-3 border-b border-border-strong px-4 py-3.5">
           <input
-            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("palette.placeholder")}
-            className="flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-text-muted"
             role="combobox"
+            aria-label={t("palette.placeholder")}
             aria-expanded="true"
             aria-controls="palette-list"
             aria-activedescendant={filtered[cursor] ? `palette-opt-${cursor}` : undefined}
@@ -348,23 +309,14 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
           <Kbd>Esc</Kbd>
         </div>
 
-        <div ref={listRef} id="palette-list" role="listbox" className="min-h-0 flex-1 overflow-y-auto py-1">
-          {filtered.length === 0 && (
-            <div className="px-4 py-8 text-center text-xs text-text-muted">{t("palette.noResults")}</div>
-          )}
+        <div ref={listRef} id="palette-list" role="listbox" aria-label={t("palette.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+          {filtered.length === 0 && <p className="px-4 py-5 text-text-secondary">{t("palette.noResults")}</p>}
           {filtered.map((f, i) => {
-            const Icon = f.it.icon;
             const selected = i === cursor;
-            const showGroup = groupFirstIdx.get(f.it.group) === i;
-            // 副标题优先显示「匹配到的是哪个字段」——用户搜模型名时最想确认的就是
-            // 「这条 Key 是因为哪个模型被搜出来的」。
-            const sub = f.hitField ? `${f.hitField}: ${f.hitValue}` : f.it.subtitle;
             return (
               <div key={f.it.id}>
-                {showGroup && (
-                  <div className="sr-section-label px-3.5 pb-1 pt-2">
-                    {f.it.group}
-                  </div>
+                {filtered[i - 1]?.it.group !== f.it.group && (
+                  <div className="px-4 pb-1 pt-3 text-xs text-text-secondary">{f.it.group}</div>
                 )}
                 <div
                   id={`palette-opt-${i}`}
@@ -379,16 +331,15 @@ export function CommandPalette({ onClose, onNavigate, onEditKey, onAddKey }: Pro
                     setCursor(i);
                   }}
                   onClick={() => exec(f.it.run)}
-                  className={`mx-1.5 flex cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-2 ${
-                    selected ? "bg-route/12" : ""
-                  }`}
+                  className={cn("relative flex cursor-pointer items-baseline gap-4 px-4 py-1.5", selected && "bg-surface-hover")}
                 >
-                  <Icon size={15} className="shrink-0 text-text-secondary" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm text-text-primary">{f.it.title}</div>
-                    {sub && <div className="truncate text-[11px] text-text-muted">{sub}</div>}
-                  </div>
-                  {selected && <CornerDownLeft size={13} className="shrink-0 text-text-muted" />}
+                  {selected && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-primary" />}
+                  <span className="min-w-0 truncate" title={f.it.title}>{f.it.title}</span>
+                  <span className="ml-auto flex min-w-0 max-w-[60%] shrink-0 gap-4 text-xs text-text-secondary">
+                    {/* 用户搜模型名时最想确认的就是「这条 Key 是因为哪个模型被搜出来的」 */}
+                    {f.hitField && <span className="truncate" title={f.hitValue}>{`${f.hitField} ${f.hitValue}`}</span>}
+                    {f.it.subtitle && <span className="shrink-0">{f.it.subtitle}</span>}
+                  </span>
                 </div>
               </div>
             );

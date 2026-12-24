@@ -24,7 +24,7 @@ export const backupSecurityEn: Dict = {
   "backup.legacyExportWarning": "Older backups may contain plaintext balance-panel tokens even when exported without secrets. Upgrading or exporting again does not clean old files. Use the import preview to detect them and save a sanitized copy; revoke or rotate tokens if the original was shared.",
   "backup.hasSecrets": "Includes an encrypted secrets section (password required)",
   "backup.noSecrets": "No encrypted secrets section",
-  "backup.legacyTokensTitle": "Detected {n} plaintext balance-panel token(s)",
+  "backup.legacyTokensTitle": "Detected {n} plaintext balance-panel {n|token|tokens}",
   "backup.legacyTokensWarning": "This legacy backup contains sensitive credentials and must not be shared as a secrets-free file. Upgrading or importing does not clean the original file. Revoke or rotate the tokens if it was shared.",
   "backup.sanitizeHint": "Save a copy with only legacy plaintext panel tokens removed. Other settings, credential references and encrypted secrets are preserved. Export checksums are recalculated; local rollback files keep their original format. No import or vault unlock is needed; original and existing files are never overwritten.",
   "backup.localConfigInfo": "Local rollback configuration (no export checksum)",
@@ -33,5 +33,5 @@ export const backupSecurityEn: Dict = {
   "backup.secretsBackupRestoreHint": "This vault snapshot preserves credentials from before the import, including overwritten or removed secrets. With SynaRoute closed, preserve the current secrets.enc and restore this matching snapshot as secrets.enc. The original master password or OS account is still required.",
   "backup.sanitizeAction": "Save a copy without plaintext tokens",
   "backup.sanitizing": "Saving sanitized copy…",
-  "backup.sanitizedDone": "Removed {n} plaintext panel token(s) and saved a copy to {path}. The original file and local settings are unchanged; the original still needs sensitive handling. The copy no longer contains those plaintext tokens, so balance queries may require credentials to be configured again.",
+  "backup.sanitizedDone": "Removed {n} plaintext panel {n|token|tokens} and saved a copy to {path}. The original file and local settings are unchanged; the original still needs sensitive handling. The copy has no plaintext tokens left, so balance queries may require credentials to be configured again.",
 };

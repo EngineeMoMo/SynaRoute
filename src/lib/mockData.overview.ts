@@ -1,8 +1,14 @@
 import type { AppSettings, CategoryType, ProviderKey, ProxyState } from "@/types";
-import type { RoutingOverview } from "./routingOverview";
+import type { KeyStop, RoutingOverview } from "./routingOverview";
 import { DEFAULT_PORTS, isAgentCategory, ROUTING_CATEGORIES } from "./clientCategories";
 
 const observedAt = Date.now();
+
+function stop(key: ProviderKey): KeyStop {
+  const resumeAt = key.health.breakerUntil && key.health.breakerUntil > Date.now() ? key.health.breakerUntil : null;
+  return { id: key.id, name: key.name, state: resumeAt ? "paused" : key.health.status === "down" ? "unreachable" : "ready", resumeAt, inFlight: 0 };
+}
+
 export function mockRoutingOverview(keys: Record<CategoryType, ProviderKey[]>, proxies: Record<CategoryType, ProxyState>, settings: AppSettings): RoutingOverview {
   return {
     capturedAt: Date.now(),
@@ -17,6 +23,7 @@ export function mockRoutingOverview(keys: Record<CategoryType, ProviderKey[]>, p
         endpoint: `http://127.0.0.1:${proxies[categoryId].port ?? settings.proxyPorts?.[categoryId] ?? DEFAULT_PORTS[categoryId]}`,
         keyCount: all.length,
         enabledCount: enabled.length,
+        stops: enabled.map(stop),
         primaryKey: enabled[0]?.name ?? null,
         configuredModel: settings.activeModels?.[categoryId] || null,
         configuredEffort: settings.activeEfforts?.[categoryId] || null,

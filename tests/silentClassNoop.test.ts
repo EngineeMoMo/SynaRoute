@@ -86,13 +86,14 @@ function readBuiltCss(): string {
   return files.map((f) => readFileSync(join(assets, f), "utf8")).join("\n");
 }
 
-/** 转义成 CSS 选择器里的写法：bg-warning/8 → .bg-warning\/8 */
-const sel = (cls: string) => "." + cls.replace(/\//g, "\\/");
+/** 转义成 CSS 选择器里的写法：hover:bg-danger/8 → .hover\:bg-danger\/8 */
+const sel = (cls: string) => "." + cls.replace(/[/:]/g, "\\$&");
 
 describe("静默失效的类名（判据取自产物 CSS）", () => {
   const css = readBuiltCss();
 
-  it.each(["bg-warning/8", "bg-danger/8", "bg-primary/8", "bg-warning/12", "bg-danger/12"])(
+  // 只列代码里真在用的：提醒条的 12% 底色，危险按钮悬停时的 8%。
+  it.each(["hover:bg-danger/8", "bg-info/12", "bg-success/12", "bg-warning/12", "bg-danger/12", "bg-primary/12"])(
     "透明度修饰符 %s 生成了真实 CSS 规则",
     (cls) => {
       // 若有人把 tailwind.config.js 里 opacity 的 8 / 12 两档删掉，这里会红。
@@ -115,11 +116,18 @@ describe("静默失效的类名（判据取自产物 CSS）", () => {
     expect(css).toContain(sel(cls));
   });
 
-  it("渐变色标 to-primary-deep 已在 Tailwind 注册（未注册则零 CSS）", () => {
-    // `primary.deep` 若没在 tailwind.config.js 的 colors 里注册，
-    // `to-primary-deep` 不报错也不生成任何规则 —— 渐变会退化成「单色到透明」。
-    // 实测踩过：改完 config 不重启 dev server 时就是这个表现。
-    expect(css).toContain(sel("to-primary-deep"));
+  it.each(["bg-primary-solid", "text-danger-foreground", "text-primary-foreground"])("带下级的颜色 %s 已在 Tailwind 注册（未注册则零 CSS）", (cls) => {
+    // 下级颜色没在 tailwind.config.js 里注册时不报错，也不生成任何规则：
+    // 实心按钮会变成没有底色、只剩白字。
+    expect(css).toContain(sel(cls));
+  });
+
+  it("状态色写文字和画线用不同的值", () => {
+    // text-danger 取 --danger-text，bg-danger / border-danger 取 --danger。textColor 那段配置若被删掉，
+    // 小字会退回画线用的颜色，对比度不够而界面上看不出原因。
+    expect(css).toMatch(/\.text-danger\{[^}]*--danger-text/);
+    expect(css).toMatch(/\.text-primary\{[^}]*--primary-text/);
+    expect(css).toMatch(/\.bg-danger\{[^}]*--danger\)/);
   });
 
   it("动效尊重 prefers-reduced-motion（无障碍要求，不是可选装饰）", () => {

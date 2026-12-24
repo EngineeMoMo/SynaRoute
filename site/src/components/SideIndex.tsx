@@ -1,0 +1,25 @@
+import { useT } from "@/hooks/useLang";
+import { cn } from "@/lib/utils";
+
+/** 长页面的目录：宽屏固定在一侧，窄屏不显示（手机上的目录由各页自己决定放哪）。 */
+export function SideIndex({ items, className }: { items: { id: string; text: string; level?: 2 | 3 }[]; className?: string }) {
+  const t = useT();
+  if (items.length < 2) return null;
+  return (
+    <nav aria-label={t("common.onThisPage")} className={cn("text-[0.94rem]", className)}>
+      <p className="font-bold">{t("common.onThisPage")}</p>
+      <ul className="mt-3 space-y-2 border-l border-border">
+        {items.map(({ id, text, level }) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              className={cn("block leading-snug text-text-secondary hover:text-text-primary hover:underline underline-offset-4", level === 3 ? "pl-8" : "pl-4")}
+            >
+              {text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}

@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { inspectableLines } from "../scripts/lib/rust-source.mjs";
 import { RoutingOverviewPage } from "@/pages/RoutingOverviewPage";
 import { RouteEmptyState } from "@/components/RouteEmptyState";
-import { RoutePulse } from "@/components/RoutePulse";
 import { attemptLabel, connectionReason, createOverviewRefresher, type RoutingOverview } from "@/lib/routingOverview";
 import { overviewEn, overviewZh } from "@/lib/i18n.overview";
 import { categoryZh } from "@/lib/i18n.category";
@@ -26,6 +25,10 @@ function fixture(): RoutingOverview {
     categories: ["claude-cli", "claude-desktop", "codex"].map((categoryId, i) => ({
       categoryId: categoryId as "claude-cli" | "claude-desktop" | "codex",
       running: i !== 1, endpoint: `http://127.0.0.1:${47100 + i}`, keyCount: i === 1 ? 0 : 2, enabledCount: i === 1 ? 0 : 2,
+      stops: i === 1 ? [] : [
+        { id: "primary-id", name: "Configured primary", state: "ready" as const, resumeAt: null, inFlight: 0 },
+        { id: "backup-id", name: "Actual backup", state: "ready" as const, resumeAt: null, inFlight: 0 },
+      ],
       primaryKey: i === 1 ? null : "Configured primary", configuredModel: "configured-model", configuredEffort: "high",
       connection: { state: i === 2 ? "unknown" as const : "configured" as const, reason: i === 2 ? "invalid_toml" : "matches", clientModel: i === 1 ? null : "client-model" },
       latest: i === 1 ? null : { categoryId: categoryId as "claude-cli" | "codex", keyId: "backup-id", keyName: "Actual backup", requestedModel: "routing-alias", realModel: "actual-model", streaming: true, ok: i === 0, status: i === 0 ? 200 : 429, latencyMs: 128, observedAt: 1_799_999_999_000 },
@@ -33,21 +36,20 @@ function fixture(): RoutingOverview {
   };
 }
 function render() {
-  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn(), onOpenPolicies: vi.fn() }));
+  return renderToStaticMarkup(createElement(RoutingOverviewPage, { onManage: vi.fn(), onOpenLogs: vi.fn(), onOpenReliability: vi.fn() }));
 }
 
 beforeEach(() => { state.data = fixture(); state.failed = false; state.loading = false; state.activeRoutes.clear(); useStore.setState({ lang: "zh" }); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("routing overview", () => {
-  it("provides one localized management shortcut per client in the full grid", () => {
-    const categories = ROUTING_CATEGORIES.map((categoryId) => ({ ...fixture().categories[1], categoryId }));
+  it("provides one localized management shortcut per client", () => {
+    state.data!.categories = ROUTING_CATEGORIES.map((categoryId) => ({ ...fixture().categories[1], categoryId }));
     for (const lang of ["zh", "en"] as const) {
       useStore.setState({ lang });
-      const html = renderToStaticMarkup(createElement(RoutePulse, { categories, vaultLocked: false, activeRoutes: new Set(), onManage: vi.fn() }));
-      expect(html.match(/<button /g)).toHaveLength(categories.length);
-      for (const { categoryId } of categories) {
-        expect(html).toContain(`aria-label="${translate(lang, `nav.${categoryId}`)} · ${translate(lang, "overview.manage")}"`);
+      const html = render();
+      for (const categoryId of ROUTING_CATEGORIES) {
+        expect(html.split(`aria-label="${translate(lang, `nav.${categoryId}`)} · ${translate(lang, "overview.manage")}"`)).toHaveLength(2);
       }
     }
   });
@@ -65,72 +67,75 @@ describe("routing overview", () => {
     expect(html).toContain("添加第一个 Key");
   });
 
-  it("keeps translated node names in readable HTML outside the SVG graphics", () => {
+  it("keeps client and key names in readable HTML outside the SVG graphics", () => {
     for (const lang of ["zh", "en"] as const) {
       useStore.setState({ lang });
-      const html = renderToStaticMarkup(createElement(RoutePulse, { categories: fixture().categories, vaultLocked: false, activeRoutes: new Set() }));
+      const html = render();
       const graphics = [...html.matchAll(/<svg\b[\s\S]*?<\/svg>/g)].map((match) => match[0]).join("");
       expect(graphics).not.toContain("<text");
-      for (const key of ["overview.signalHub", "nav.claude-cli", "nav.claude-desktop", "nav.codex"]) {
-        const label = translate(lang, key);
-        expect(html).toContain(`<h3 class="route-pulse-name">${label}</h3>`);
-        expect(graphics).not.toContain(label);
+      const list = html.match(/<ol[\s\S]*?<\/ol>/)?.[0] ?? "";
+      for (const name of ["Configured primary", "Actual backup"]) {
+        expect(list).toContain(`>${name}</p>`);
+        expect(graphics).not.toContain(name);
       }
-      expect(html).toContain("<dl");
-      expect(html.match(/<dt\b/g)).toHaveLength(4);
+      for (const key of ["nav.claude-cli", "nav.claude-desktop", "nav.codex"]) {
+        expect(html).toMatch(new RegExp(`<h2[^>]*><button[^>]*>${translate(lang, key)}</button></h2>`));
+      }
     }
   });
 
   it("moves only the client with request activity, not idle listeners or stopped routes", () => {
-    const categories = fixture().categories;
-    const renderSignal = (activeRoutes: ReadonlySet<CategoryType>, vaultLocked = false) =>
-      renderToStaticMarkup(createElement(RoutePulse, { categories, vaultLocked, activeRoutes }));
-    const listening = renderSignal(new Set());
-    expect(listening).toContain(overviewZh["overview.running"]);
-    expect(listening).not.toContain("route-pulse__flow");
-    expect(listening).not.toContain("status-pulse");
+    const line = (html: string, key: string) => html.match(/<article[\s\S]*?<\/article>/g)!.find((row) => row.includes(`>${translate("zh", key)}</button>`))!;
+    expect(render()).not.toContain("sr-train");
 
-    const activity = new Set<CategoryType>(["codex", "claude-desktop"]);
-    const requested = renderSignal(activity);
-    expect(requested.match(/class="route-pulse__path route-pulse__flow"/g)).toHaveLength(2);
-    expect(requested.match(/class="route-pulse-icon(?: route-pulse-icon--hub)? status-pulse"/g)).toHaveLength(2);
-    expect(requested.match(/<li class="route-pulse-client is-active">[\s\S]*?<\/li>/g)).toEqual([
-      expect.stringContaining(translate("zh", "nav.codex")),
-    ]);
-    expect(requested).toContain(overviewZh["overview.signalTraffic"]);
-    expect(requested.match(/class="route-pulse-spine-flow(?: is-end)?"/g)).toHaveLength(3);
+    state.activeRoutes = new Set<CategoryType>(["codex", "claude-desktop"]);
+    const requested = render();
+    expect(line(requested, "nav.codex")).toContain('class="sr-train ');
+    expect(line(requested, "nav.claude-cli")).not.toContain("sr-train");
+    expect(line(requested, "nav.claude-desktop")).not.toContain("sr-train"); // 代理没启动
+    expect(requested.match(/class="sr-train /g)).toHaveLength(1);
 
-    const concurrent = renderSignal(new Set(["codex", "claude-cli"]));
-    expect(concurrent.match(/class="route-pulse__path route-pulse__flow"/g)).toHaveLength(3);
+    state.activeRoutes = new Set<CategoryType>(["codex", "claude-cli"]);
+    expect(render().match(/class="sr-train /g)).toHaveLength(2);
 
-    const locked = renderSignal(activity, true);
-    expect(locked).not.toContain("route-pulse__flow");
-    expect(locked).not.toContain("route-pulse-spine-flow");
-    expect(locked).not.toContain("status-pulse");
-    expect(locked).toContain(overviewZh["overview.signalLocked"]);
+    state.data!.vaultLocked = true;
+    const locked = render();
+    expect(locked).not.toContain("sr-train");
+    expect(locked).not.toContain("sr-lit");
+    expect(locked).toContain(overviewZh["overview.line.locked"]);
+  });
+
+  it("lights the key the request really takes and puts a stop bar on a paused one", () => {
+    const [primary, backup] = state.data!.categories[0].stops;
+    Object.assign(primary, { state: "paused", resumeAt: Date.now() + 42_000 });
+    const html = render();
+    const lines = html.match(/<article[\s\S]*?<\/article>/g)!;
+    expect(lines[0].match(/sr-stopbar/g)).toHaveLength(1);
+    expect(lines[0]).toMatch(/暂停，4[12] 秒后重试/);
+    expect(lines[0]).toContain("上次用它，128 ms");
+    expect(html).toContain(`<strong class="text-danger">${overviewZh["overview.sum.pausedOne"]}</strong>`);
+    expect(html).toContain("Claude CLI 的请求改走第 2 条");
+    expect(html).toContain("Claude CLI 的 Configured primary 连续失败，已暂停");
+    expect(lines[1]).not.toContain("sr-stopbar");
+    expect(backup.state).toBe("ready");
   });
 
   it("keeps route motion in CSS that respects the reduced-motion preference", () => {
-    const html = renderToStaticMarkup(createElement(RoutePulse, { categories: fixture().categories, vaultLocked: false, activeRoutes: new Set(["claude-cli"]) }));
-    expect(html).toContain("route-pulse__flow");
+    state.activeRoutes = new Set<CategoryType>(["claude-cli"]);
+    const html = render();
+    expect(html).toContain("sr-train--resting");
     expect(html).not.toContain("<animateMotion");
     const css = readFileSync("src/styles.css", "utf8");
     const reducedMotionRule = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(reducedMotionRule).toMatch(/\.route-pulse__flow,\s*\.route-pulse-spine-flow,\s*\.route-pulse-client\.is-active::after[^{}]*\{\s*animation: none;/);
+    expect(reducedMotionRule).toMatch(/\.sr-lit,\s*\.sr-stopbar\s*\{\s*animation: none;/);
+    expect(reducedMotionRule).toMatch(/\.sr-train\s*\{\s*display: none;\s*animation: none;/);
+    expect(reducedMotionRule).toMatch(/\.sr-train--resting\s*\{\s*display: block;/);
   });
 
   it("renders all clients and distinguishes configured values from observed attempts", () => {
     const html = render();
     expect(html.match(/<article /g)).toHaveLength(3);
-    expect(html).toContain('data-testid="route-pulse"');
-    expect(html.match(new RegExp(`aria-label="${overviewZh["overview.signalTitle"]}"`, "g"))).toHaveLength(1);
-    expect(html).toContain(overviewZh["overview.readOnly"]);
-    for (const key of ["routing.manage", "overview.logs", "overview.reliability"]) expect(html).toContain(translate("zh", key));
-    expect(html).toContain(overviewZh["overview.signalTitle"]);
-    expect(html).toContain(overviewZh["overview.signalListening"]);
-    expect(html).toContain(overviewZh["overview.signalConfigured"]);
-    expect(html).toContain(overviewZh["overview.signalKeys"]);
-    expect(html).toContain(overviewZh["overview.signalObserved"]);
+    for (const key of ["overview.logs", "overview.reliability"]) expect(html).toContain(translate("zh", key));
     for (const value of ["Configured primary", "Actual backup", "configured-model", "client-model", "routing-alias", "actual-model"]) expect(html).toContain(value);
     expect(html).toContain("流式已建流");
     expect(html).toContain("尝试失败");
@@ -140,6 +145,27 @@ describe("routing overview", () => {
     expect(html).toContain("Codex TOML 配置无法解析");
     expect(html).toContain("本次运行尚无线路尝试记录");
     expect(html).not.toContain(">已接入<");
+  });
+
+  it("lists clients nobody set up as one compact group instead of empty lines", () => {
+    const idle = { ...fixture().categories[1], running: false, keyCount: 0, connection: { state: "unknown" as const, reason: "manual_config", clientModel: null } };
+    state.data!.categories.push({ ...idle, categoryId: "pi" }, { ...idle, categoryId: "kimi" });
+    const html = render();
+    expect(html.match(/<article /g)).toHaveLength(3);
+    expect(html).toContain(`${overviewZh["overview.unused"]}</h2>`);
+    for (const id of ["pi", "kimi"]) {
+      expect(html).toMatch(new RegExp(`<button[^>]*>${translate("zh", `nav.${id}`)}</button>`));
+      expect(html).not.toContain(`${translate("zh", `nav.${id}`)} · `);
+    }
+  });
+
+  it("starts from the client list when nothing is connected yet", () => {
+    state.data!.categories = state.data!.categories.map((row) => ({ ...row, running: false, keyCount: 0, stops: [], latest: null, connection: { state: "unknown" as const, reason: "manual_config", clientModel: null } }));
+    const html = render();
+    expect(html).toContain(overviewZh["overview.emptyTitle"]);
+    expect(html).toContain("route-empty-visual");
+    expect(html).not.toContain("<article");
+    expect(html).toMatch(new RegExp(`<button[^>]*>${translate("zh", "nav.codex")}</button>`));
   });
 
   it("never labels established streams as completed responses", () => {
@@ -158,7 +184,7 @@ describe("routing overview", () => {
     expect(render()).not.toContain("<article");
     state.failed = false; state.loading = true;
     expect(render()).toContain('role="status"');
-    expect(render()).toContain("route-pulse-skeleton");
+    expect(render()).toContain('data-testid="overview-placeholder"');
   });
 
   it("discloses a locked vault and translates all new presentation", () => {
@@ -170,6 +196,7 @@ describe("routing overview", () => {
     expect(html).toContain("Stream established");
     expect(html).toContain(overviewEn["overview.vaultLocked"]);
     expect(html).not.toMatch(/overview\.[a-zA-Z]/);
+    expect(html).not.toMatch(/[\u4e00-\u9fff]/);
     expect(connectionReason("future_reason")).toBe("overview.reason.unknown");
   });
 
@@ -209,7 +236,8 @@ describe("routing overview", () => {
     expect(bridge).toContain('call<RouteActivity[]>("route_activity"');
     expect(rust.slice(rust.indexOf("generate_handler!"))).toContain("tools::overview::routing_overview");
     expect(rust.slice(rust.indexOf("generate_handler!"))).toContain("proxy::active_requests::route_activity");
-    expect(hook).toContain("api.routingOverview()");
+    expect(hook).toContain("readRoutingOverview");
+    expect(readFileSync("src/lib/clientsInUse.ts", "utf8")).toMatch(/api\s*\.routingOverview\(\)/);
     expect(hook).toContain('useBackendEvent(["config", "settings", "health", "proxy", "vault", "logs"]');
     expect(hook).toContain("usePolling(() => void refresh(), FALLBACK_POLL_MS)");
     expect(hook).toContain("createOverviewRefresher(");

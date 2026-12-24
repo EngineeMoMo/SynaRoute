@@ -1,14 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import {
-  Check,
-  KeyRound,
-  Play,
-  Loader2,
-  AlertTriangle,
-  ArrowRight,
-  Waypoints,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { AgentConfigPanel } from "@/components/AgentConfigPanel";
 import { isAgentCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -16,9 +8,12 @@ import type { CategoryType, FirstRequestProbe } from "@/types";
 import type { NavKey } from "@/components/Sidebar";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
+import { useModalLayer } from "@/lib/useModalLayer";
 import { useProxyStates } from "@/lib/proxyStates";
 import { useT } from "@/lib/useT";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { KeyEditor } from "@/components/KeyEditor";
 
 const CLIENTS = ROUTING_CATEGORIES.map((cat) => ({ cat, icon: CATEGORY_ICONS[cat] }));
@@ -27,6 +22,46 @@ interface Props {
   /** 必须传 App 的 handleNav 本体：它同时做 setNav 与 setActiveCategory */
   onPickCategory: (k: NavKey) => void;
   onOpenLogs: () => void;
+}
+
+/**
+ * 头上的线路：四步是四站，亮到正在做的这一步。
+ * 第一个请求真的到了，整条线接通，列车开过去一趟。
+ */
+function StepTrack({ titles, step, arrived }: { titles: string[]; step: number; arrived: boolean }) {
+  return (
+    <div className="relative shrink-0">
+      <div aria-hidden className="absolute inset-x-0 top-[9px] h-2 bg-rail" />
+      <div
+        aria-hidden
+        className="absolute left-0 top-[9px] h-2 bg-primary transition-[width] duration-300 motion-reduce:transition-none"
+        style={{ width: arrived ? "100%" : `calc(37px + (100% - 48px) * ${(step - 1) / titles.length})` }}
+      />
+      <ol className="relative grid grid-cols-4 px-6">
+        {titles.map((title, index) => {
+          const current = step === index + 1;
+          return (
+            <li key={title} aria-current={current ? "step" : undefined}>
+              <span
+                aria-hidden
+                className={cn("block h-[26px] w-[26px] rounded-full border-[5px] bg-surface", index < step ? "border-primary" : "border-rail")}
+              />
+              <span className={cn("mt-1 block pr-2 text-xs", current ? "font-bold" : "text-text-secondary")}>{title}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {arrived && (
+        <svg aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[26px] w-full">
+          <rect
+            x="-13" y="-7" width="26" height="14" rx="3" strokeWidth="3" stroke="#15131f"
+            className="sr-train fill-go"
+            style={{ offsetPath: 'path("M-20 13 H640")', "--run": "2600ms", animationIterationCount: 1, animationFillMode: "both" } as CSSProperties}
+          />
+        </svg>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -58,8 +93,15 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
   const [startError, setStartError] = useState<string | null>(null);
   const [probe, setProbe] = useState<FirstRequestProbe | null>(null);
   const startSequence = useRef(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Esc 不关向导：「跳过」会永久记下不再显示，不能由一次误按触发。
+  useModalLayer(panelRef);
+  // 换步时上一步的按钮已不存在，焦点会丢；接到新一步的内容上，读屏也从这里开始念。
+  useEffect(() => contentRef.current?.focus(), [step]);
   const keyCount = keys.filter((key) => key.categoryId === cat).length;
   const running = proxy?.status === "running";
+  const client = cat ? t(`nav.${cat}`) : "";
 
   /**
    * 第④步的时间基准：**进入该步的那一刻**。
@@ -144,194 +186,129 @@ export function OnboardingWizard({ onPickCategory, onOpenLogs }: Props) {
       >
         {/* KeyEditor 打开时向导退为背景层：不能再自称 aria-modal，否则读屏会把它当作
             唯一 modal，同级的编辑器内容不可达。 */}
-        <div role="dialog" aria-modal={editorOpen ? undefined : true} aria-label={t("onboarding.title")} className="sr-dialog flex max-h-[90vh] w-[min(560px,94vw)] flex-col overflow-hidden">
-          {/* 头部：进度指示 */}
-          <div className="border-b border-border/80 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary text-primary-foreground">
-                <Waypoints size={17} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-text-primary">{t("onboarding.title")}</div>
-                <div className="truncate text-[11px] text-text-muted">{t("onboarding.subtitle")}</div>
-              </div>
-              <button
-                onClick={finish}
-                className="shrink-0 rounded-control px-2 py-1.5 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-primary"
-              >
-                {t("onboarding.skip")}
-              </button>
+        <div ref={panelRef} role="dialog" aria-modal={editorOpen ? undefined : true} aria-label={t("onboarding.title")} className="sr-dialog flex max-h-[90vh] w-[min(600px,94vw)] flex-col overflow-hidden">
+          <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-5 pt-5">
+            <div className="min-w-0">
+              <h2 className="sr-title">{t("onboarding.title")}</h2>
+              <p className="mt-1 text-text-secondary">{t("onboarding.subtitle")}</p>
             </div>
-            <div className="mt-3 flex items-center gap-1.5">
-              {stepTitles.map((title, i) => {
-                const n = i + 1;
-                const done = step > n;
-                const active = step === n;
-                return (
-                  <div key={n} className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium ${
-                        done
-                          ? "bg-route text-route-foreground"
-                          : active
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-surface-hover text-text-muted"
-                      }`}
-                    >
-                      {done ? <Check size={11} /> : n}
-                    </span>
-                    <span
-                      className={`hidden truncate text-[11px] sm:block ${
-                        active ? "font-medium text-text-primary" : "text-text-muted"
-                      }`}
-                    >
-                      {title}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <Button size="sm" variant="ghost" className="-mr-3 shrink-0" onClick={finish}>{t("onboarding.skip")}</Button>
           </div>
+          <StepTrack titles={stepTitles} step={step} arrived={step === 4 && probe?.routed === true} />
 
-          <div key={step} className="sr-step-content min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div key={step} ref={contentRef} tabIndex={-1} role="group" aria-label={stepTitles[step - 1]} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-5 pt-5 leading-relaxed focus:outline-none">
             {/* ── 第①步：选客户端 ── */}
             {step === 1 && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <p className="col-span-full mb-1 text-xs leading-relaxed text-text-secondary">{t("onboarding.s1Desc")}</p>
-                {CLIENTS.map(({ cat: c, icon: Icon }) => (
-                  <button
-                    key={c}
-                    onClick={() => pickClient(c)}
-                    className="sr-control group flex w-full items-center gap-3 px-3 py-2.5 text-left hover:border-route hover:bg-route/8 focus-visible:outline-primary"
-                  >
-                    <Icon size={18} className="shrink-0 text-text-secondary group-hover:text-primary" />
-                    <span className="flex-1 text-sm text-text-primary">{t(`nav.${c}`)}</span>
-                    <ArrowRight size={15} className="shrink-0 text-text-muted group-hover:text-primary motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
-                  </button>
-                ))}
-              </div>
+              <>
+                <p className="text-text-secondary">{t("onboarding.s1Desc")}</p>
+                <div className="grid gap-x-8 sm:grid-cols-2">
+                  {CLIENTS.map(({ cat: c, icon: Icon }) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => pickClient(c)}
+                      className="-mx-2 flex items-center gap-3 border-b border-border px-2 py-2.5 text-left hover:bg-surface-hover"
+                    >
+                      <Icon size={18} className="shrink-0" />
+                      {t(`nav.${c}`)}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
 
             {/* ── 第②步：加 Key ── */}
             {step === 2 && (
-              <div className="space-y-3">
-                <p className="text-xs leading-relaxed text-text-secondary">{t("onboarding.s2Desc")}</p>
-                <div className="grid gap-2">
-                  <button
-                    onClick={() => setEditorOpen(true)}
-                    className="sr-control flex flex-col items-start gap-1.5 px-3.5 py-3 text-left hover:border-route"
-                  >
-                    <KeyRound size={17} className="text-text-secondary" />
-                    <span className="text-sm font-medium text-text-primary">
-                      {t("onboarding.s2Manual")}
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-text-muted">
-                      {t("onboarding.s2ManualHint")}
-                    </span>
-                  </button>
+              <>
+                <p className="text-text-secondary">{t("onboarding.s2Desc")}</p>
+                {keyCount > 0 && <InlineAlert tone="success">{t("onboarding.s2Done", { n: keyCount })}</InlineAlert>}
+                <div>
+                  <Button variant={keyCount > 0 ? "outline" : "primary"} onClick={() => setEditorOpen(true)}>
+                    {t("category.addKey")}
+                  </Button>
+                  <p className="mt-2 text-xs text-text-secondary">{t("onboarding.s2ManualHint")}</p>
                 </div>
-                {keyCount > 0 && (
-                  <div className="flex items-center gap-2 rounded-control border border-success/30 bg-success/8 px-3 py-2 text-xs text-success">
-                    <Check size={14} className="shrink-0" />
-                    <span className="flex-1">{t("onboarding.s2Done", { n: keyCount })}</span>
-                  </div>
-                )}
-              </div>
+              </>
             )}
 
             {/* ── 第③步：一键启动并接入 ── */}
             {step === 3 && (
-              <div className="space-y-3">
-                <p className="text-xs leading-relaxed text-text-secondary">{t(explicit ? "agents.configTitle" : "onboarding.s3Desc", { name: cat ? t(`nav.${cat}`) : "" })}</p>
-                <div className="rounded-control border border-border bg-surface-hover px-3.5 py-3 text-[11px] leading-relaxed text-text-secondary">
-                  {t(explicit ? "agents.startHint" : "onboarding.s3What")}
-                </div>
-                {startError && (
-                  <div className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger/8 px-3 py-2 text-xs text-danger">
-                    <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                    <span className="flex-1 leading-relaxed">{startError}</span>
+              <>
+                {explicit ? (
+                  <p>{t("onboarding.s3Explicit", { cat: client })}</p>
+                ) : (
+                  <div>
+                    <p>{t("onboarding.s3Desc")}</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-5">
+                      <li>{t("onboarding.s3What1")}</li>
+                      <li>{t("onboarding.s3What2", { cat: client })}</li>
+                    </ol>
                   </div>
                 )}
+                {startError && <InlineAlert tone="danger" role="alert">{startError}</InlineAlert>}
                 {running && !startError && (
-                  <div className="flex items-center gap-2 rounded-control border border-success/30 bg-success/8 px-3 py-2 text-xs text-success">
-                    <Check size={14} className="shrink-0" />
-                    <span className="flex-1">{t(explicit ? "sidebar.proxy.running" : "onboarding.s3Running")}</span>
-                  </div>
+                  <InlineAlert tone="success">{t(explicit ? "sidebar.proxy.running" : "onboarding.s3Running")}</InlineAlert>
                 )}
-              </div>
+              </>
             )}
 
             {/* ── 第④步：验证真的收到了第一个请求 ── */}
             {step === 4 && (
-              <div className="space-y-3">
+              <>
                 {explicit && <AgentConfigPanel category={cat} port={proxy?.port ?? null} />}
-                <p className="text-xs leading-relaxed text-text-secondary">
-                  {t("onboarding.s4Desc", { cat: cat ? t(`nav.${cat}`) : "" })}
-                </p>
-
+                {!probe?.routed && <p>{t("onboarding.s4Desc", { cat: client })}</p>}
                 {probe?.routed ? (
-                  <div className="flex items-start gap-2 rounded-control border border-success/30 bg-success/8 px-3 py-3 text-xs text-success">
-                    <Check size={15} className="mt-0.5 shrink-0" />
-                    <div className="flex-1 leading-relaxed">
-                      <div className="font-medium">{t("onboarding.s4Got")}</div>
-                      {probe.detail && <div className="mt-0.5 break-all opacity-80">{probe.detail}</div>}
-                    </div>
-                  </div>
+                  <InlineAlert tone="success" role="status">
+                    <p>{t("onboarding.s4Got")}</p>
+                    {probe.detail && <p className="mt-0.5 break-all text-text-secondary">{probe.detail}</p>}
+                  </InlineAlert>
+                ) : probe?.failed ? (
+                  // 收到了请求但失败：这时候只说「还没收到」是帮倒忙，得让他看见真实原因。
+                  // 后面仍在等，修好再发一句就会变成成功。
+                  <InlineAlert tone="danger" role="alert">
+                    <p>{t("onboarding.s4Failed")}</p>
+                    {probe.failureDetail && <p className="mt-0.5 break-all text-text-secondary">{probe.failureDetail}</p>}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        finish();
+                        onOpenLogs();
+                      }}
+                      className="mt-1 text-primary underline underline-offset-4 hover:no-underline"
+                    >
+                      {t("onboarding.s4OpenLogs")}
+                    </button>
+                  </InlineAlert>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-control border border-border bg-surface-hover px-3 py-3 text-xs text-text-secondary">
-                    <Loader2 size={15} className="shrink-0 animate-spin" />
-                    <span className="flex-1 leading-relaxed">{t("onboarding.s4Waiting")}</span>
-                  </div>
+                  <p role="status" className="flex items-center gap-2.5 text-text-secondary">
+                    <Loader2 size={15} className="shrink-0 animate-spin" aria-hidden="true" />
+                    {t("onboarding.s4Waiting")}
+                  </p>
                 )}
-
-                {/* 收到了请求但失败：这时候只说「还没收到」是帮倒忙，得让他看见真实原因 */}
-                {probe?.failed && !probe.routed && (
-                  <div className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger/8 px-3 py-2 text-xs text-danger">
-                    <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                    <div className="flex-1 leading-relaxed">
-                      <div className="font-medium">{t("onboarding.s4Failed")}</div>
-                      {probe.failureDetail && (
-                        <div className="mt-0.5 break-all opacity-90">{probe.failureDetail}</div>
-                      )}
-                      <button
-                        onClick={() => {
-                          finish();
-                          onOpenLogs();
-                        }}
-                        className="mt-1 underline underline-offset-2 hover:opacity-80"
-                      >
-                        {t("onboarding.s4OpenLogs")}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              </>
             )}
           </div>
 
           {/* 底部操作条 */}
-          {step > 1 && <div className="flex items-center gap-2 border-t border-border/80 px-5 py-3">
-            <Button size="sm" variant="outline" onClick={goBack}>
-              {t("onboarding.back")}
-            </Button>
-            <div className="flex-1" />
-            {step === 2 && (
-              <Button size="sm" disabled={!keyCount} onClick={() => setStep(3)}>
-                {t("onboarding.next")} <ArrowRight size={14} />
+          {step > 1 && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-strong px-6 py-3">
+              <Button variant="ghost" className="-ml-4" onClick={goBack}>
+                {t("onboarding.back")}
               </Button>
-            )}
-            {step === 3 && (
-              <Button size="sm" disabled={starting} onClick={() => void doStart()}>
-                {starting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-                {t(explicit ? "proxy.start" : "onboarding.s3Action")}
-              </Button>
-            )}
-            {step === 4 && (
-              <Button size="sm" onClick={finish}>
-                <Check size={14} /> {t("onboarding.finish")}
-              </Button>
-            )}
-          </div>}
+              {step === 2 && (
+                <Button disabled={!keyCount} onClick={() => setStep(3)}>
+                  {t("onboarding.next")}
+                </Button>
+              )}
+              {step === 3 && (
+                <Button disabled={starting} onClick={() => void doStart()}>
+                  {starting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                  {t(explicit ? "proxy.start" : "onboarding.s3Action")}
+                </Button>
+              )}
+              {step === 4 && <Button onClick={finish}>{t("onboarding.finish")}</Button>}
+            </div>
+          )}
         </div>
       </div>
 

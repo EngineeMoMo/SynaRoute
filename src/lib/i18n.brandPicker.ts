@@ -24,6 +24,7 @@ export const brandPickerZh: Dict = {
   "brandPicker.change": "更改",
   "brandPicker.auto": "改回自动匹配",
   "common.clear": "清除",
+  "common.copy": "复制",
   "common.ok": "知道了",
   "editor.saveFailedTitle": "保存失败",
 };
@@ -40,6 +41,7 @@ export const brandPickerEn: Dict = {
   "brandPicker.change": "Change",
   "brandPicker.auto": "Back to auto",
   "common.clear": "Clear",
+  "common.copy": "Copy",
   "common.ok": "Got it",
   "editor.saveFailedTitle": "Save failed",
 };

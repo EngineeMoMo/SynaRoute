@@ -9,9 +9,11 @@ import { AgentConfigPanel } from "@/components/AgentConfigPanel";
 import { isAgentCategory } from "@/lib/clientCategories";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { api } from "@/lib/bridge";
+import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 // 与状态条共用：两份实现必然漂移，而漂移后果是「界面列出的模型后端压根没宣称过 →
 // 转发时被当成客户端自己编的名字放过、静默降级」。完整理由见 modelSets.ts。
@@ -20,21 +22,17 @@ import { discoverableModels, keyExpectedSet, routingPrimaryKey } from "@/lib/mod
 // 有 5 个监听器要成对拆掉的状态机，混在页面组件里必然漏掉某一条清理。
 import { useKeyDrag } from "@/lib/useKeyDrag";
 import type { CategoryType, EventLogEntry, ProviderKey } from "@/types";
-import { AlertTriangle, Plus, RefreshCw, X } from "lucide-react";
-import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
-import { EnvConflictBanner } from "@/components/EnvConflictBanner";
+import { Plus, X } from "lucide-react";
+import { CATEGORY_ICONS } from "@/lib/categoryIcons";
+import { keyTracks } from "@/lib/keyTracks";
+import { useNow } from "@/lib/useNow";
+import { useRoutingOverview } from "@/lib/useRoutingOverview";
+import { CategoryNotices, type CategoryNotice } from "@/components/CategoryNotices";
+import { EnvConflictDetails, useEnvConflicts } from "@/components/EnvConflictBanner";
 import { ActiveRequestsPanel } from "@/components/ActiveRequestsPanel";
 import { RouteEmptyState } from "@/components/RouteEmptyState";
 
-function CategoryHeroIcon({ icon: Icon }: { icon: CategoryIcon }) {
-  return (
-    <span className="sr-category-hero__icon" aria-hidden="true">
-      <Icon size={22} strokeWidth={1.8} />
-    </span>
-  );
-}
-
-/** 分类主页：代理状态条 + 模型映射兜底提示 + Key 卡片列表 */
+/** 客户端页：页头、状态条、提醒，然后是按使用顺序排的 Key。 */
 interface CategoryPageProps {
   onAddKey: () => void;
   onEditKey: (k: ProviderKey) => void;
@@ -92,20 +90,23 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
     [enabledKeys],
   );
 
+  // 只把**明确连不上**的算进去。没检查过的、正在检查的不算：健康检查与路由是刻意分离的
+  // （见 health::is_candidate：真实流量才是可用性裁判），算进去的话刚加完 Key 就会报红。
+  const downCount = enabledKeys.filter((key) => key.health.status === "down").length;
+  const allDown = downCount > 0 && downCount === enabledKeys.length;
+
   // 模型映射兜底检查（FR-006a）：统计启用 Key 中，各期望模型的覆盖缺口
   const gaps = useMemo(() => detectMappingGaps(keys.filter((k) => k.enabled)), [keys]);
 
-  // 当前处于熔断中的 Key（FR-028）：breakerUntil 存在且未过期。常驻警告条的数据源。
-  // 熔断是「连续失败自动暂停」的状态，必须常驻可见——否则用户看到某 Key 没被路由，
-  // 却不知道它正被暂停、还以为是配置错。
-  const trippedKeys = useMemo(
-    () =>
-      keys.filter((k) => {
-        if (!k.health.breakerUntil) return false;
-        return Date.now() < k.health.breakerUntil;
-      }),
-    [keys]
-  );
+  // 暂停中的 Key（FR-028）：连续失败自动暂停，必须常驻可见，否则用户看到某条 Key 没被用到，
+  // 会以为是自己配错了。有暂停的时候每秒走一格，倒计时结束的那一刻线路就改回来。
+  const now = useNow(keys.some((k) => (k.health.breakerUntil ?? 0) > Date.now()));
+  const trippedKeys = keys.filter((k) => (k.health.breakerUntil ?? 0) > now);
+
+  // 左边那条线路：限流、余额、正在传输只有后端知道，和总览用同一份数据、同一套判断。
+  const { data: overview, activeRoutes } = useRoutingOverview();
+  const row = overview?.categories.find((item) => item.categoryId === activeCategory);
+  const tracks = keyTracks(sorted, row, { running: proxy?.status === "running", vaultLocked, now }, t);
 
   const warningRead = useRef(0);
   const failureRead = useRef(0);
@@ -178,201 +179,203 @@ function ClientPage({ activeCategory, vaultLocked, onAddKey, onEditKey, onDuplic
   useBackendEvent(["logs"], refreshRecentFailure);
   usePolling(refreshRecentFailure, FALLBACK_POLL_MS);
 
+  const env = useEnvConflicts(isAgentCategory(activeCategory) ? null : activeCategory);
+
+  // 提醒按「离接入不生效有多近」排：前两条说明请求可能根本没走到这里。
+  const notices: CategoryNotice[] = [];
+  // 桌面端接入被其他工具接管（cc-switch 一被点开就整份重写 _meta.json）、Codex 接入漂移：
+  // 档还在磁盘上、代理也在跑，但客户端实际走的是别处 → 表现为「接入了但不生效」。
+  // 这是该无头案的唯一线索，故常驻在列表顶部而非只藏在预览弹窗里。
+  if (takeover) {
+    notices.push({ id: "takeover", tone: "warning", title: t("category.noticeTakeover"), hint: takeover, body: <p>{takeover}</p> });
+  }
+  // 环境变量顶掉我们写的配置：与上一条同族（都是「接入完成但不生效」）。只报 conflict 级，见该组件模块头。
+  if (env.found.length > 0 || env.note) {
+    notices.push({
+      id: "env",
+      tone: "warning",
+      title: env.found.length > 0 ? t("env.title", { n: env.found.length }) : t("env.resultTitle"),
+      body: <EnvConflictDetails env={env} />,
+    });
+  }
+  // 最近一次转发失败（UX#11）：客户端只会显示 502/529 之类的状态码，真实原因
+  // （哪个 Key、鉴权还是限流）此前只藏在运行日志页里，用户得先想到去翻。
+  if (recentFailure) {
+    notices.push({
+      id: "failure",
+      tone: "danger",
+      title: t("category.noticeFailure"),
+      hint: recentFailure.detail,
+      body: (
+        <>
+          <p>{recentFailure.detail}</p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={onOpenLogs}>{t("category.recentFailureView")}</Button>
+        </>
+      ),
+    });
+  }
+  // 熔断中的 Key（FR-028 常驻告警）：连续失败已自动暂停使用，其他 Key 接管。
+  // 说明里要答「我要做什么吗？」——不用，倒计时结束自动恢复。没有这句，用户会去手动停用/删除那条 Key。
+  if (trippedKeys.length > 0) {
+    const names = trippedKeys.map((k) => k.name).join(t("common.listSep"));
+    notices.push({
+      id: "tripped",
+      tone: "warning",
+      title: t("category.noticeTripped", { n: trippedKeys.length }),
+      hint: names,
+      body: (
+        <>
+          <p>{names}</p>
+          <p className="mt-1 text-text-secondary">{t("category.trippedKeysTip")}</p>
+        </>
+      ),
+    });
+  }
+  // 映射缺口提示（FR-006a）：明细在弹窗里，避免条目过多撑爆页面。
+  if (gaps.length > 0) {
+    notices.push({
+      id: "gaps",
+      tone: "warning",
+      title: t("category.mappingGapSummary", { count: gaps.length }),
+      body: <Button size="sm" variant="outline" onClick={() => setGapDialogOpen(true)}>{t("category.mappingGapView")}</Button>,
+    });
+  }
+
+  const order = enabledKeys.length > 1 ? "many" : enabledKeys.length === 1 ? "single" : "none";
   return (
-    <div className="sr-category-page flex h-full flex-col">
-      <section className="sr-category-hero" aria-labelledby="category-page-title">
-        <header className="sr-category-hero__header">
-          <div className="sr-category-hero__title-row">
-            <CategoryHeroIcon icon={CATEGORY_ICONS[activeCategory]} />
-            <div className="min-w-0">
-              <h1 id="category-page-title" className="sr-category-hero__title">
-                {t(`nav.${activeCategory}`)}
-              </h1>
-              <div className="sr-category-hero__subtitle">
-                <Tooltip content={t("category.keyCountTip")} side="bottom">
-                  <span>{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</span>
-                </Tooltip>
-                <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-                  {t("health.up")} {healthyKeys.length}/{enabledKeys.length}
-                </span>
-              </div>
-            </div>
-          </div>
-          <Tooltip content={t("category.addKey")} side="left">
-            <Button size="sm" className="shrink-0" onClick={onAddKey} aria-label={t("category.addKey")}>
-              <Plus size={16} />
-              <span>{t("category.addKey")}</span>
-            </Button>
+    <div className="flex h-full flex-col">
+      <PageHeader
+        icon={CATEGORY_ICONS[activeCategory]}
+        titleId="category-page-title"
+        title={t(`nav.${activeCategory}`)}
+        description={keys.length > 0 && <span className="inline-flex flex-wrap gap-x-4">
+          <Tooltip content={t("category.keyCountTip")} side="bottom">
+            <span className="inline-flex flex-wrap gap-x-4">
+              <span>{t("category.keyCount", { total: keys.length, enabled: enabledKeys.length })}</span>
+              {enabledKeys.length > 0 && downCount === 0 && <span>{t("category.healthyCount", { n: healthyKeys.length })}</span>}
+            </span>
           </Tooltip>
-        </header>
-        <ProxyStatusBar proxy={proxy} />
-      </section>
-
-
-      <div ref={drag.scrollRef} className="sr-category-list min-h-0 flex-1 space-y-2 overflow-y-auto pb-24">
-        <div className="sr-category-notices">
-          {/* 桌面端接入被其他工具接管（cc-switch 一被点开就整份重写 _meta.json）：
-              档还在磁盘上、代理也在跑，但桌面端实际走的是别人那一档 → 表现为「接入了但不生效」。
-              这是该无头案的唯一线索，故常驻在列表顶部而非只藏在预览弹窗里。 */}
-          {/* 密钥库锁定：比其他警告更靠前，因为它让**全部**转发失败，不是某一项配置不完美。
-              用 danger 而非 warning，且给出可执行动作。 */}
-          {vaultLocked && (
-            <InlineAlert tone="danger">
-              {t("master.lockedBanner")}
-            </InlineAlert>
-          )}
-
-          {takeover && (
-            <InlineAlert tone="warning" className="text-text-primary">
-              {takeover}
-            </InlineAlert>
-          )}
-
-          {/* 环境变量顶掉我们写的配置：与 takeover 同族（都是「接入完成但不生效」），
-              故紧挨着它。只在真有 conflict 级发现时才渲染，见该组件模块头。 */}
-          {!isAgentCategory(activeCategory) && <EnvConflictBanner category={activeCategory} />}
-
-          {/* 最近一次转发失败（UX#11）：客户端只会显示 502/529 之类的状态码，真实原因
-              （哪个 Key、鉴权还是限流）此前只藏在运行日志页里，用户得先想到去翻。
-              放在 vaultLocked / takeover 之后：那两条是「全盘不可用」，这条是「刚刚失败过一次」。 */}
-          {recentFailure && (
-            <InlineAlert
-              tone="danger"
-              action={
-                <button
-                  type="button"
-                  onClick={onOpenLogs}
-                  className="whitespace-nowrap font-medium underline underline-offset-2 hover:opacity-80"
-                >
-                  {t("category.recentFailureView")}
-                </button>
-              }
-            >
-              <span className="font-medium">{t("category.recentFailure")}</span>
-              <span className="ml-1 break-all">{recentFailure.detail}</span>
-            </InlineAlert>
-          )}
-
-          {/* 熔断中的 Key（FR-028 常驻告警）：连续失败已自动暂停使用，其他 Key 接管。
-              常驻而非一次性提示——熔断窗口最长 60s，用户切回来时若已恢复不该看到假警告，
-              但若还在熔断中，必须一眼看见「这条为什么没被用」。 */}
-          {trippedKeys.length > 0 && (
-            /* 提示补的是横幅文字没答的那个问题：「我要做什么吗？」——答案是不用，
-               倒计时结束自动恢复。没有这句，用户会去手动停用/删除那条 Key。 */
-            <Tooltip content={t("category.trippedKeysTip")} side="bottom">
-              <InlineAlert tone="warning" className="text-text-primary">
-                <span className="font-medium">{t("category.trippedKeys")}</span>
-                <span className="ml-1 break-all">
-                  {trippedKeys.map((k) => k.name).join(t("common.listSep"))}
-                </span>
-              </InlineAlert>
+          {/* 健康检查连不上：在页头就看得见，不用进列表找。说明里要写清它只是检查结果，
+              请求照样会试 —— 没有这句，用户会以为代理已经不能用了。 */}
+          {downCount > 0 && (
+            <Tooltip content={t(allDown ? "proxy.allKeysDownTip" : "proxy.someKeysDownTip")} side="bottom">
+              <span className={allDown ? "font-bold text-danger" : "font-bold text-warning"}>
+                {allDown ? t("proxy.allKeysDown", { n: downCount }) : t("proxy.someKeysDown", { down: downCount })}
+              </span>
             </Tooltip>
           )}
+        </span>}
+        actions={
+          <Tooltip content={withShortcut(t("category.addKey"), "N")} side="left">
+            <Button data-page-add size="sm" variant="outline" onClick={onAddKey} aria-label={t("category.addKey")} aria-keyshortcuts="Control+n Meta+n">
+              <Plus size={15} />
+              {t("category.addKey")}
+            </Button>
+          </Tooltip>
+        }
+      />
+      <ProxyStatusBar proxy={proxy} />
 
-          {/* 映射缺口提示（FR-006a）：只保留一行精简条，明细收进弹窗，避免条目过多撑爆页面 */}
-          {gaps.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setGapDialogOpen(true)}
-              className="flex items-center gap-2 rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-left text-xs text-text-primary transition-colors hover:border-warning/50 hover:bg-warning/12 focus-visible:outline-primary"
-            >
-              <AlertTriangle size={14} className="shrink-0 text-warning" />
-              <span className="flex-1 font-medium">{t("category.mappingGapSummary", { count: gaps.length })}</span>
-              <span className="shrink-0 underline underline-offset-2">{t("category.mappingGapView")}</span>
-            </button>
+      <div ref={drag.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="sr-page-body space-y-5">
+          {(vaultLocked || notices.length > 0) && (
+            <div className="space-y-2">
+              {/* 密钥库锁定：让**全部**转发失败，不是某一项配置不完美，所以不收进下面那一行。 */}
+              {vaultLocked && (
+                <InlineAlert tone="danger">
+                  {t("master.lockedBanner")}
+                </InlineAlert>
+              )}
+              <CategoryNotices items={notices} />
+            </div>
           )}
 
+          {gapDialogOpen && (
+            <MappingGapDialog gaps={gaps} onClose={() => setGapDialogOpen(false)} />
+          )}
+
+          {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
+
+          <section aria-labelledby="category-keys-title" aria-busy={loading || undefined}>
+            <div className="sr-keys-head">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
+                <h2 id="category-keys-title" className="sr-section__title">{t("category.keysHeading")}</h2>
+                {sorted.length > 0 && (
+                  <Tooltip content={t("proxy.routeModeTip")} side="bottom">
+                    <span className="text-xs text-text-secondary">{t(`category.order.${order}`)}</span>
+                  </Tooltip>
+                )}
+              </div>
+              <ActiveRequestsPanel category={activeCategory} />
+            </div>
+
+            {/* 已经有 Key 时在后台刷新，不插提示：多一行会把整列往下推，马上又弹回来 */}
+            {loading && sorted.length === 0 && <KeyListPlaceholder label={t("common.loading")} />}
+
+            {keyLoadError && (
+              <InlineAlert tone="danger" className="mt-3" action={<Button variant="outline" size="sm" onClick={() => void refreshCategory()}>{t("common.retry")}</Button>}>
+                {t("category.keyLoadFailed")} {keyLoadError}
+              </InlineAlert>
+            )}
+            {!loading && !keyLoadError && sorted.length === 0 && (
+              <RouteEmptyState
+                title={t("category.empty")}
+                description={t("category.emptyHint")}
+                action={<Button onClick={onAddKey}>{t("category.addFirst")}</Button>}
+              />
+            )}
+
+            <div className="mt-5">
+              {sorted.map((k, i) => {
+                const track = tracks.get(k.id)!;
+                return (
+                  <div key={k.id} ref={(el) => drag.registerCard(k.id, el)}>
+                    <KeyCard
+                      k={k}
+                      onEdit={onEditKey}
+                      onDuplicate={onDuplicateKey}
+                      isFirst={i === 0}
+                      isLast={i === sorted.length - 1}
+                      isRoutingPrimary={k.id === routingPrimaryId}
+                      rail={track.rail}
+                      lit={track.lit}
+                      blocked={track.blocked}
+                      moving={track.lit === "here" && activeRoutes.has(activeCategory)}
+                      note={track.note?.text}
+                      noteTone={track.note?.tone}
+                      onDragHandleDown={drag.onHandleDown}
+                      dragging={drag.draggingId === k.id}
+                      dropBefore={drag.anchorId === k.id}
+                    />
+                  </div>
+                );
+              })}
+              {/* 拖到列表末尾时的指示线（锚点为 null = 放最后）。没有它，「拖到最后」这个
+                  完全正常的意图在界面上没有任何反馈，用户会以为拖出范围了。 */}
+              {drag.draggingId && drag.anchorId === null && (
+                <div aria-hidden className="h-1 bg-primary" />
+              )}
+            </div>
+          </section>
         </div>
-
-        {gapDialogOpen && (
-          <MappingGapDialog gaps={gaps} onClose={() => setGapDialogOpen(false)} />
-        )}
-
-        {isAgentCategory(activeCategory) && <AgentConfigPanel category={activeCategory} port={proxy?.port ?? null} />}
-        <div className="sr-category-list__heading">
-          <h2 className="text-sm font-semibold text-text-primary">{t("overview.signalHubHint")}</h2>
-          <span className="sr-category-list__route-note">
-            {enabledKeys.length > 1 ? t("proxy.failoverMode", { n: enabledKeys.length }) : t("proxy.directMode")}
-          </span>
-        </div>
-        <ActiveRequestsPanel category={activeCategory} />
-        {loading && sorted.length > 0 && (
-          <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-control border border-primary/15 bg-primary/8 px-3 py-2 text-xs text-primary">
-            <RefreshCw size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span>{t("common.loading")}</span>
-          </div>
-        )}
-
-        {loading && sorted.length === 0 && <CategoryListSkeleton label={t("common.loading")} />}
-
-        {keyLoadError && <InlineAlert tone="danger" action={<Button variant="outline" size="sm" onClick={() => void refreshCategory()}>{t("common.retry")}</Button>}>
-          {t("category.keyLoadFailed")} {keyLoadError}
-        </InlineAlert>}
-        {!loading && !keyLoadError && sorted.length === 0 && (
-          <RouteEmptyState
-            title={t("category.empty")}
-            description={t("category.emptyHint")}
-            action={
-              <Button variant="secondary" onClick={onAddKey}>
-                <Plus size={16} /> {t("category.addFirst")}
-              </Button>
-            }
-          />
-        )}
-
-        {sorted.map((k, i) => (
-          // 错峰进场：延迟由内联 `--i`（行序号）算，见 styles.css 的 .sr-enter。
-          // 只在**挂载**时播一次 —— key 稳定，5s 轮询刷新数据不会让它重播。
-          // fill-mode 是 backwards 而非 both：播完不留终态 transform，
-          // 否则卡片会永久成为定位包含块，把拖拽指示线的绝对定位锚点挪走。
-          <div
-            key={k.id}
-            ref={(el) => drag.registerCard(k.id, el)}
-            className="sr-enter"
-            style={{ "--i": i } as React.CSSProperties}
-          >
-            <KeyCard
-              k={k}
-              onEdit={onEditKey}
-              onDuplicate={onDuplicateKey}
-              isFirst={i === 0}
-              isLast={i === sorted.length - 1}
-              isRoutingPrimary={k.id === routingPrimaryId}
-              onDragHandleDown={drag.onHandleDown}
-              dragging={drag.draggingId === k.id}
-              dropBefore={drag.anchorId === k.id}
-            />
-          </div>
-        ))}
-        {/* 拖到列表末尾时的指示线（锚点为 null = 放最后）。没有它，「拖到最后」这个
-            完全正常的意图在界面上没有任何反馈，用户会以为拖出范围了。 */}
-        {drag.draggingId && drag.anchorId === null && (
-          <div aria-hidden className="h-0.5 rounded-full bg-primary" />
-        )}
       </div>
     </div>
   );
 }
 
-function CategoryListSkeleton({ label }: { label: string }) {
+/** 读 Key 的时候先画出线路，文字的位置留空。 */
+function KeyListPlaceholder({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} className="space-y-2">
-      {Array.from({ length: 3 }, (_, index) => (
-        <div key={index} className="route-card-skeleton rounded-card border border-border bg-surface p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <div className="h-9 w-9 rounded-control bg-surface-hover" />
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="h-3.5 w-40 max-w-full rounded bg-surface-hover" />
-                <div className="h-2.5 w-64 max-w-full rounded bg-surface-hover" />
-              </div>
+    <div role="status" aria-label={label} className="mt-4">
+      {[52, 40, 46].map((width) => (
+        <div key={width} className="sr-key-card" aria-hidden>
+          <span />
+          <span className="relative"><span className="absolute inset-y-0 left-1 w-2 bg-rail" /></span>
+          <div className="sr-key-card__body">
+            <div className="space-y-3 pb-6 pt-1.5">
+              <div className="sr-placeholder" style={{ width: `${width}%` }} />
+              <div className="sr-placeholder" style={{ width: `${width + 24}%` }} />
             </div>
-            <div className="h-8 w-20 rounded-control bg-surface-hover" />
-          </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            <div className="h-11 rounded-control bg-surface-hover" />
-            <div className="h-11 rounded-control bg-surface-hover" />
-            <div className="h-11 rounded-control bg-surface-hover" />
           </div>
         </div>
       ))}
@@ -421,37 +424,27 @@ function MappingGapDialog({ gaps, onClose }: { gaps: Gap[]; onClose: () => void 
     <DialogFrame
       size="md"
       ariaLabel={t("category.mappingGapTitle")}
-      onBackdropMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClose={onClose}
     >
       <DialogHeader>
-        <div className="flex items-start gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-control bg-warning/12 text-warning">
-            <AlertTriangle size={16} />
-          </span>
-          <div>
-            <h2 className="text-base font-semibold text-text-primary">{t("category.mappingGapTitle")}</h2>
-            <p className="mt-0.5 text-xs text-text-muted">{t("category.mappingGapHint")}</p>
-          </div>
+        <div className="min-w-0">
+          <h2 className={dialogTitle}>{t("category.mappingGapTitle")}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-text-secondary">{t("category.mappingGapHint")}</p>
         </div>
-        <IconButton
-          variant="ghost"
-          label={t("common.close")}
-          onClick={onClose}
-          className="h-8 w-8"
-          icon={<X size={17} />}
-        />
+        <IconButton variant="ghost" label={t("common.close")} onClick={onClose} icon={<X size={17} />} />
       </DialogHeader>
-      <DialogBody className="space-y-1.5">
-        {gaps.map((g) => (
-          <div key={g.expected} className="rounded-control border border-warning/20 bg-warning/8 px-3 py-2 text-xs text-text-secondary">
-            {t("category.mappingGapItem", { expected: g.expected, keys: g.owner })}
-          </div>
-        ))}
+      <DialogBody>
+        <ul className="sr-rows">
+          {gaps.map((g) => (
+            <li key={g.expected} className="flex flex-wrap justify-between gap-x-6 py-2 text-xs">
+              <span className="break-all">{g.expected}</span>
+              <span className="text-text-secondary">{t("category.mappingGapItem", { keys: g.owner })}</span>
+            </li>
+          ))}
+        </ul>
       </DialogBody>
       <DialogFooter>
-        <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>
+        <Button variant="outline" onClick={onClose}>{t("common.close")}</Button>
       </DialogFooter>
     </DialogFrame>
   );

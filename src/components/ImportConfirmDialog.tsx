@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { DownloadCloud } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Combobox } from "@/components/ui/Combobox";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
-import type { CategoryType, Protocol } from "@/types";
-
 import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
+import { protocolLabel, type CategoryType, type Protocol } from "@/types";
+
 const PROTOCOLS: Protocol[] = ["anthropic", "openai_chat", "openai_responses"];
 
 /**
@@ -75,65 +73,63 @@ export function ImportConfirmDialog() {
   return (
     <DialogFrame
       size="sm"
-      onBackdropMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) close();
-      }}
+      ariaLabelledBy="import-key-title"
+      // 高于首启向导（z-80）：第一次打开就是从导入链接进来的用户，两者会同时出现。
+      overlayClassName="z-[85]"
+      onClose={busy ? undefined : close}
     >
       <DialogHeader>
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-control bg-primary/12 text-primary">
-            <DownloadCloud size={16} aria-hidden="true" />
-          </span>
-          <h2 className="text-sm font-semibold text-text-primary">{t("import.title")}</h2>
-        </div>
+        <h2 id="import-key-title" className={dialogTitle}>{t("import.title")}</h2>
       </DialogHeader>
-      <DialogBody className="flex flex-col gap-3">
-        <p className="text-sm leading-relaxed text-text-secondary">{t("import.desc")}</p>
+      <DialogBody className="space-y-4">
+        <p className="leading-relaxed text-text-secondary">{t("import.desc")}</p>
 
-        <dl className="flex flex-col gap-2 text-sm">
-          <Row label={t("import.name")}>
-            <span className="text-text-primary">{preview.name || t("import.unnamed")}</span>
-          </Row>
-
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-3">
           <Row label={t("import.endpoint")}>
-            <span className="font-mono text-text-primary">{host}</span>
+            <span className="break-all font-mono font-bold">{host}</span>
           </Row>
 
-          <Row label={t("import.category")}>
-            <Combobox
-              value={category}
-              options={CATEGORIES}
-              onChange={(v) => setCategory(v as CategoryType)}
-              placeholder={t("import.pickCategory")}
-              allowCustom={false}
-              emptyHint={t("import.pickCategory")}
-            />
-          </Row>
-
-          <Row label={t("import.protocol")}>
-            <Combobox
-              value={protocol}
-              options={PROTOCOLS}
-              onChange={(v) => setProtocol(v as Protocol)}
-              placeholder={t("import.pickProtocol")}
-              allowCustom={false}
-              emptyHint={t("import.pickProtocol")}
-            />
+          <Row label={t("import.name")}>
+            <span className="break-words">{preview.name || t("import.unnamed")}</span>
           </Row>
 
           <Row label={t("import.secret")}>
-            <span className={preview.hasSecret ? "text-success" : "text-warning"}>
+            <span className={preview.hasSecret ? undefined : "text-warning"}>
               {preview.hasSecret ? t("import.secretYes") : t("import.secretNo")}
             </span>
           </Row>
+
+          <Row label={t("import.category")}>
+            <select
+              aria-label={t("import.category")}
+              className="sr-control h-9 w-full px-2.5"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as CategoryType)}
+            >
+              <option value="" disabled>{t("import.pickCategory")}</option>
+              {CATEGORIES.map((id) => <option key={id} value={id}>{t(`nav.${id}`)}</option>)}
+            </select>
+          </Row>
+
+          <Row label={t("import.protocol")}>
+            <select
+              aria-label={t("import.protocol")}
+              className="sr-control h-9 w-full px-2.5"
+              value={protocol}
+              onChange={(e) => setProtocol(e.target.value as Protocol)}
+            >
+              <option value="" disabled>{t("import.pickProtocol")}</option>
+              {PROTOCOLS.map((id) => <option key={id} value={id}>{protocolLabel(id)}</option>)}
+            </select>
+          </Row>
         </dl>
 
-        {preview.extraEndpoints.length > 0 && (
-          <p className="text-xs leading-relaxed text-text-muted">
-            {t("import.extraEndpoints", { n: preview.extraEndpoints.length })}
-          </p>
-        )}
-        <p className="text-xs leading-relaxed text-text-muted">{t("import.enabledNote")}</p>
+        <div className="space-y-1 text-xs leading-relaxed text-text-secondary">
+          {preview.extraEndpoints.length > 0 && (
+            <p>{t("import.extraEndpoints", { n: preview.extraEndpoints.length })}</p>
+          )}
+          <p>{t("import.enabledNote")}</p>
+        </div>
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" onClick={close} disabled={busy} autoFocus>
@@ -149,9 +145,9 @@ export function ImportConfirmDialog() {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <dt className="shrink-0 text-text-muted">{label}</dt>
-      <dd className="min-w-0 text-right">{children}</dd>
-    </div>
+    <>
+      <dt className="text-text-secondary">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </>
   );
 }

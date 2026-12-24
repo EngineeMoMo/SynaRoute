@@ -1,4 +1,7 @@
 import * as React from "react";
+import { Button } from "@/components/ui/Button";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { useT } from "@/lib/useT";
 
 /**
  * 全局渲染错误边界。
@@ -11,7 +14,7 @@ import * as React from "react";
  * 全窗口白屏 → 用户以为程序坏了，且无从提供任何线索）。
  *
  * 白屏是最坏的失败形态：它同时毁掉「用户能自救」（看不到是哪里错）和
- * 「开发能定位」（拿不到栈）两件事。有了边界后，异常被收敛成一张可读的错误卡片，
+ * 「开发能定位」（拿不到栈）两件事。有了边界后，异常被收敛成一段可读的错误说明，
  * 并且**其余部分照常工作**（边界套在页面容器内，侧栏与导航不受影响，用户能切走）。
  *
  * ## 刻意的行为
@@ -28,6 +31,11 @@ interface Props {
   label?: string;
   /** 变化时自动清除错误（通常传当前页面 id） */
   resetKey?: string;
+  /**
+   * 抽屉、向导这类浮在页面上的内容要传：出错时改用弹窗显示，点关闭能回到页面。
+   * 不传的话错误说明会占满整个窗口、把侧栏也挤掉，用户没有退路。
+   */
+  onClose?: () => void;
 }
 
 interface State {
@@ -60,27 +68,49 @@ export class ErrorBoundary extends React.Component<Props, State> {
     if (!error) return this.props.children;
 
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8">
-        <div className="w-full max-w-2xl rounded-card border border-danger/40 bg-danger/8 p-5">
-          <div className="text-sm font-semibold text-danger">
-            {this.props.label ? `「${this.props.label}」渲染出错` : "页面渲染出错"}
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-            这一块内容没能显示出来，其余功能不受影响（可从左侧切换到别的页面）。
-            把下面的信息截图反馈即可定位问题。
-          </p>
-          <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-background p-2.5 font-mono text-[11px] text-text-secondary">
-            {error.message || String(error)}
-            {stack ? `\n${stack}` : ""}
-          </pre>
-          <button
-            onClick={() => this.setState({ error: null, stack: "" })}
-            className="mt-3 rounded-control border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-hover"
-          >
-            重试
-          </button>
-        </div>
-      </div>
+      <RenderFailure
+        label={this.props.label}
+        detail={(error.message || String(error)) + (stack ? `\n${stack}` : "")}
+        onRetry={() => this.setState({ error: null, stack: "" })}
+        onClose={this.props.onClose}
+      />
     );
   }
+}
+
+function RenderFailure({ label, detail, onRetry, onClose }: {
+  label?: string;
+  detail: string;
+  onRetry: () => void;
+  onClose?: () => void;
+}) {
+  const t = useT();
+  const title = label ? t("renderError.title", { name: label }) : t("renderError.titlePlain");
+
+  if (onClose) {
+    return (
+      <DialogFrame size="md" role="alertdialog" ariaLabelledBy="render-error-title" overlayClassName="z-[90]" onClose={onClose}>
+        <DialogHeader><h2 id="render-error-title" className={dialogTitle}>{title}</h2></DialogHeader>
+        <DialogBody className="space-y-3">
+          <p className="leading-relaxed">{t("renderError.dialogDesc")}</p>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all bg-background p-3 font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onRetry}>{t("renderError.retry")}</Button>
+          <Button onClick={onClose}>{t("common.close")}</Button>
+        </DialogFooter>
+      </DialogFrame>
+    );
+  }
+
+  return (
+    <div role="alert" className="h-full overflow-y-auto">
+      <div className="max-w-[46rem] space-y-3 px-[var(--workspace-inset)] py-6">
+        <h1 className="text-2xl font-bold leading-snug">{title}</h1>
+        <p className="leading-relaxed text-text-secondary">{t("renderError.desc")}</p>
+        <Button variant="outline" size="sm" onClick={onRetry}>{t("renderError.retry")}</Button>
+        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-3 font-mono text-xs leading-relaxed text-text-secondary">{detail}</pre>
+      </div>
+    </div>
+  );
 }

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import type { CodexSessionList, CodexSessionRow } from "@/types";
+import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 import { defaultSessionFilters, filterSessions, groupSessions, type SessionFilters, type SessionGrouping, type SessionPageQuery } from "@/lib/codexSessionBrowser";
 import { Button } from "@/components/ui/Button";
+import { Choices } from "@/components/ui/Choices";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { SessionTable } from "@/components/SessionTable";
+
+const control = "sr-control h-9 px-2 text-xs";
 
 export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, onExport, onDelete, onArchive, onQuery }: {
   data: CodexSessionList;
@@ -39,117 +43,105 @@ export function SessionBrowser({ data, picked, disabled, onSelect, onDetails, on
   const currentPage = data.page?.page ?? Math.min(page, pageCount - 1);
   const pageRows = data.page ? data.rows : ordered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const pageGroups = groupSessions(pageRows, mode);
-  const selectableRows = pageRows.filter((row) => !row.databaseOnly);
-  const pageSelected = selectableRows.length > 0 && selectableRows.every((row) => picked.has(row.relPath));
+  const pagePaths = pageRows.filter((row) => !row.databaseOnly).map((row) => row.relPath);
   const visiblePaths = new Set(pageRows.map((row) => row.relPath));
   const hiddenSelected = [...picked].filter((path) => !visiblePaths.has(path)).length;
-  const selectClass = "rounded-control border border-border bg-surface px-2 py-1.5 text-sm text-text-primary";
 
   return <section className="space-y-3" aria-label={t("sessions.browser")}>
-    {data.stats.indexingChanged && <p role="status" className="text-sm text-warning">{t("sessions.indexingChanged")}</p>}
-    {!!data.stats.metadataFailures && <p role="status" className="text-sm text-warning">{t("sessions.metadataFailures", { n: data.stats.metadataFailures })}</p>}
+    {data.stats.indexingChanged && <InlineAlert tone="warning" role="status">{t("sessions.indexingChanged")}</InlineAlert>}
+    {!!data.stats.metadataFailures && <InlineAlert tone="warning" role="status">{t("sessions.metadataFailures", { n: data.stats.metadataFailures })}</InlineAlert>}
     <div className="flex flex-wrap items-center gap-2">
-      <input type="search" value={filters.query} onChange={(event) => updateFilter("query", event.target.value)}
+      <input data-page-search type="search" title={withShortcut(t("sessions.filter"), "F")} aria-keyshortcuts="Control+f Meta+f" value={filters.query} onChange={(event) => updateFilter("query", event.target.value)}
         placeholder={t("sessions.filterPlaceholder")} aria-label={t("sessions.filter")}
-        className="min-w-0 basis-64 flex-1 rounded-control border border-border bg-surface px-3 py-2 text-sm text-text-primary" />
-      <select aria-label={t("sessions.archiveFilter")} value={filters.archive} className={selectClass}
+        className="sr-control h-9 min-w-0 flex-1 basis-64 px-2.5" />
+      <select aria-label={t("sessions.archiveFilter")} value={filters.archive} className={control}
         onChange={(event) => updateFilter("archive", event.target.value as SessionFilters["archive"])}>
         <option value="active">{t("sessions.activeOnly")}</option>
         <option value="archived">{t("sessions.archivedOnly")}</option>
         <option value="all">{t("sessions.allStates")}</option>
       </select>
-      <select aria-label={t("sessions.sourceFilter")} value={filters.source} className={selectClass}
+      <select aria-label={t("sessions.sourceFilter")} value={filters.source} className={control}
         onChange={(event) => updateFilter("source", event.target.value as SessionFilters["source"])}>
         <option value="user">{t("sessions.userOnly")}</option>
         <option value="internal">{t("sessions.internalOnly")}</option>
         <option value="all">{t("sessions.allSources")}</option>
       </select>
-      <select aria-label={t("sessions.sort")} value={filters.sort} className={selectClass}
+      <select aria-label={t("sessions.sort")} value={filters.sort} className={control}
         onChange={(event) => updateFilter("sort", event.target.value as SessionFilters["sort"])}>
         <option value="updated">{t("sessions.sortUpdated")}</option>
         <option value="created">{t("sessions.sortCreated")}</option>
         <option value="title">{t("sessions.sortTitle")}</option>
       </select>
     </div>
-    <div className="flex flex-wrap items-center gap-3 text-sm">
-      <div className="inline-flex rounded-control border border-border p-0.5" role="group" aria-label={t("sessions.grouping")}>
-        {(["project", "time"] as const).map((grouping) => <button key={grouping} type="button" aria-pressed={mode === grouping}
-          onClick={() => { setMode(grouping); setPage(0); setCollapsed(new Set()); }}
-          className={`rounded-control px-3 py-1 ${mode === grouping ? "bg-primary/12 text-primary" : "text-text-muted hover:bg-surface-hover"}`}>
-          {t(`sessions.group.${grouping}`)}
-        </button>)}
-      </div>
-      <label className="flex items-center gap-1.5 text-text-muted">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 pb-2 text-xs">
+      <Choices<SessionGrouping>
+        label={t("sessions.grouping")}
+        value={mode}
+        items={(["project", "time"] as const).map((grouping) => ({ value: grouping, label: t(`sessions.group.${grouping}`) }))}
+        onChange={(grouping) => { setMode(grouping); setPage(0); setCollapsed(new Set()); }}
+      />
+      <label className="flex items-center gap-2">
         <input type="checkbox" checked={filters.onlyMismatched} onChange={(event) => updateFilter("onlyMismatched", event.target.checked)} />
         {t("sessions.onlyMismatched")}
       </label>
-      <label className="flex items-center gap-1.5 text-text-muted">
+      <label className="flex items-center gap-2">
         <input type="checkbox" checked={filters.onlyModelGone} onChange={(event) => updateFilter("onlyModelGone", event.target.checked)} />
         {t("sessions.onlyModelGone")}
       </label>
-      <span className="ml-auto text-xs text-text-muted" role="status">{t("sessions.filtered", { n: filteredTotal, total: data.stats.total })}</span>
+      <span className="ml-auto text-text-secondary" role="status">{t("sessions.filtered", { n: filteredTotal, total: data.stats.total })}</span>
     </div>
-    <div className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface-hover p-3">
-      <Button variant="outline" size="sm" disabled={disabled || !selectableRows.length}
-        onClick={() => onSelect(selectableRows.map((row) => row.relPath), !pageSelected)}>
-        {t(pageSelected ? "sessions.deselectPage" : "sessions.selectPage")}
-      </Button>
-      {picked.size > 0 && <>
-        <span className="text-sm text-text-primary">{t("sessions.selected", { n: picked.size })}</span>
-        <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onSelect([...picked], false)}>{t("sessions.clearSelection")}</Button>
-        <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], true)}><Archive size={14} />{t("sessions.archiveSelected")}</Button>
-        <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], false)}><ArchiveRestore size={14} />{t("sessions.restoreSelected")}</Button>
-        <Button variant="danger-outline" size="sm" disabled={disabled} onClick={() => onDelete([...picked])}><Trash2 size={14} />{t("sessions.deleteSelected")}</Button>
-        {hiddenSelected > 0 && <span className="text-xs text-warning">{t("sessions.pickedHidden", { n: hiddenSelected })}</span>}
-      </>}
-    </div>
-    {pageGroups.length === 0 && <div className="rounded-control border border-border p-8 text-center text-sm text-text-muted">
+    {pageGroups.length === 0 ? <div className="space-y-3 border-t border-border py-5">
       <p>{t("sessions.noMatches")}</p>
-      <Button variant="ghost" size="sm" className="mt-2" onClick={() => { setFilters({ ...defaultSessionFilters, archive: "all", source: "all" }); setPage(0); }}>
+      <Button variant="outline" size="sm" onClick={() => { setFilters({ ...defaultSessionFilters, archive: "all", source: "all" }); setPage(0); }}>
         {t("sessions.resetFilters")}
       </Button>
-    </div>}
-    {pageGroups.map((group, index) => {
-      const allRows = groups.find((candidate) => candidate.key === group.key)?.rows ?? group.rows;
-      const expanded = !collapsed.has(group.key);
-      const region = `session-group-${index}`;
-      const label = mode === "time" ? t(`sessions.time.${group.key}`) : group.label || t("sessions.unknownProject");
-      const selectable = allRows.filter((row) => !row.databaseOnly);
-      const allSelected = selectable.length > 0 && selectable.every((row) => picked.has(row.relPath));
-      return <div key={group.key} className="space-y-2">
-        <div className="flex items-center gap-2 rounded-control bg-surface-hover px-3 py-2">
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium text-text-primary"
-            aria-expanded={expanded} aria-controls={region} onClick={() => setCollapsed((previous) => {
-              const next = new Set(previous);
-              if (!next.delete(group.key)) next.add(group.key);
-              return next;
-            })}>
-            <ChevronDown size={16} className={`shrink-0 transition-transform ${expanded ? "" : "-rotate-90"}`} />
-            <span className="truncate" title={label}>{label}</span>
-            <span className="shrink-0 text-xs font-normal text-text-muted">{allRows.length}</span>
-          </button>
-          <Button variant="ghost" size="sm" disabled={disabled || !selectable.length}
-            onClick={() => onSelect(selectable.map((row) => row.relPath), !allSelected)}>
-            {t(data.page ? (allSelected ? "sessions.deselectPage" : "sessions.selectPage") : (allSelected ? "sessions.deselectGroup" : "sessions.selectGroup"))}
-          </Button>
-        </div>
-        <div id={region} hidden={!expanded}>
-          {expanded && <SessionTable rows={group.rows} currentProvider={data.currentProvider} picked={picked} disabled={disabled}
-            onToggle={(path) => onSelect([path], !picked.has(path))} onExport={onExport} onDetails={onDetails}
-            onArchive={(row) => onArchive([row.relPath], !row.archived)} onDelete={(row) => onDelete([row.relPath])} />}
-        </div>
-      </div>;
-    })}
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-      <span className="text-xs text-text-muted">{t("sessions.page", { page: currentPage + 1, pages: pageCount, total: filteredTotal })}</span>
+    </div> : <SessionTable
+      groups={pageGroups.map((group) => {
+        const allRows = groups.find((candidate) => candidate.key === group.key)?.rows ?? group.rows;
+        return {
+          key: group.key,
+          label: mode === "time" ? t(`sessions.time.${group.key}`) : group.label || t("sessions.unknownProject"),
+          total: allRows.length,
+          rows: group.rows,
+          selectable: allRows.filter((row) => !row.databaseOnly).map((row) => row.relPath),
+        };
+      })}
+      pagePaths={pagePaths}
+      currentProvider={data.currentProvider}
+      picked={picked}
+      collapsed={collapsed}
+      showCwd={mode === "time"}
+      disabled={disabled}
+      onToggleGroup={(key) => setCollapsed((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      })}
+      onSelect={onSelect}
+      onExport={onExport}
+      onDetails={onDetails}
+      onArchive={(row) => onArchive([row.relPath], !row.archived)}
+      onDelete={(row) => onDelete([row.relPath])}
+    />}
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <span className="text-xs text-text-secondary">{t("sessions.page", { page: currentPage + 1, pages: pageCount, total: filteredTotal })}</span>
       <div className="flex items-center gap-2">
-        <select aria-label={t("sessions.pageSize")} value={pageSize} className={selectClass}
+        <select aria-label={t("sessions.pageSize")} value={pageSize} className="sr-control h-8 px-2 text-xs"
           onChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }}>
           {[25, 50, 100].map((size) => <option key={size} value={size}>{t("sessions.perPage", { n: size })}</option>)}
         </select>
-        <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={14} />{t("sessions.previous")}</Button>
-        <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>{t("sessions.next")}<ChevronRight size={14} /></Button>
+        <Button variant="outline" size="sm" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t("sessions.previous")}</Button>
+        <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>{t("sessions.next")}</Button>
       </div>
     </div>
+    {/* 勾了才出现，贴在底部：列表很长时，勾完最后一条也不用滚回去找按钮。 */}
+    {picked.size > 0 && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border-strong bg-background py-3">
+      <span className="mr-2 font-bold">{t("sessions.selected", { n: picked.size })}</span>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], true)}>{t("sessions.archiveSelected")}</Button>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onArchive([...picked], false)}>{t("sessions.restoreSelected")}</Button>
+      <Button variant="danger-outline" size="sm" disabled={disabled} onClick={() => onDelete([...picked])}>{t("sessions.deleteSelected")}</Button>
+      <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onSelect([...picked], false)}>{t("sessions.clearSelection")}</Button>
+      {hiddenSelected > 0 && <span className="w-full text-xs text-warning">{t("sessions.pickedHidden", { n: hiddenSelected })}</span>}
+    </div>}
   </section>;
 }

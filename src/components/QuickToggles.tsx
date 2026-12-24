@@ -13,7 +13,7 @@ const THEME_ICON: Record<ThemePref, typeof Sun> = {
 };
 
 /**
- * 顶部快捷切换：语言 + 主题，一键切换无需进设置（放在侧栏顶部，全局可见）。
+ * 侧栏最下面的快捷切换：语言和主题，不用进设置。
  * - 语言：中 ⇄ EN 直接切换
  * - 主题：浅色 → 深色 → 跟随系统 循环
  */
@@ -37,26 +37,27 @@ export function QuickToggles() {
   const ThemeIcon = THEME_ICON[theme];
   const themeLabel = t(`settings.theme.${theme}`);
 
-  const btnCls =
-    "flex h-8 w-8 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-primary";
+  const btnCls = "grid h-7 w-7 place-items-center text-text-secondary transition-colors hover:text-text-primary";
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-center">
       <button
+        type="button"
         onClick={toggleLang}
         className={btnCls}
         title={`${t("settings.language")}: ${lang === "zh" ? "中文" : "English"}`}
         aria-label={t("settings.language")}
       >
-        <Languages size={15} />
+        <Languages size={15} aria-hidden />
       </button>
       <button
+        type="button"
         onClick={cycleTheme}
         className={btnCls}
         title={`${t("settings.appearance")}: ${themeLabel}`}
         aria-label={t("settings.appearance")}
       >
-        <ThemeIcon size={15} />
+        <ThemeIcon size={15} aria-hidden />
       </button>
     </div>
   );

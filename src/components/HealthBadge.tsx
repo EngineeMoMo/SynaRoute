@@ -1,7 +1,9 @@
-import * as React from "react";
 import { Badge } from "@/components/ui/Badge";
 import type { HealthState } from "@/types";
+import { remainingText } from "@/lib/routeStops";
+import { useNow } from "@/lib/useNow";
 import { useT } from "@/lib/useT";
+import { cn } from "@/lib/utils";
 
 /**
  * 探测结论的「保鲜期」。超过这个时长的**失败**结论不再当成当下事实。
@@ -26,56 +28,36 @@ function agoParts(ms: number): { key: string; n: number } {
   return { key: "health.agoDays", n: Math.floor(h / 24) };
 }
 
-/** Key 健康状态徽标（对齐 UI 文档 §5 状态色）——含熔断态派生 */
-export function HealthBadge({ health }: { health: HealthState }) {
+/** 状态前的小圆环，颜色跟着文字走。 */
+function Ring({ pulse }: { pulse?: boolean }) {
+  return <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full border-2 border-current", pulse && "status-pulse")} />;
+}
+
+/**
+ * Key 的状态。暂停（真实请求连续失败）盖过健康检查的结论。
+ *
+ * `probeOnly`：只说健康检查本身。客户端页用它 —— 那里名字后面已经有一句
+ * 「现在会不会选它」（和总览同一个来源，见 lib/routeStops），这里再说一遍就重复了。
+ */
+export function HealthBadge({ health, probeOnly = false }: { health: HealthState; probeOnly?: boolean }) {
   const t = useT();
-  const remainMs = health.breakerUntil ? health.breakerUntil - Date.now() : 0;
-  const breaking = remainMs > 0;
-
-  /**
-   * 抖动只在**刚进入**熔断时播一次（UI-1）。
-   *
-   * 为什么需要这个 ref：本组件挂在 KeyCard 上、跟着 5s 轮询重渲染。若直接把
-   * `status-shake` 常挂在熔断徽标上，每次重渲染 React 复用同一个 DOM 节点、
-   * 动画不会自动重播 —— 但只要该节点因任何原因重建（切分类、列表重排），
-   * 抖动就会再播一次，表现为「隔一会儿自己抖一下」的鬼畜效果。
-   *
-   * 记住上一次的熔断态，只在 false→true 那一瞬给类名，之后即使还在熔断也不再抖。
-   * 熔断是持续状态（最长 60s），持续抖动只会变成噪音。
-   */
-  const prevBreaking = React.useRef(breaking);
-  const justStarted = breaking && !prevBreaking.current;
-  React.useEffect(() => {
-    prevBreaking.current = breaking;
-  }, [breaking]);
-
-  if (breaking) {
-    const remainSec = Math.ceil(remainMs / 1000);
-    // 探测/熔断分离后：熔断只由「实时请求连续失败」驱动，健康探测绝不触发熔断。
-    // 故熔断来源恒为实时流量，不再区分 fromProbe。
-    // breakerUntil 是未来时刻：用绝对钟点表示「熔断至几点几分」，别再套「N 秒前」的相对格式（会显示成负数）。
-    const time = new Date(health.breakerUntil!).toLocaleTimeString();
+  const until = probeOnly ? 0 : health.breakerUntil ?? 0;
+  const now = useNow(until > Date.now());
+  if (until > now) {
+    // 暂停只由实时请求连续失败引起，和健康检查无关；说明里写到几点为止。
     return (
-      <Badge
-        variant="warning"
-        title={t("health.breakerFromLive", { time })}
-        className={justStarted ? "status-shake" : undefined}
-      >
-        {t("health.breakingRemain", { sec: remainSec })}
+      <Badge variant="danger" className="tabular-nums" title={t("health.breakerFromLive", { time: new Date(until).toLocaleTimeString() })}>
+        <Ring />{t("overview.stop.paused", { time: remainingText(until - now, t) })}
       </Badge>
     );
   }
 
   switch (health.status) {
     case "up":
-      return (
-        <Badge variant="success" title={t("health.latencyTitle", { ms: health.latencyMs ?? "-" })}>
-          {t("health.up")}
-        </Badge>
-      );
+      return <Badge variant="success"><Ring />{t("health.up")}</Badge>;
     case "down": {
-      // 陈旧结论不当成当下事实（2026-08-02 真机发现）：定时探测只扫**启用**的 Key，
-      // 一条 Key 停用期间状态会永久冻结在它上次被探测的结论上。实测见过卡片显示
+      // 陈旧结论不当成当下事实（2026-08-02 真机发现）：定时检查只扫**启用**的 Key，
+      // 一条 Key 停用期间状态会永久冻结在它上次的结论上。实测见过显示
       // 「探测不可达 · 10 天前」，而那家上游早已恢复、真实转发也成功 —— 用户据此
       // 以为「这个 Key 现在是坏的」，方向完全错了。
       //
@@ -85,35 +67,15 @@ export function HealthBadge({ health }: { health: HealthState }) {
       const age = health.lastChecked ? Date.now() - health.lastChecked : 0;
       if (health.lastChecked && age > STALE_MS) {
         const { key, n } = agoParts(age);
-        return (
-          <Badge
-            variant="neutral"
-            title={t("health.staleTitle", { ago: t(key, { n: String(n) }) })}
-          >
-            {t("health.stale")}
-          </Badge>
-        );
+        return <Badge title={t("health.staleTitle", { ago: t(key, { n: String(n) }) })}><Ring />{t("health.stale")}</Badge>;
       }
-      // 探测/熔断分离：down 仅表示「健康探测不可达」，不代表被排除路由——只要未熔断，
-      // 该 Key 仍会被尝试（真实流量才是可用性的最终裁判）。故用橙色警告而非红色「不可用」，
-      // 并在提示里说明它仍会被路由，避免用户以为这个 Key 已彻底停用。
-      return (
-        <Badge variant="warning" title={t("health.downProbeTitle")}>
-          {t("health.downProbe")}
-        </Badge>
-      );
+      // 检查连不上不等于不会用它：没被暂停就照样会试。所以是橙色而不是红色，提示里也说明这一点。
+      return <Badge variant="warning" title={t("health.downProbeTitle")}><Ring />{t("health.downProbe")}</Badge>;
     }
     case "checking":
-      // 脉冲光晕（UI-1）：检测是异步的，静态徽标看不出「还在跑」还是「卡住了」。
-      // 只有这个进行中状态配动效，其余稳定态一律静止。
-      // `status-pulse` 用 currentColor 画光晕，自动跟随 info 变体的蓝色。
-      // 系统开了「减少动态效果」时该动画整体关掉（见 styles.css 的媒体查询）。
-      return (
-        <Badge variant="info" className="status-pulse">
-          {t("health.checking")}
-        </Badge>
-      );
+      // 只有进行中这一个状态会动，其余一律静止；光晕用 currentColor，跟着文字的颜色走。
+      return <Badge variant="info"><Ring pulse />{t("health.checking")}</Badge>;
     default:
-      return <Badge variant="neutral">{t("health.unknown")}</Badge>;
+      return <Badge><Ring />{t("health.unknown")}</Badge>;
   }
 }

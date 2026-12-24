@@ -7,11 +7,14 @@ export function ConsultationTemplates({ value, onChange, disabled }: {
   const t = useT();
   return <fieldset disabled={disabled} className="min-w-0">
     <legend className="sr-only">{t("brain.templateTitle")}</legend>
-    <div className="flex flex-wrap gap-1 rounded-control bg-background p-1">
-      {consultationTemplates.map((template) => <label key={template} title={t(`brain.template.${template}.description`)} className={`cursor-pointer rounded-control px-2.5 py-1.5 text-xs font-medium focus-within:ring-2 focus-within:ring-ring ${disabled ? "cursor-default opacity-60" : "hover:text-text-primary"} ${value === template ? "bg-surface-elevated text-primary shadow-sm" : "text-text-secondary"}`}>
-        <input type="radio" name="consultation-template" value={template} checked={value === template} onChange={() => onChange(template)} className="sr-only" />
-        {t(`brain.template.${template}.title`)}
-      </label>)}
+    <div className="flex flex-wrap gap-x-5">
+      {consultationTemplates.map((template) => {
+        const label = t(`brain.template.${template}.title`);
+        return <label key={template} title={t(`brain.template.${template}.description`)} data-label={label} aria-disabled={disabled || undefined} className="sr-tab relative cursor-pointer">
+          <input type="radio" name="consultation-template" value={template} checked={value === template} onChange={() => onChange(template)} className="sr-only" />
+          {label}
+        </label>;
+      })}
     </div>
   </fieldset>;
 }

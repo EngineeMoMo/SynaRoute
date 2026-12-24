@@ -52,10 +52,11 @@ describe("active proxy requests", () => {
   it("resets the preview, banners, configuration and requests together on client changes", () => {
     const page = read("src/pages/CategoryPage.tsx");
     expect(page).toContain("<ClientPage key={activeCategory}");
-    const panels = page.slice(page.indexOf("function ClientPage("), page.indexOf('{loading && sorted.length > 0'));
+    const panels = page.slice(page.indexOf("function ClientPage("), page.indexOf('{loading && sorted.length === 0'));
     expect(panels).not.toContain("key={activeCategory}");
     expect(panels).toContain("<ProxyStatusBar ");
-    expect(panels).toContain("<EnvConflictBanner ");
+    expect(panels).toContain("useEnvConflicts(");
+    expect(panels).toContain("<CategoryNotices ");
     expect(panels).toMatch(/isAgentCategory\(activeCategory\) && <AgentConfigPanel [^>]*category=\{activeCategory\}/);
     expect(panels).toMatch(/<ActiveRequestsPanel [^>]*category=\{activeCategory\}/);
   });
@@ -68,9 +69,11 @@ describe("active proxy requests", () => {
     const component = read("src/components/ActiveRequestsPanel.tsx");
     expect(component).toContain("ACTIVE_REQUESTS_POLL_MS");
     expect(component).toContain("ACTIVE_REQUESTS_IDLE_POLL_MS");
-    expect(component).toContain("const isExpanded = expanded ?? rows.length > 0;");
-    expect(component).toContain("isExpanded || rows.length > 0 ? ACTIVE_REQUESTS_POLL_MS : ACTIVE_REQUESTS_IDLE_POLL_MS;");
-    expect(component).not.toContain("setExpanded((previous) => previous ??");
+    expect(component).toContain("expanded || rows.length > 0 ? ACTIVE_REQUESTS_POLL_MS : ACTIVE_REQUESTS_IDLE_POLL_MS;");
+    // 列表只有点了才展开或收起：跟着请求自动开合会让下面的 Key 上下跳
+    expect(component).toContain("const [expanded, setExpanded] = useState(keepOpen);");
+    expect(component.match(/setExpanded\(/g)).toHaveLength(1);
+    expect(component).toContain("onClick={toggle} aria-expanded={expanded}");
     expect(component).toContain("feed.current.invalidate()");
     expect(component).toContain("api.listActiveRequests(category)");
     expect(component).toContain("<ConfirmDialog");

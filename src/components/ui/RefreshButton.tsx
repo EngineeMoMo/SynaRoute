@@ -67,14 +67,14 @@ export function RefreshButton({
 
   return (
     <Button
+      {...rest}
       variant={variant}
       size={size}
       onClick={() => void run()}
       disabled={busy || rest.disabled}
       aria-busy={busy}
-      {...rest}
     >
-      <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
+      <RefreshCw size={15} className={busy ? "animate-spin" : undefined} aria-hidden />
       {busy ? busyLabel : idleLabel}
     </Button>
   );

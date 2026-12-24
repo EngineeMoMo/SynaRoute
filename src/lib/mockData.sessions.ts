@@ -113,22 +113,22 @@ const ROWS: CodexSessionList["rows"] = [
   },
 ];
 
-export function mockCodexSessions(): CodexSessionList {
+export function mockCodexSessions(rows = ROWS): CodexSessionList {
   const current = "synaroute";
   return {
-    rows: ROWS,
+    rows,
     currentProvider: current,
     unreadable: 0,
     pathRejected: 0,
     stats: {
-      total: ROWS.length,
-      active: ROWS.filter((r) => !r.archived).length,
-      archived: ROWS.filter((r) => r.archived).length,
-      mismatched: ROWS.filter((r) => r.provider !== current).length,
+      total: rows.length,
+      active: rows.filter((r) => !r.archived).length,
+      archived: rows.filter((r) => r.archived).length,
+      mismatched: rows.filter((r) => r.provider !== current).length,
       dbPath: "C:\\Users\\demo\\.codex\\state_5.sqlite",
       // 与 total 的差额 = 会话库里没有记录的那些（这里是那条 fork 子会话）。
-      inDb: ROWS.length - 1,
-      modelGone: ROWS.filter((r) => r.modelUnserviceable).length,
+      inDb: rows.filter((r) => !r.forked).length,
+      modelGone: rows.filter((r) => r.modelUnserviceable).length,
     },
   };
 }

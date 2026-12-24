@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useStore } from "@/store";
+import { useT } from "@/lib/useT";
 import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 
 /**
@@ -10,6 +11,7 @@ import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 export function Toast() {
   const toast = useStore((s) => s.toast);
   const clearToast = useStore((s) => s.clearToast);
+  const t = useT();
 
   useEffect(() => {
     if (toast?.kind === "success") {
@@ -26,25 +28,20 @@ export function Toast() {
   return (
     <div className="pointer-events-none fixed bottom-5 left-1/2 z-[100] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2">
       <div
-        className={`pointer-events-auto flex items-start gap-3 rounded-card border bg-surface-overlay/95 px-4 py-3 text-sm shadow-elevated backdrop-blur-md ${
-          isError ? "border-danger/35" : "border-route/30"
+        className={`pointer-events-auto flex items-start gap-3 px-4 py-3 text-sm shadow-elevated ${
+          isError ? "bg-danger text-danger-foreground" : "bg-text-primary text-background"
         }`}
         role={isError ? "alert" : "status"}
       >
-        <span
-          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control ${
-            isError ? "bg-danger/12 text-danger" : "bg-route/12 text-route"
-          }`}
-        >
-          <Icon size={16} />
-        </span>
-        <span className="min-w-0 flex-1 break-words leading-relaxed text-text-primary">{toast.msg}</span>
+        <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 break-words leading-relaxed">{toast.msg}</span>
         <button
+          type="button"
           onClick={clearToast}
-          className="sr-icon-button h-7 w-7 shrink-0"
-          aria-label="close"
+          className="-mr-1 grid h-6 w-6 shrink-0 place-items-center opacity-80 hover:opacity-100 focus-visible:outline-current"
+          aria-label={t("common.close")}
         >
-          <X size={14} />
+          <X size={16} aria-hidden />
         </button>
       </div>
     </div>

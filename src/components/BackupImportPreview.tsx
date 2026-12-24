@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LegacyBackupWarning } from "@/components/LegacyBackupWarning";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { api } from "@/lib/bridge";
 import type { TFunc } from "@/lib/i18n";
 import type { ImportPreview, SanitizedBackupOutcome } from "@/types";
@@ -40,35 +41,27 @@ export function BackupImportPreview({
 
   return (
     <>
-      <div className="space-y-1 rounded-control bg-surface-elevated px-3 py-2">
-        <div className="break-all font-mono text-[11px] text-text-secondary">{path}</div>
-        <div className="text-[11px] text-text-secondary">
-          {preview.localConfig ? t("backup.localConfigInfo") : t("backup.fileInfo", { version: preview.appVersion, time: preview.exportedAt })}
-        </div>
-        <div className="text-xs text-text-primary">
+      <div className="space-y-1 text-xs leading-relaxed text-text-secondary">
+        <p className="break-all font-mono">{path}</p>
+        <p>{preview.localConfig ? t("backup.localConfigInfo") : t("backup.fileInfo", { version: preview.appVersion, time: preview.exportedAt })}</p>
+        <p className="text-sm text-text-primary">
           {t("backup.summary", {
             keys: preview.keyCount,
             vendors: preview.vendorCount,
             brain: preview.brainCount,
           })}
-        </div>
-        <div className="text-[11px] text-text-secondary">
-          {preview.hasSecrets ? t("backup.hasSecrets") : t("backup.noSecrets")}
-        </div>
+        </p>
+        <p>{preview.hasSecrets ? t("backup.hasSecrets") : t("backup.noSecrets")}</p>
       </div>
-      {preview.localConfig && (
-        <div role="note" className="rounded-control bg-info/10 px-3 py-2 text-xs leading-relaxed text-text-secondary">
-          {t("backup.localConfigHint")}
-        </div>
-      )}
+      {preview.localConfig && <InlineAlert>{t("backup.localConfigHint")}</InlineAlert>}
       {preview.unauthenticatedSecrets && (
-        <div role="alert" className="space-y-2 rounded-control border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+        <InlineAlert tone="warning" role="alert">
           <p>{t("backup.unauthenticatedWarning")}</p>
-          <label className="flex items-start gap-2">
-            <input type="checkbox" checked={legacyConsent} disabled={busy || !onLegacyConsent} onChange={(event) => onLegacyConsent?.(event.target.checked)} />
+          <label className="mt-2 flex items-start gap-2 font-bold">
+            <input type="checkbox" className="mt-[3px]" checked={legacyConsent} disabled={busy || !onLegacyConsent} onChange={(event) => onLegacyConsent?.(event.target.checked)} />
             {t("backup.legacyConsent")}
           </label>
-        </div>
+        </InlineAlert>
       )}
       <LegacyBackupWarning
         count={preview.plaintextBalanceTokens}
@@ -77,15 +70,11 @@ export function BackupImportPreview({
         t={t}
       />
       {sanitized && (
-        <div role="status" className="break-all rounded-control bg-info/10 px-3 py-2 text-[11px] leading-relaxed text-text-secondary">
+        <InlineAlert tone="success" role="status" className="break-all">
           {t("backup.sanitizedDone", { n: sanitized.removedTokens, path: sanitized.path })}
-        </div>
+        </InlineAlert>
       )}
-      {error && (
-        <div role="alert" className="whitespace-pre-line rounded-control bg-danger/10 px-3 py-2 text-xs leading-relaxed text-danger">
-          {error}
-        </div>
-      )}
+      {error && <InlineAlert tone="danger" role="alert" className="whitespace-pre-line">{error}</InlineAlert>}
     </>
   );
 }

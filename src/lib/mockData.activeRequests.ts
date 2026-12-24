@@ -1,5 +1,6 @@
 import type { ActiveRequest, RequestStopResult } from "./activeRequests";
 import type { CategoryType } from "@/types";
+import { SHOWCASE, showcaseActiveRequests } from "./mockData.showcase";
 
 /** Dev-only fixture, opt-in with ?activeRequests=1. Vite replaces mockData in production. */
 export function createActiveRequestsMock() {
@@ -8,6 +9,7 @@ export function createActiveRequestsMock() {
   const started = Date.now();
   return {
     listActiveRequests(categoryId: CategoryType): ActiveRequest[] {
+      if (SHOWCASE) return showcaseActiveRequests(categoryId);
       if (!enabled) return [];
       const elapsed = Date.now() - started;
       return (["receiving", "queued"] as const).map((phase, index): ActiveRequest => ({

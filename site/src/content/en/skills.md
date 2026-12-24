@@ -1,4 +1,4 @@
-# Skills management and Claude Desktop
+# Skills and Claude Desktop
 
 SynaRoute keeps one managed copy of each Skill, then syncs it to the local Skills folders for Claude CLI and Codex according to the switches you enable. Claude Desktop manages Skills through your Claude account, so it follows a different workflow.
 

@@ -1,9 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
+import { useModalLayer } from "@/lib/useModalLayer";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DialogFooter, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
+import { Field } from "@/components/ui/Field";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import { Meta } from "@/components/ui/Meta";
+import { Section } from "@/components/ui/Section";
+import { ToggleRow } from "@/components/ToggleRow";
+import { BalanceTokenInput } from "@/components/BalanceTokenInput";
+import { ContextWindowInput } from "@/components/ContextWindowInput";
 import { BrandIcon } from "@/components/BrandIcon";
 import { BrandPickerDialog, BrandPickerTrigger } from "@/components/BrandPickerDialog";
 import { SaveErrorDialog } from "@/components/SaveErrorDialog";
@@ -24,19 +34,19 @@ import type {
   ProviderKey,
   Protocol,
 } from "@/types";
-import {
-  type TokenUnit,
-  tokensFromAmount,
-  preferredUnit,
-  amountForUnit,
-} from "@/lib/tokenUnit";
 import { balanceFingerprint, formatBalanceAmount } from "@/lib/balance";
-import { X, RefreshCw, Plus, Download, AlertTriangle, Wallet, ChevronRight } from "lucide-react";
+import { checkCustomHeaders } from "@/lib/reservedHeaders";
+import { X, RefreshCw, Plus } from "lucide-react";
+
+/** 编辑器里有没保存的内容时，想离开的一方先把动作交给它：用户确认放弃后才执行。 */
+export type LeaveGuard = MutableRefObject<((proceed: () => void) => void) | null>;
 
 interface KeyEditorProps {
   category: CategoryType;
   initial: ProviderKey | null; // null = 新增
   onClose: () => void;
+  /** 命令面板能在编辑器开着时切页或换一条 Key，那条路径不经过本组件的关闭按钮。 */
+  leaveGuard?: LeaveGuard;
   /** 保存成功时回调（带后端回填 uuid 的那条 Key）。与 onClose 分开，因为 onClose 在取消时也会触发 */
   onSaved?: (saved: ProviderKey) => void;
 }
@@ -81,8 +91,8 @@ const BALANCE_TEMPLATES: Record<string, { url: string; method: string; auth: str
   official: { url: "{{baseUrl}}/v1/organizations/me", method: "GET", auth: "x-api-key" },
 };
 
-/** 模板按钮的顺序与文案 key。「自动」在最前：它是默认值，也是绝大多数用户唯一需要的一项。 */
-const BALANCE_TEMPLATE_ORDER = ["auto", "custom", "relay", "generic", "newapi", "deepseek", "official"] as const;
+/** 模板的顺序与文案 key。「自动」在最前：它是默认值，也是绝大多数用户唯一需要的一项。 */
+const BALANCE_TEMPLATE_ORDER = ["auto", "relay", "generic", "newapi", "deepseek", "official", "custom"] as const;
 
 /**
  * 新建 Key 时的余额查询初值：默认**关闭**，但用「自动」模板（url/auth 留空）。
@@ -128,7 +138,7 @@ function defaultBalanceQuery(): BalanceQuery {
 }
 
 /** 新增/编辑 Key 抽屉面板（FR-002/004/005/006） */
-export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProps) {
+export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: KeyEditorProps) {
   const keyCategory = initial?.categoryId ?? category;
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -193,10 +203,10 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
   const [balance, setBalance] = useState<BalanceQuery>(
     () => initial?.balanceQuery ?? defaultBalanceQuery(),
   );
-  const [balanceOpen, setBalanceOpen] = useState(!!initial?.balanceQuery?.enabled);
   // 「测试查询」的结果。null = 还没测过；测过就把成功值或失败原因如实显示出来。
   const [balanceProbe, setBalanceProbe] = useState<BalanceResult | null>(null);
   const [probing, setProbing] = useState(false);
+  const [overrideOpen] = useState(!!initial?.balanceQuery?.baseUrlOverride);
   // 计费倍率（如 "0.3" = 官方价三折）。存字符串，避免 0.1+0.2 那类浮点显示。
   const [costMultiplier, setCostMultiplier] = useState(initial?.costMultiplier ?? "");
   const [budget, setBudget] = useState(initial?.budgetUsd != null ? String(initial.budgetUsd) : "");
@@ -210,6 +220,9 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
   const [invalidContextModels, setInvalidContextModels] = useState<Set<string>>(() => new Set());
   // 手动加模型输入框（不用原生 prompt()：WebView2 里行为不可靠）
   const [manualModel, setManualModel] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  /** 等用户确认「放弃修改」的那个动作（关闭、切页、换一条 Key）。 */
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
 
   const draftId = initial?.id ?? `k_new`;
 
@@ -420,6 +433,7 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
       setPersistedId(saved.id);
       const keyId = saved.id;
       if (secret && !secretLoadedFromVault) await api.saveSecret(keyId, secret);
+      savedSnapshot.current = snapshot; // 表单已随这次测试落盘，此刻关闭不会丢东西
       // force=true 跳过缓存，确保「测试查询」总是查询上游最新值
       const result = await api.queryKeyBalance(keyId, true);
       setBalanceProbe(result);
@@ -531,6 +545,23 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
     icon,
   });
 
+  // 与打开时（或上次随「测试查询」落盘时）的内容比对，判断有没有没保存的修改。
+  // 从密钥库读出来显示的密钥不算修改；手动模型框里打了一半的名字算。
+  const snapshot = JSON.stringify([{ ...buildDraftKey(), id: "" }, secretLoadedFromVault ? "" : secret, manualModel.trim()]);
+  const savedSnapshot = useRef(snapshot);
+  const dirty = snapshot !== savedSnapshot.current;
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setLeaving(() => onClose);
+    else onClose();
+  };
+  useModalLayer(panel, requestClose);
+  useLayoutEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = dirty ? (proceed) => setLeaving(() => proceed) : null;
+    return () => { leaveGuard.current = null; };
+  }, [leaveGuard, dirty]);
+
   /**
    * 桌面端对外模型名的**即时**体检（UX#4），给 `ModelMappingSection` 用。
    *
@@ -606,172 +637,148 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
     }
   };
 
+  const headerCheck = checkCustomHeaders(headersJson);
+
   return (
     <div
       className="sr-overlay fixed inset-0 z-50 flex justify-end"
       onMouseDown={(e) => {
-        // 仅当在遮罩上真正按下并松开（纯点击外部）才关闭，避免框内拖选文字松手落到遮罩误关
-        if (e.target === e.currentTarget) onClose();
+        // 只认在遮罩上按下：框内拖选文字、松手落到遮罩不能误关。
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        requestClose();
       }}
     >
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex h-full w-[min(560px,100vw)] flex-col border-l border-border-strong/60 bg-surface-elevated shadow-elevated"
+        className="flex h-full w-[min(560px,100vw)] flex-col border-l border-border-strong bg-surface-overlay shadow-elevated"
       >
-
-        {/* 头 */}
-        <div className="flex items-center justify-between border-b border-border/80 px-5 py-4">
-          <h2 id={titleId} className="text-base font-semibold text-text-primary">
+        <DialogHeader className="border-b border-border pb-3">
+          <h2 id={titleId} className={dialogTitle}>
             {isNew ? t("editor.titleNew") : t("editor.titleEdit")}
           </h2>
-          <IconButton variant="ghost" label={t("common.close")} onClick={onClose} className="h-8 w-8" icon={<X size={18} />} />
-        </div>
+          <IconButton variant="ghost" label={t("common.close")} onClick={requestClose} disabled={saving} icon={<X size={18} />} />
+        </DialogHeader>
 
-        {/* 表单体 */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {isNew && (
-            <div className="rounded-control bg-info/10 px-3 py-2 text-[11px] leading-relaxed text-text-secondary">
-              {t("editor.newKeyHint")}
-            </div>
-          )}
-          <Field label={t("editor.name")}>
-            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("editor.namePlaceholder")} />
-          </Field>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
+          <div className="space-y-4 pb-6">
+            <Field label={t("editor.name")}>
+              <input data-autofocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("editor.namePlaceholder")} />
+            </Field>
 
-          <div className="flex gap-3">
-            <Field label={t("editor.vendor")} className="flex-1">
-              <div className="flex items-center gap-2">
-                <BrandIcon
-                  hint={vendor}
-                  fallbackLabel={name || vendor}
-                  iconUrl={icon ?? selectedVendor?.icon}
-                  size={28}
-                />
-                <select className={inputCls} value={vendor} onChange={(e) => handleVendorChange(e.target.value)}>
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                  {vendorMissing && <option value={vendor}>{vendor}</option>}
+            <div className="grid grid-cols-[minmax(0,1fr)_12rem] gap-3">
+              <Field label={t("editor.vendor")}>
+                <div className="flex items-center gap-2">
+                  <BrandIcon
+                    hint={vendor}
+                    fallbackLabel={name || vendor}
+                    iconUrl={icon ?? selectedVendor?.icon}
+                    size={28}
+                  />
+                  <select aria-label={t("editor.vendor")} className={inputCls} value={vendor} onChange={(e) => handleVendorChange(e.target.value)}>
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>{v.name}</option>
+                    ))}
+                    {vendorMissing && <option value={vendor}>{vendor}</option>}
+                  </select>
+                </div>
+              </Field>
+              <Field label={t("editor.protocol")}>
+                <select
+                  className={inputCls}
+                  value={protocol}
+                  onChange={(e) => {
+                    // 记住用户亲自动过：此后 baseUrl 推断只提示、不再覆盖他的选择。
+                    setProtocolTouched(true);
+                    setProtocol(e.target.value as Protocol);
+                  }}
+                >
+                  <option value="anthropic">Anthropic</option>
+                  <option value="openai_chat">OpenAI Chat</option>
+                  <option value="openai_responses">OpenAI Responses</option>
                 </select>
-              </div>
-            </Field>
-            <Field label={t("editor.protocol")} className="w-48">
-              <select
-                className={inputCls}
-                value={protocol}
-                onChange={(e) => {
-                  // 记住用户亲自动过：此后 baseUrl 推断只提示、不再覆盖他的选择。
-                  setProtocolTouched(true);
-                  setProtocol(e.target.value as Protocol);
-                }}
-              >
-                <option value="anthropic">Anthropic</option>
-                <option value="openai_chat">OpenAI Chat</option>
-                <option value="openai_responses">OpenAI Responses</option>
-              </select>
-            </Field>
-          </div>
-
-          {/* 图标预设**自成一行、占满宽度**。
-              放在「厂商 / 协议」那一行的左列里过不去：那一行是 `flex gap-3`，左列 `flex-1`、
-              右列是固定 `w-48` 的协议下拉。触发器被框在左列宽度内，而右列下方没东西可填
-              → 触发器右边空出一块（真机报障「厂商后面没有自适应」）。
-              挪出来之后触发器的 `w-full` 才真的等于抽屉宽度，那块空白随之消失。
-
-              图标写的是**这条 Key 自己的 `icon`**，不写厂商。原设计写厂商，被真机否掉了：
-              绝大多数中转站 Key 选的厂商就是内置的「自定义」，而内置厂商只读 →
-              界面显示「图标不可修改」，而这恰恰是最需要选图标的场景（真机原话：
-              「自定义时是需要能选预设图标，你设置的不能更改 不对」）。
-              另一层理由：「自定义」下会挂很多条指向不同站点的 Key，把图标记在那个共享厂商上，
-              改一条会连带改掉其余全部。故任何厂商下都可选，选中值只作用于当前这条 Key。
-
-              挑选器走**弹窗**而不是内联展开：内联那版把整行撑到 ~200px 高，
-              32 个品牌的目录（搜索 + 分组 + 滚动）与旁边的单选下拉不是同一个量级。
-              详见 BrandPickerDialog。 */}
-          <Field label={t("editor.iconPresetLabel")}>
-            <BrandPickerTrigger
-              value={icon}
-              vendorHint={vendor}
-              fallbackLabel={name || vendor}
-              onOpen={() => setIconPickerOpen(true)}
-            />
-          </Field>
-
-          {/* 推断结果与当前选择不一致 → 提示 + 一键采纳。不强改，因为用户可能确实知道
-              自己在做什么（例如中转商把 Anthropic 协议挂在 /v1 这种非标准路径下）。 */}
-          {protocolHint && (
-            <div className="flex items-center gap-2 rounded-control bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
-              <AlertTriangle size={12} className="shrink-0" />
-              <span className="flex-1">
-                {t("editor.protocolMismatch", { guess: PROTOCOL_LABEL[protocolHint] })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setProtocol(protocolHint)}
-                className="shrink-0 rounded border border-warning/40 px-1.5 py-0.5 font-medium hover:bg-warning/20"
-              >
-                {t("editor.protocolAdopt")}
-              </button>
+              </Field>
             </div>
-          )}
 
-          <Field label={t("editor.baseUrl")}>
-            {/* 失焦时按 URL 推断协议（UX#3）：协议选错是新手最易踩、症状最难懂的坑
-                （填 OpenAI 兼容中转商却留着默认 anthropic → 每次转发 400，界面看着全对）。
-                只在用户没亲自动过协议下拉时才自动改，动过就只提示不覆盖。 */}
-            <input
-              className={`${inputCls} font-mono`}
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              onBlur={handleBaseUrlBlur}
-              placeholder={t("editor.baseUrlPlaceholder")}
-            />
-          </Field>
+            {/* 图标预设**自成一行、占满宽度**：放在「厂商 / 协议」那一行的左列里时，右列下方没东西可填，
+                触发器右边会空出一块（真机报障「厂商后面没有自适应」）。
 
-          <Field label={initial?.hasSecret ? t("editor.apiKeyConfigured") : t("editor.apiKey")}>
-            <KeyCredentialInput
-              initial={initial}
-              persistedId={persistedId}
-              value={credential}
-              className={inputCls}
-              onChange={setCredential}
-              onError={setError}
-            />
-          </Field>
+                图标写的是**这条 Key 自己的 `icon`**，不写厂商。原设计写厂商，被真机否掉了：
+                绝大多数中转站 Key 选的厂商就是内置的「自定义」，而内置厂商只读 →
+                界面显示「图标不可修改」，而这恰恰是最需要选图标的场景（真机原话：
+                「自定义时是需要能选预设图标，你设置的不能更改 不对」）。
+                另一层理由：「自定义」下会挂很多条指向不同站点的 Key，把图标记在那个共享厂商上，
+                改一条会连带改掉其余全部。故任何厂商下都可选，选中值只作用于当前这条 Key。
 
-          {/* 参数 */}
-          <div className="flex gap-3">
-            <Field label={t("editor.temperature")} className="flex-1">
-              <input type="number" step={0.1} min={0} max={2} placeholder="1.0" className={inputCls} value={temperature} onChange={(e) => setTemperature(e.target.value === "" ? "" : Number(e.target.value))} />
+                挑选器走**弹窗**而不是内联展开，理由见 BrandPickerDialog。 */}
+            <Field label={t("editor.iconPresetLabel")}>
+              <BrandPickerTrigger
+                value={icon}
+                vendorHint={vendor}
+                fallbackLabel={name || vendor}
+                onOpen={() => setIconPickerOpen(true)}
+              />
             </Field>
-            <Field label={t("editor.reqTimeout")} className="flex-1">
+
+            <Field label={t("editor.baseUrl")}>
+              {/* 失焦时按 URL 推断协议（UX#3）：协议选错是新手最易踩、症状最难懂的坑
+                  （填 OpenAI 兼容中转商却留着默认 anthropic → 每次转发 400，界面看着全对）。
+                  只在用户没亲自动过协议下拉时才自动改，动过就只提示不覆盖。 */}
               <input
-                type="number"
-                min={1000}
-                step={1000}
-                placeholder="30000"
-                title={t("editor.reqTimeoutHint")}
+                className={monoInputCls}
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                onBlur={handleBaseUrlBlur}
+                placeholder={t("editor.baseUrlPlaceholder")}
+              />
+            </Field>
+
+            {/* 推断结果与当前选择不一致 → 提示 + 一键采纳。不强改，因为用户可能确实知道
+                自己在做什么（例如中转商把 Anthropic 协议挂在 /v1 这种非标准路径下）。 */}
+            {protocolHint && (
+              <InlineAlert
+                tone="warning"
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={() => setProtocol(protocolHint)}>
+                    {t("editor.protocolAdopt", { guess: PROTOCOL_LABEL[protocolHint] })}
+                  </Button>
+                }
+              >
+                {t("editor.protocolMismatch", { guess: PROTOCOL_LABEL[protocolHint] })}
+              </InlineAlert>
+            )}
+
+            <Field label={initial?.hasSecret ? t("editor.apiKeyConfigured") : t("editor.apiKey")}>
+              <KeyCredentialInput
+                initial={initial}
+                persistedId={persistedId}
+                value={credential}
                 className={inputCls}
-                value={timeoutMs}
-                onChange={(e) => setTimeoutMs(e.target.value === "" ? "" : Number(e.target.value))}
+                onChange={setCredential}
+                onError={setError}
               />
             </Field>
           </div>
 
-          {/* 模型拉取 */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-text-secondary">{t("editor.modelList")}</span>
-              <Button size="sm" variant="ghost" onClick={handleFetchModels} disabled={fetching}>
-                <RefreshCw size={13} className={fetching ? "animate-spin" : ""} /> {t("editor.fetch")}
+          <Section
+            wide
+            title={t("editor.modelList")}
+            className="space-y-2"
+            actions={
+              <Button type="button" size="sm" variant="outline" onClick={handleFetchModels} disabled={fetching}>
+                {fetching && <RefreshCw size={14} className="animate-spin" aria-hidden="true" />}
+                {t("editor.fetch")}
               </Button>
-            </div>
+            }
+          >
             {/* 手动加模型：就地输入框 + 回车/按钮添加（不用原生 prompt） */}
-            <div className="mb-1.5 flex gap-1.5">
+            <div className="flex gap-2">
               <input
-                className={`${inputCls} font-mono`}
+                aria-label={t("editor.modelManualPlaceholder")}
+                className={monoInputCls}
                 placeholder={t("editor.modelManualPlaceholder")}
                 value={manualModel}
                 onChange={(e) => setManualModel(e.target.value)}
@@ -782,36 +789,32 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
                   }
                 }}
               />
-              <Button size="sm" variant="secondary" onClick={addManualModel} disabled={!manualModel.trim()}>
-                <Plus size={13} /> {t("common.add")}
+              <Button type="button" variant="outline" className="shrink-0" onClick={addManualModel} disabled={!manualModel.trim()}>
+                {t("common.add")}
               </Button>
             </div>
             {/* 上游不暴露 /v1/models 时，从当前厂商内置预设一键导入（参考 cc-switch 的 modelCatalog） */}
             {presetModels.length > 0 && (
-              <div className="mb-1.5">
-                <Button size="sm" variant="ghost" onClick={importPresetModels}>
-                  <Download size={13} /> {t("editor.importPreset", { n: String(presetModels.length) })}
-                </Button>
-              </div>
+              <Button type="button" size="sm" variant="ghost" className="-ml-3" onClick={importPresetModels}>
+                <Plus size={14} aria-hidden="true" />
+                {t("editor.importPreset", { n: String(presetModels.length) })}
+              </Button>
             )}
-            <div className="space-y-0.5 rounded-control border border-border bg-surface/60 p-2">
-              {models.length === 0 ? (
-                <span className="text-xs text-text-muted">{t("editor.noModels")}</span>
-              ) : (
-                models.map((m) => (
-                  <div key={m.realName} className="flex items-center gap-2 rounded-control px-1 py-1 hover:bg-surface-hover">
+            {models.length === 0 ? (
+              <p className="text-xs text-text-secondary">{t("editor.noModels")}</p>
+            ) : (
+              <ul className="sr-rows">
+                {models.map((m) => (
+                  <li key={m.realName} className="flex items-center gap-2 py-1">
                     <BrandIcon hint={vendor === "custom" ? m.realName : vendor} fallbackLabel={m.realName} size={20} />
-                    <span className={`flex-1 truncate font-mono text-xs ${m.source === "manual" ? "text-text-secondary" : "text-text-primary"}`}>
+                    <span title={m.realName} className="min-w-0 flex-1 truncate font-mono text-xs">
                       {m.realName}
                     </span>
                     {/* 填了 ≥1M 窗口即会自动启用 1M 上下文（代理按落点模型补 anthropic-beta 头）。
-                        给个可见徽标，避免又出现「配了但不知道生没生效」。 */}
+                        写出来，避免又出现「配了但不知道生没生效」。 */}
                     {(m.contextWindow ?? 0) >= 1_000_000 && (
-                      <span
-                        className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-                        title={t("editor.oneMHint")}
-                      >
-                        1M
+                      <span className="shrink-0 text-xs text-text-secondary" title={t("editor.oneMHint")}>
+                        {t("editor.oneM")}
                       </span>
                     )}
                     <ContextWindowInput
@@ -845,7 +848,11 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
                            删字段等于替用户抹掉他调过的配置；
                         ② 万一某个私有模型名的自动值不对，导入/编辑配置文件仍是条出路。
                         即「不再展示」而非「不再支持」。 */}
-                    <button
+                    <IconButton
+                      variant="ghost"
+                      className="h-7 w-7 shrink-0"
+                      label={t("common.remove")}
+                      title={t("common.remove")}
                       onClick={() => {
                         setModels(models.filter((x) => x.realName !== m.realName));
                         setInvalidContextModels((prev) => {
@@ -856,16 +863,13 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
                           return next;
                         });
                       }}
-                      className="shrink-0 rounded p-1 text-text-muted hover:text-danger"
-                      title={t("common.remove")}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+                      icon={<X size={14} aria-hidden="true" />}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
 
           <ModelMappingSection
             category={keyCategory}
@@ -878,355 +882,313 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
           />
 
           {/* 默认兜底模型（选填）：故障转移到本 Key 时，请求模型既无映射、本 Key 又不支持，则改用它。 */}
-          <Field label={t("editor.defaultModel")}>
+          <Section wide title={t("editor.defaultModel")} className="space-y-3">
             <Combobox
-              className={`${inputCls} font-mono`}
+              ariaLabel={t("editor.defaultModel")}
+              className={monoInputCls}
               value={defaultModel}
               options={models.map((m) => m.realName)}
               placeholder={t("editor.defaultModelPlaceholder")}
               emptyHint={t("editor.comboNoModels")}
               onChange={setDefaultModel}
             />
-            <p className="mt-1 text-[11px] leading-relaxed text-text-muted">{t("editor.defaultModelHint")}</p>
+            <p className="text-xs leading-relaxed text-text-secondary">{t("editor.defaultModelHint")}</p>
             {/* 允许把「点名的模型」也兜底改写掉。默认关 = 保持「宁可报错也不悄悄换模型」的保护。
                 紧贴兜底模型放：这个开关决定的正是上面那个兜底在何时生效，隔开会让两者看不出关系。 */}
-            <label className="mt-2 flex cursor-pointer items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-0.5 shrink-0"
-                checked={allowNamedFallback}
-                onChange={(e) => setAllowNamedFallback(e.target.checked)}
-              />
-              <span className="text-[11px] leading-relaxed">
-                <span className="text-text">{t("editor.allowNamedFallback")}</span>
-                <span className="mt-0.5 block text-text-muted">{t("editor.allowNamedFallbackHint")}</span>
-              </span>
-            </label>
-          </Field>
+            <ToggleRow
+              title={t("editor.allowNamedFallback")}
+              desc={t("editor.allowNamedFallbackHint")}
+              checked={allowNamedFallback}
+              onChange={setAllowNamedFallback}
+            />
+          </Section>
 
-          {/* ---- 余额查询与计费（第④批）----
-              默认折叠：绝大多数用户不会配它，展开着会让本已很长的抽屉更难扫读。
-              标题行常驻显示「已启用 / 未启用」，折叠状态下也能看出配没配。 */}
-          <div className="rounded-control border border-border bg-surface/60">
-            <button
-              type="button"
-              onClick={() => setBalanceOpen((v) => !v)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left"
-            >
-              <Wallet size={14} className="shrink-0 text-text-secondary" />
-              <span className="flex-1 text-xs font-medium text-text-secondary">
-                {t("balance.sectionTitle")}
-              </span>
-              {balance.enabled && (
-                <span className="shrink-0 rounded-full bg-success/12 px-1.5 py-0.5 text-[10px] text-success">
-                  {t("balance.on")}
-                </span>
-              )}
-              <ChevronRight
-                size={14}
-                className={`shrink-0 text-text-muted transition-transform ${balanceOpen ? "rotate-90" : ""}`}
-              />
-            </button>
+          <EditorFold
+            title={t("editor.requestParams")}
+            notes={[
+              typeof temperature === "number" && t("editor.sumTemperature", { n: String(temperature) }),
+              typeof timeoutMs === "number" && t("editor.sumTimeout", { n: String(timeoutMs) }),
+              headerCheck.kind === "ok" && t("customHeaders.ok", { n: String(headerCheck.count) }),
+            ]}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("editor.temperature")} hint={t("editor.temperatureHint")}>
+                <input type="number" step={0.1} min={0} max={2} placeholder="1.0" className={inputCls} value={temperature} onChange={(e) => setTemperature(e.target.value === "" ? "" : Number(e.target.value))} />
+              </Field>
+              <Field label={t("editor.reqTimeout")} hint={t("editor.reqTimeoutHint")}>
+                <input
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  placeholder="30000"
+                  className={inputCls}
+                  value={timeoutMs}
+                  onChange={(e) => setTimeoutMs(e.target.value === "" ? "" : Number(e.target.value))}
+                />
+              </Field>
+            </div>
+            <CustomHeadersField value={headersJson} onChange={setHeadersJson} t={t} />
+          </EditorFold>
 
-            {balanceOpen && (
-              <div className="space-y-3 border-t border-border px-3 py-3">
-                {/* 总开关 */}
-                <label className="flex cursor-pointer items-start gap-2">
+          <EditorFold title={t("balance.sectionTitle")} notes={[balance.enabled && t("balance.on")]}>
+            <ToggleRow
+              title={t("balance.enable")}
+              desc={t("balance.enableHint")}
+              checked={balance.enabled}
+              onChange={(enabled) => {
+                setBalance((b) => ({ ...b, enabled }));
+                setBalanceProbe(null);
+              }}
+            />
+
+            {balance.enabled && (
+              <>
+                <Field label={t("balance.template")}>
+                  <select
+                    className={inputCls}
+                    // 从别处导入的配置可能带着这里没有的模板名，按「自定义」显示。
+                    value={BALANCE_TEMPLATE_ORDER.find((tpl) => tpl === balance.template) ?? "custom"}
+                    onChange={(e) => applyBalanceTemplate(e.target.value)}
+                  >
+                    {BALANCE_TEMPLATE_ORDER.map((tpl) => (
+                      <option key={tpl} value={tpl}>{t(`balance.tpl.${tpl}`)}</option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label={t("balance.url")} hint={t("balance.urlHint")}>
                   <input
-                    type="checkbox"
-                    checked={balance.enabled}
+                    className={monoInputCls}
+                    value={balance.url}
+                    // 留空 = 自动识别，故 placeholder 要说明这件事，
+                    // 而不是给一个看起来「应该填这个」的示例路径。
+                    placeholder={t("balance.urlAutoPlaceholder")}
                     onChange={(e) => {
-                      setBalance((b) => ({ ...b, enabled: e.target.checked }));
+                      // 用户手改地址即视为自定义：模板跟着走，
+                      // 否则会出现「模板写着通用、地址却不是它」的错配。
+                      // 清空回退到 auto —— 与后端「见空即自动识别」一致。
+                      const next = e.target.value;
+                      setBalance((b) => ({
+                        ...b,
+                        url: next,
+                        template: next.trim() === "" ? "auto" : "custom",
+                      }));
                       setBalanceProbe(null);
                     }}
-                    className="mt-0.5"
                   />
-                  <span className="text-xs text-text-primary">
-                    {t("balance.enable")}
-                    <span className="mt-0.5 block text-[11px] leading-relaxed text-text-muted">
-                      {t("balance.enableHint")}
-                    </span>
-                  </span>
-                </label>
+                </Field>
 
-                {balance.enabled && (
-                  <>
-                    {/* 预设模板 */}
-                    <Field label={t("balance.template")}>
-                      <div className="flex flex-wrap gap-1.5">
-                        {BALANCE_TEMPLATE_ORDER.map((tpl) => (
-                          <button
-                            key={tpl}
-                            type="button"
-                            onClick={() => applyBalanceTemplate(tpl)}
-                            className={`rounded-control border px-2 py-1 text-[11px] transition-colors ${
-                              balance.template === tpl
-                                ? "border-route/30 bg-route/12 text-route"
-                                : "border-border text-text-secondary hover:border-border-strong hover:bg-surface-hover"
-                            }`}
-                          >
-                            {t(`balance.tpl.${tpl}`)}
-                          </button>
-                        ))}
-                      </div>
-                    </Field>
+                {/* 请求方法 + 认证方式 + 超时。
+                    `method` 此前**没有 UI 入口**：后端 `balance.rs` 明确支持 GET/POST
+                    （其余方法报「不支持的请求方法」），而 5 个预设模板全是 GET ——
+                    于是需要 POST 的余额端点在界面上根本配不出来，用户只能看着
+                    「自定义」模板却改不了方法。 */}
+                <div className="grid grid-cols-3 gap-3">
+                  <Field label={t("balance.method")}>
+                    <select
+                      className={inputCls}
+                      value={balance.method || "GET"}
+                      onChange={(e) => {
+                        // method 是模板定义字段（BALANCE_TEMPLATES 的三元组之一）：
+                        // 手改即视为自定义、并清掉旧探测结果 —— 与 URL 输入框同一原则，
+                        // 否则模板停在「通用」而实际已是 POST，旧的成功结果框还挂着，
+                        // 看起来像改后的配置已验证通过（实际验证的是改前的）。
+                        setBalance((b) => ({ ...b, method: e.target.value, template: "custom" }));
+                        setBalanceProbe(null);
+                      }}
+                    >
+                      {/* 只列后端真正支持的两个：多列一个就是「填了报错」 */}
+                      <option value="GET">GET</option>
+                      <option value="POST">POST</option>
+                    </select>
+                  </Field>
+                  <Field label={t("balance.auth")}>
+                    <select
+                      className={inputCls}
+                      // auto 态下 balance.auth 是空串（后端据此走自动识别）。
+                      // 空串映射到「自动」选项，否则 <select> 会渲染成空白/落到第一项，
+                      // 让用户误以为认证方式是 Bearer（本轮把默认 auth 改空后引入的 bug）。
+                      value={balance.auth || "auto"}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        // 选「自动」= 清空 auth 回到自动识别；其余值是用户显式指定 → custom。
+                        if (v === "auto") {
+                          setBalance((b) => ({ ...b, auth: "", template: b.url.trim() === "" ? "auto" : "custom" }));
+                        } else {
+                          setBalance((b) => ({ ...b, auth: v, template: "custom" }));
+                        }
+                        setBalanceProbe(null);
+                      }}
+                    >
+                      <option value="auto">{t("balance.authAuto")}</option>
+                      <option value="bearer">Bearer</option>
+                      <option value="x-api-key">x-api-key</option>
+                      <option value="access-token">Access Token</option>
+                      <option value="none">{t("balance.authNone")}</option>
+                    </select>
+                  </Field>
+                  <Field label={t("balance.timeout")}>
+                    <input
+                      type="number"
+                      min={1}
+                      className={inputCls}
+                      value={balance.timeoutSecs}
+                      onChange={(e) =>
+                        setBalance((b) => ({ ...b, timeoutSecs: Number(e.target.value) || 10 }))
+                      }
+                    />
+                  </Field>
+                </div>
 
-                    {/* 请求地址 */}
-                    <Field label={t("balance.url")}>
-                      <input
-                        className={`${inputCls} font-mono`}
-                        value={balance.url}
-                        // 留空 = 自动识别，故 placeholder 要说明这件事，
-                        // 而不是给一个看起来「应该填这个」的示例路径。
-                        placeholder={t("balance.urlAutoPlaceholder")}
-                        onChange={(e) => {
-                          // 用户手改地址即视为自定义：模板高亮跟着走，
-                          // 否则会出现「高亮在通用模板、地址却不是它」的错配。
-                          // 清空回退到 auto —— 与后端「见空即自动识别」一致。
-                          const next = e.target.value;
-                          setBalance((b) => ({
-                            ...b,
-                            url: next,
-                            template: next.trim() === "" ? "auto" : "custom",
-                          }));
-                          setBalanceProbe(null);
-                        }}
-                      />
-                      <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                        {t("balance.urlHint")}
-                      </p>
-                    </Field>
-
-                    {/* 请求方法 + 认证方式 + 超时。
-                        `method` 此前**没有 UI 入口**：后端 `balance.rs` 明确支持 GET/POST
-                        （其余方法报「不支持的请求方法」），而 5 个预设模板全是 GET ——
-                        于是需要 POST 的余额端点在界面上根本配不出来，用户只能看着
-                        「自定义」模板却改不了方法。 */}
-                    <div className="grid grid-cols-3 gap-2">
-                      <Field label={t("balance.method")}>
-                        <select
-                          className={inputCls}
-                          value={balance.method || "GET"}
-                          onChange={(e) => {
-                            // method 是模板定义字段（BALANCE_TEMPLATES 的三元组之一）：
-                            // 手改即视为自定义、并清掉旧探测结果 —— 与 URL 输入框同一原则，
-                            // 否则高亮停在「通用」而实际已是 POST，旧的成功结果框还挂着，
-                            // 看起来像改后的配置已验证通过（实际验证的是改前的）。
-                            setBalance((b) => ({ ...b, method: e.target.value, template: "custom" }));
-                            setBalanceProbe(null);
-                          }}
-                        >
-                          {/* 只列后端真正支持的两个：多列一个就是「填了报错」 */}
-                          <option value="GET">GET</option>
-                          <option value="POST">POST</option>
-                        </select>
+                {/* Access Token / 用户 id：只在选了 access-token 认证时才出现。
+                    NewAPI 类面板认的是面板登录态而非 API Key，两个都得填；
+                    其它认证方式下这两格无意义，显示出来只会让人以为漏填了东西。 */}
+                {balance.auth === "access-token" && (
+                  <div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label={t("balance.accessToken")}>
+                        <BalanceTokenInput
+                          className={monoInputCls}
+                          value={balance.accessToken} reference={balance.accessTokenRef}
+                          onChange={(accessToken) => setBalance((current) => ({ ...current, accessToken }))}
+                        />
                       </Field>
-                      <Field label={t("balance.auth")}>
-                        <select
-                          className={inputCls}
-                          // auto 态下 balance.auth 是空串（后端据此走自动识别）。
-                          // 空串映射到「自动」选项，否则 <select> 会渲染成空白/落到第一项，
-                          // 让用户误以为认证方式是 Bearer（本轮把默认 auth 改空后引入的 bug）。
-                          value={balance.auth || "auto"}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            // 选「自动」= 清空 auth 回到自动识别；其余值是用户显式指定 → custom。
-                            if (v === "auto") {
-                              setBalance((b) => ({ ...b, auth: "", template: b.url.trim() === "" ? "auto" : "custom" }));
-                            } else {
-                              setBalance((b) => ({ ...b, auth: v, template: "custom" }));
-                            }
-                            setBalanceProbe(null);
-                          }}
-                        >
-                          <option value="auto">{t("balance.authAuto")}</option>
-                          <option value="bearer">Bearer</option>
-                          <option value="x-api-key">x-api-key</option>
-                          <option value="access-token">Access Token</option>
-                          <option value="none">{t("balance.authNone")}</option>
-                        </select>
-                      </Field>
-                      <Field label={t("balance.timeout")}>
+                      <Field label={t("balance.userId")}>
                         <input
-                          type="number"
-                          min={1}
-                          className={inputCls}
-                          value={balance.timeoutSecs}
-                          onChange={(e) =>
-                            setBalance((b) => ({ ...b, timeoutSecs: Number(e.target.value) || 10 }))
-                          }
+                          className={monoInputCls}
+                          value={balance.userId ?? ""}
+                          onChange={(e) => setBalance((b) => ({ ...b, userId: e.target.value }))}
                         />
                       </Field>
                     </div>
-
-                    {/* 自动查询间隔。这个输入框曾被删掉（当时没有任何定时任务读该字段，
-                        摆着就是静默失效开关）；现在 KeyCard 的 usePolling 已按它起表，
-                        必须加回来 —— 否则轮询功能反过来变成**不可达功能**：代码都在，
-                        初值恒为 0（关闭），用户没有任何入口能打开它。 */}
-                    <Field label={t("balance.interval")}>
-                      <input
-                        type="number"
-                        min={0}
-                        className={inputCls}
-                        value={balance.autoIntervalMin}
-                        onChange={(e) =>
-                          setBalance((b) => ({
-                            ...b,
-                            autoIntervalMin: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                          }))
-                        }
-                      />
-                      <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                        {t("balance.intervalHint")}
-                      </p>
-                    </Field>
-                    {/* Access Token / 用户 id：只在选了 access-token 认证时才出现。
-                        NewAPI 类面板认的是面板登录态而非 API Key，两个都得填；
-                        其它认证方式下这两格无意义，显示出来只会让人以为漏填了东西。 */}
-                    {balance.auth === "access-token" && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <Field label={t("balance.accessToken")}>
-                          <BalanceTokenInput
-                            className={`${inputCls} font-mono`}
-                            value={balance.accessToken} reference={balance.accessTokenRef}
-                            onChange={(accessToken) => setBalance((current) => ({ ...current, accessToken }))}
-                          />
-                        </Field>
-                        <Field label={t("balance.userId")}>
-                          <input
-                            className={`${inputCls} font-mono`}
-                            value={balance.userId ?? ""}
-                            onChange={(e) => setBalance((b) => ({ ...b, userId: e.target.value }))}
-                          />
-                        </Field>
-                      </div>
-                    )}
-                    {balance.auth === "access-token" && (
-                      <p className="text-[11px] leading-relaxed text-text-muted">
-                        {t("balance.accessTokenHint")}
-                      </p>
-                    )}
-
-                    {/* 取值路径（留空 = 自动探测） */}
-                    <Field label={t("balance.remainingPath")}>
-                      <input
-                        className={`${inputCls} font-mono`}
-                        value={balance.remainingPath ?? ""}
-                        placeholder={t("balance.remainingPathPlaceholder")}
-                        onChange={(e) => {
-                          // 取值路径是探测取值验证的**对象本身**：改了它，旧探测结果就不再
-                          // 代表现在的配置，必须清掉 —— 否则旧的成功框像在给改后的路径背书。
-                          // （它不是模板定义字段，不置 custom。）
-                          setBalance((b) => ({ ...b, remainingPath: e.target.value }));
-                          setBalanceProbe(null);
-                        }}
-                      />
-                      <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                        {t("balance.remainingPathHint")}
-                      </p>
-                    </Field>
-
-                    {/* 凭证覆盖：默认折叠在一行提示后，多数站点用不到 */}
-                    <details className="rounded-control bg-surface-hover/40 px-2.5 py-2">
-                      <summary className="cursor-pointer text-[11px] text-text-secondary">
-                        {t("balance.overrideTitle")}
-                      </summary>
-                      <div className="mt-2 space-y-2">
-                        <Field label={t("balance.baseUrlOverride")}>
-                          <input
-                            className={`${inputCls} font-mono`}
-                            value={balance.baseUrlOverride ?? ""}
-                            placeholder={t("balance.baseUrlOverridePlaceholder")}
-                            onChange={(e) =>
-                              setBalance((b) => ({ ...b, baseUrlOverride: e.target.value }))
-                            }
-                          />
-                        </Field>
-                        <p className="text-[11px] leading-relaxed text-text-muted">
-                          {t("balance.overrideHint")}
-                        </p>
-                      </div>
-                    </details>
-
-                    {/* 测试查询 */}
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void probeBalance()}
-                        disabled={probing || saving}
-                      >
-                        <RefreshCw size={13} className={probing ? "animate-spin" : ""} />
-                        {probing ? t("balance.probing") : t("balance.probe")}
-                      </Button>
-                    </div>
-
-                    {/* 探测结果：成功显示数值，失败**如实显示原因**。
-                        绝不把失败显示成「余额 0」——那会让用户以为额度真用光了。 */}
-                    {balanceProbe && (
-                      <div
-                        className={`rounded-control px-3 py-2 text-xs leading-relaxed ${
-                          balanceProbe.ok
-                            ? "bg-success/10 text-success"
-                            : "bg-danger/10 text-danger"
-                        }`}
-                      >
-                        {balanceProbe.ok ? (
-                          <>
-                            {/* 与卡片同一个格式化函数：同一笔余额在两处显示成
-                                `84.2` 和 `84.20` 两种写法会让人怀疑哪个是真的。
-                                它也保证极小额不塌成 0（见 lib/balance.ts）。 */}
-                            {t("balance.probeOk", {
-                              amount:
-                                balanceProbe.remaining != null
-                                  ? formatBalanceAmount(balanceProbe.remaining)
-                                  : "?",
-                              unit: balanceProbe.unit ?? "USD",
-                            })}
-                            {/* 套餐名与总额/已用：上游给了才显示，不硬凑 */}
-                            {balanceProbe.planName && (
-                              <span className="ml-1 opacity-80">
-                                · {balanceProbe.planName}
-                              </span>
-                            )}
-                            {balanceProbe.total != null && (
-                              <span className="ml-1 opacity-80">
-                                · {t("balance.ofTotal", {
-                                  total: formatBalanceAmount(balanceProbe.total),
-                                  unit: balanceProbe.unit ?? "USD",
-                                })}
-                              </span>
-                            )}
-                            {balanceProbe.isValid === false && (
-                              <span className="mt-1 block text-warning">
-                                {balanceProbe.invalidMessage ?? t("balance.keyInactive")}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          balanceProbe.error
-                        )}
-                      </div>
-                    )}
-                  </>
+                    <p className="mt-1 text-xs leading-relaxed text-text-secondary">{t("balance.accessTokenHint")}</p>
+                  </div>
                 )}
 
-                {/* 计费倍率 + 花费预算：与余额查询无关，但同属「钱」这一类，放一起用户好找。
-                    即使不开余额查询也能配（用量页靠倍率算金额、按预算标红告警并在路由里降级）。 */}
-                <CostMultiplierField value={costMultiplier} onChange={setCostMultiplier} t={t} />
-                <BudgetField value={budget} onChange={setBudget} t={t} />
-                <CustomHeadersField value={headersJson} onChange={setHeadersJson} t={t} />
-              </div>
+                {/* 取值路径（留空 = 自动探测） */}
+                <Field label={t("balance.remainingPath")} hint={t("balance.remainingPathHint")}>
+                  <input
+                    className={monoInputCls}
+                    value={balance.remainingPath ?? ""}
+                    placeholder={t("balance.remainingPathPlaceholder")}
+                    onChange={(e) => {
+                      // 取值路径是探测取值验证的**对象本身**：改了它，旧探测结果就不再
+                      // 代表现在的配置，必须清掉 —— 否则旧的成功框像在给改后的路径背书。
+                      // （它不是模板定义字段，不置 custom。）
+                      setBalance((b) => ({ ...b, remainingPath: e.target.value }));
+                      setBalanceProbe(null);
+                    }}
+                  />
+                </Field>
+
+                {/* 余额接口在别的域名上：多数站点用不到，收着。 */}
+                <details className="text-xs text-text-secondary" open={overrideOpen}>
+                  <summary className="w-fit cursor-pointer hover:text-text-primary">{t("balance.overrideTitle")}</summary>
+                  <div className="mt-2">
+                    <Field label={t("balance.baseUrlOverride")} hint={t("balance.overrideHint")}>
+                      <input
+                        className={monoInputCls}
+                        value={balance.baseUrlOverride ?? ""}
+                        placeholder={t("balance.baseUrlOverridePlaceholder")}
+                        onChange={(e) =>
+                          setBalance((b) => ({ ...b, baseUrlOverride: e.target.value }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                </details>
+
+                {/* 自动查询间隔。这个输入框曾被删掉（当时没有任何定时任务读该字段，
+                    摆着就是静默失效开关）；现在 KeyCard 的 usePolling 已按它起表，
+                    必须加回来 —— 否则轮询功能反过来变成**不可达功能**：代码都在，
+                    初值恒为 0（关闭），用户没有任何入口能打开它。 */}
+                <Field label={t("balance.interval")} hint={t("balance.intervalHint")}>
+                  <input
+                    type="number"
+                    min={0}
+                    className={inputCls}
+                    value={balance.autoIntervalMin}
+                    onChange={(e) =>
+                      setBalance((b) => ({
+                        ...b,
+                        autoIntervalMin: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                      }))
+                    }
+                  />
+                </Field>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void probeBalance()}
+                  disabled={probing || saving}
+                >
+                  {probing && <RefreshCw size={14} className="animate-spin" aria-hidden="true" />}
+                  {probing ? t("balance.probing") : t("balance.probe")}
+                </Button>
+
+                {/* 探测结果：成功显示数值，失败**如实显示原因**。
+                    绝不把失败显示成「余额 0」——那会让用户以为额度真用光了。 */}
+                {balanceProbe && (
+                  <InlineAlert tone={balanceProbe.ok ? "success" : "danger"} role="status">
+                    {balanceProbe.ok ? (
+                      <>
+                        {/* 与卡片同一个格式化函数：同一笔余额在两处显示成
+                            `84.2` 和 `84.20` 两种写法会让人怀疑哪个是真的。
+                            它也保证极小额不塌成 0（见 lib/balance.ts）。 */}
+                        <p>
+                          {t("balance.probeOk", {
+                            amount:
+                              balanceProbe.remaining != null
+                                ? formatBalanceAmount(balanceProbe.remaining)
+                                : "?",
+                            unit: balanceProbe.unit ?? "USD",
+                          })}
+                        </p>
+                        {/* 套餐名与总额：上游给了才显示，不硬凑 */}
+                        <Meta
+                          items={[
+                            balanceProbe.planName,
+                            balanceProbe.total != null &&
+                              t("balance.ofTotal", {
+                                total: formatBalanceAmount(balanceProbe.total),
+                                unit: balanceProbe.unit ?? "USD",
+                              }),
+                          ]}
+                        />
+                        {balanceProbe.isValid === false && (
+                          <p className="mt-1 text-warning">
+                            {balanceProbe.invalidMessage ?? t("balance.keyInactive")}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      balanceProbe.error
+                    )}
+                  </InlineAlert>
+                )}
+              </>
             )}
-          </div>
+          </EditorFold>
 
+          {/* 用量页靠倍率算金额、按预算标红告警并在路由里降级；和开没开余额查询无关。 */}
+          <EditorFold
+            title={t("editor.cost")}
+            notes={[
+              costMultiplier.trim() !== "" && isValidCostMultiplier(costMultiplier) && t("editor.sumMultiplier", { n: costMultiplier.trim() }),
+              parseBudget(budget) !== undefined && t("editor.sumBudget", { n: budget.trim() }),
+            ]}
+          >
+            <CostMultiplierField value={costMultiplier} onChange={setCostMultiplier} t={t} />
+            <BudgetField value={budget} onChange={setBudget} t={t} />
+          </EditorFold>
         </div>
 
-        {/* 底部操作 */}
-        <div className="flex items-center justify-end gap-2 border-t border-border/80 bg-surface/60 px-5 py-3">
-          <Button variant="ghost" onClick={onClose} disabled={saving}>{t("common.cancel")}</Button>
+        <DialogFooter className="border-t border-border-strong py-3">
+          <Button type="button" variant="ghost" onClick={requestClose} disabled={saving}>{t("common.cancel")}</Button>
           <Button onClick={save} disabled={saving || (probing && !persistedId)}>{saving ? t("common.saving") : t("common.save")}</Button>
-        </div>
+        </DialogFooter>
       </div>
 
       {/* 保存错误走弹窗，不再贴在可滚动表单体的末尾（在视口外 = 「点了没反应」）。
@@ -1239,184 +1201,37 @@ export function KeyEditor({ category, initial, onClose, onSaved }: KeyEditorProp
         onChange={setIcon}
         onClose={() => setIconPickerOpen(false)}
       />
+
+      {leaving && (
+        <ConfirmDialog
+          title={t("editor.discardTitle")}
+          description={t("editor.discardBody")}
+          confirmLabel={t("editor.discard")}
+          cancelLabel={t("editor.keepEditing")}
+          onConfirm={() => { setLeaving(null); leaving(); }}
+          onCancel={() => setLeaving(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/** 抽屉末尾不常用的几组字段：收着，标题后面写出现在设了什么；打开编辑器时已经设过的自动展开。 */
+function EditorFold({ title, notes, children }: { title: string; notes: (string | false)[]; children: ReactNode }) {
+  const t = useT();
+  const set = notes.filter(Boolean);
+  const [open] = useState(set.length > 0);
+  return (
+    <details className="sr-fold" open={open}>
+      <summary>
+        {title}
+        {set.length > 0 && <span className="ml-3 text-xs font-normal text-text-secondary">{set.join(t("common.listSep"))}</span>}
+      </summary>
+      <div className="space-y-4">{children}</div>
+    </details>
   );
 }
 
 const inputCls = "sr-control h-9 w-full px-3 text-sm placeholder:text-text-muted";
-
-function Field({
-  label,
-  children,
-  className,
-}: {
-  label: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={className}>
-      <div className="mb-1 text-xs font-medium text-text-secondary">{label}</div>
-      {children}
-    </div>
-  );
-}
-
-/** 单位换算与精确往返（`token`/`K`/`M`）抽到 [`@/lib/tokenUnit`] 便于单测（审计 A2-04）。 */
-
-/**
- * 上下文窗口输入：数值框 + 单位下拉，替代早期「一个框里既能填纯数字又能填 200k/1M」的设计
- * ——那种写法要求用户记住语法，改成显式选单位后，数值框永远只接受数字，心智负担更低。
- *
- * 两个草稿状态（数值、单位）分离而不合并成一个字符串再解析：单位切换不该触发数值校验，
- * 数值输入也不该受单位状态影响，各自独立才不会出现「切单位时把已输入的数值吃掉」之类耦合。
- */
-function ContextWindowInput({
-  value,
-  onChange,
-  onValidityChange,
-  title,
-  unitTitle,
-  placeholder,
-}: {
-  value: number | undefined;
-  onChange: (v: number | undefined) => void;
-  onValidityChange: (valid: boolean) => void;
-  title: string;
-  unitTitle: string;
-  placeholder: string;
-}) {
-  const [amountDraft, setAmountDraft] = useState<string | null>(null);
-  const [unit, setUnit] = useState<TokenUnit>(() => preferredUnit(value));
-  const [bad, setBad] = useState(false);
-  const nativeBadInput = useRef(false);
-
-  // 卸载时上报「有效」，清掉可能残留的校验失败标记。
-  //
-  // 立这条时的场景是「最大输出输入框仅 Anthropic 协议渲染」——那个框已按用户要求移除，
-  // 但这条清理**仍然必要且更通用**：任何条件渲染（模型行被删、列表被拉取结果替换）都会让
-  // 一个处于非法态的输入框卸载，而标记留在父级 → Save 被一句指向屏幕上已不存在的控件的
-  // 报错挡住，成了无法自助解除的死胡同。故保留。
-  // 用 ref 持最新回调、空依赖：**不能**把 onValidityChange 放进依赖数组 —— 它每次渲染
-  // 都是新闭包，会让 cleanup 每次渲染都跑一遍、把非法态标记误清，反而放行非法值。
-  const onValidityChangeRef = useRef(onValidityChange);
-  onValidityChangeRef.current = onValidityChange;
-  useEffect(() => () => onValidityChangeRef.current(true), []);
-
-  // 单位是用户的显式选择，父组件回写 value 时不能擅自改档：
-  // 用户填 `1.5` 选 M 后，value=1_500_000；若重新按「能整除的最大单位」拆分，
-  // 会跳成 `1500 k`，数值虽相同但用户刚选的 M 被吃掉。按当前 unit 反算即可保持 `1.5 M`。
-  const externalAmount = amountForUnit(value, unit);
-  const shownAmount = amountDraft ?? externalAmount;
-
-  const commitAmount = (rawAmount: string, rawUnit: TokenUnit) => {
-    const trimmed = rawAmount.trim();
-    if (trimmed === "") {
-      setBad(false);
-      setAmountDraft(null);
-      onValidityChange(true);
-      onChange(undefined);
-      return;
-    }
-    // 只接受正数；十进制精确换算后必须是整数 token，不做静默四舍五入。
-    const tokens = tokensFromAmount(trimmed, rawUnit);
-    if (tokens === null) {
-      setBad(true);
-      onValidityChange(false);
-      return;
-    }
-    setBad(false);
-    setAmountDraft(null);
-    onValidityChange(true);
-    onChange(tokens);
-  };
-
-  return (
-    <div
-      className="flex shrink-0 items-center gap-1"
-      onBlur={(e) => {
-        // 焦点仍在「数值 + 单位」组合内部时不提交：点击单位下拉会先触发 input blur，
-        // 若此时按旧单位提交，再处理 select change，就会短暂写入错误值。
-        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-        if (nativeBadInput.current) {
-          setBad(true);
-          onValidityChange(false);
-          return;
-        }
-        commitAmount(amountDraft ?? externalAmount, unit);
-      }}
-    >
-      <input
-        type="number"
-        inputMode="decimal"
-        min="0"
-        step="any"
-        className={`h-7 w-16 rounded-control border bg-background px-2 text-xs text-text-primary placeholder:text-text-muted ${
-          bad ? "border-danger" : "border-border"
-        }`}
-        placeholder={placeholder}
-        value={shownAmount}
-        onChange={(e) => {
-          // Chromium 对 `type=number` 的某些中间态（如单独一个 `-`）会给 value=""
-          // 同时 validity.badInput=true。若只看 value，会把「输入未完成」误判成用户主动清空，
-          // blur 后静默删掉原有 contextWindow。badInput 时保留上一个草稿并阻止 Save。
-          if (e.currentTarget.validity.badInput) {
-            nativeBadInput.current = true;
-            setBad(true);
-            onValidityChange(false);
-            return;
-          }
-          nativeBadInput.current = false;
-          const nextDraft = e.target.value;
-          setAmountDraft(nextDraft);
-
-          // 合法草稿立即同步父状态，Save 永远拿到最新值，不依赖 blur 与 click 的事件顺序。
-          // 非法草稿保留在输入框中但不上报，且 validity=false 会阻止 Save。
-          const trimmed = nextDraft.trim();
-          const parsed = trimmed === "" ? undefined : tokensFromAmount(trimmed, unit);
-          const valid = parsed !== null;
-          onValidityChange(valid);
-          if (valid) onChange(parsed);
-          if (bad) setBad(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commitAmount(amountDraft ?? externalAmount, unit);
-          } else if (e.key === "Escape") {
-            nativeBadInput.current = false;
-            setAmountDraft(null); // 放弃本次编辑，回到外部值
-            setBad(false);
-            onValidityChange(true);
-          }
-        }}
-        title={title}
-      />
-      <select
-        className="h-7 rounded-control border border-border bg-background px-1 text-xs text-text-primary"
-        value={unit}
-        onChange={(e) => {
-          if (nativeBadInput.current) {
-            setBad(true);
-            onValidityChange(false);
-            return;
-          }
-          const nextUnit = e.target.value as TokenUnit;
-          // 数值 + 单位共同构成真实 token 数：输入 1 后选 M，就是 1,000,000；
-          // 输入 200 后选 K，就是 200,000。单位选择不是纯显示格式切换。
-          const amountNow = amountDraft ?? externalAmount;
-          setUnit(nextUnit);
-          if (amountNow.trim() !== "") {
-            commitAmount(amountNow, nextUnit);
-          }
-        }}
-        title={unitTitle}
-      >
-        <option value="token">tok</option>
-        <option value="K">K</option>
-        <option value="M">M</option>
-      </select>
-    </div>
-  );
-}
-import { BalanceTokenInput } from "@/components/BalanceTokenInput";
+/** 地址、密钥、模型名：要逐字核对的内容用等宽字体。 */
+const monoInputCls = "sr-control h-9 w-full px-3 font-mono text-xs placeholder:text-text-muted";

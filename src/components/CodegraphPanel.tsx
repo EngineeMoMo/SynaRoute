@@ -8,7 +8,6 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/bridge";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { Activity, CheckCircle, Info, Wand2 } from "lucide-react";
 import type { TFunc } from "@/lib/i18n";
 import type { CategoryType, CodegraphState } from "@/types";
 /**
@@ -83,31 +82,29 @@ export function CodegraphPanel({
             : t("brain.cgDescNotInstalled");
 
   return (
-    <div className="space-y-2 border-t border-border pt-3">
-      <div className="flex items-start justify-between gap-3">
+    <div className="space-y-2">
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-text-primary">{t("brain.cgTitle")}</span>
+          <div className="flex items-baseline gap-2.5">
+            <span>{t("brain.cgTitle")}</span>
             {s === "ready" && (
-              <Badge variant="success">
-                <CheckCircle size={10} /> {state && "version" in state ? `v${state.version}` : ""}
-              </Badge>
+              <Badge variant="success">{state && "version" in state ? `v${state.version}` : ""}</Badge>
             )}
             {s === "notIndexed" && <Badge variant="warning">{t("brain.cgBadgeNotIndexed")}</Badge>}
             {s === "indexUnknown" && <Badge variant="neutral">{t("brain.cgBadgeIndexUnknown")}</Badge>}
             {s === "stranded" && <Badge variant="warning">PATH</Badge>}
             {s === "notInstalled" && <Badge variant="neutral">{t("brain.cgBadgeNotInstalled")}</Badge>}
           </div>
-          <div className="mt-1 text-xs text-text-muted">{desc}</div>
+          <div className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{desc}</div>
           {/* 判定到的目录必须显示：自动跟随下它来自会话历史，用户看到「未索引」时第一个问题是「哪个项目」 */}
           {state && "dir" in state && (
-            <div className="mt-1 truncate font-mono text-[11px] text-text-muted" title={state.dir}>
+            <div className="mt-1 truncate font-mono text-xs text-text-secondary" title={state.dir}>
               {state.dir}
             </div>
           )}
         </div>
-        <Button size="sm" variant="secondary" onClick={() => void check()} disabled={checking}>
-          <Activity size={13} /> {t("brain.cgRecheck")}
+        <Button size="sm" variant="outline" onClick={() => void check()} disabled={checking}>
+          {t("brain.cgRecheck")}
         </Button>
       </div>
 
@@ -115,7 +112,7 @@ export function CodegraphPanel({
       {(s === "notInstalled" || s === "stranded") && (
         <div className="space-y-1">
           <div className="text-xs text-text-secondary">{t("brain.cgInstallHint")}</div>
-          <code className="block select-all rounded-control border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-text-primary">
+          <code className="block select-all bg-surface px-2.5 py-1.5 font-mono text-xs">
             npm i -g @colbymchenry/codegraph
           </code>
         </div>
@@ -124,7 +121,7 @@ export function CodegraphPanel({
       {/* 已安装且**目录已判定**但项目未索引：一键建索引（纯本地）。后端已给出 dir，按钮永不禁用 */}
       {s === "notIndexed" && (
         <Button size="sm" onClick={() => void build()} disabled={building}>
-          <Wand2 size={13} /> {building ? t("brain.cgBuilding") : t("brain.cgBuildIndex")}
+          {building ? t("brain.cgBuilding") : t("brain.cgBuildIndex")}
         </Button>
       )}
 
@@ -139,9 +136,7 @@ export function CodegraphPanel({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 text-xs text-text-muted">
-        <Info size={12} /> {t("brain.cgLocalNote")}
-      </div>
+      <p className="text-xs text-text-secondary">{t("brain.cgLocalNote")}</p>
     </div>
   );
 }

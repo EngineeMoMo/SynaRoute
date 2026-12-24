@@ -1,31 +1,46 @@
-import { type ClassValue, clsx } from "clsx";
+import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
-/** 合并 Tailwind class，处理冲突（与桌面应用同一个工具函数） */
+/** 合并 Tailwind 类名，后写的覆盖先写的 */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** 字节数转可读大小，用于展示安装包体积 */
+/** 安装包大小，例如 `10.6 MB`；不知道大小时返回空串 */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
-  const mb = bytes / 1024 / 1024;
-  if (mb >= 1) return `${mb.toFixed(1)} MB`;
-  return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** ISO 时间 → 按语言本地化的日期（只到天，发布日期不需要时分） */
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/**
+ * 发布日期，只到天。
+ *
+ * 一律按 UTC 算，也不用 toLocaleDateString：页面在构建机上先渲染一遍，再由访客的浏览器接管，
+ * 两边的时区和语言数据不同，算出不一样的日期会让 React 重画整页。
+ */
 export function formatDate(iso: string, lang: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
+  return lang === "zh" ? `${year}年${month + 1}月${day}日` : `${MONTHS[month]} ${day}, ${year}`;
 }
 
-/** 外链统一属性：模板第 19 节要求所有外链带 noopener noreferrer */
+/** 站外链接统一在新标签页打开 */
 export const externalLinkProps = {
   target: "_blank",
   rel: "noopener noreferrer",

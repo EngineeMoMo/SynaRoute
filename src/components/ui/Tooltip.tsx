@@ -40,9 +40,8 @@ export function Tooltip({
   disabled = false,
 }: TooltipProps) {
   const [visible, setVisible] = React.useState(false);
-  const [actualSide, setActualSide] = React.useState(side);
   const [pos, setPos] = React.useState({ x: 0, y: 0 });
-  const triggerRef = React.useRef<HTMLElement>(null);
+  const triggerRef = React.useRef<HTMLElement | null>(null);
   const tooltipRef = React.useRef<HTMLDivElement>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout>>();
 
@@ -114,7 +113,7 @@ export function Tooltip({
     }
 
     const final = candidates[finalSide];
-    // 水平居中时做边界修正（避免箭头偏离触发元素）
+    // 水平居中时做边界修正
     if (finalSide === "top" || finalSide === "bottom") {
       final.x = Math.max(margin, Math.min(final.x, window.innerWidth - tooltip.width - margin));
     }
@@ -123,7 +122,6 @@ export function Tooltip({
       final.y = Math.max(margin, Math.min(final.y, window.innerHeight - tooltip.height - margin));
     }
 
-    setActualSide(finalSide);
     setPos({ x: final.x, y: final.y });
   }, [visible, side]);
 
@@ -141,9 +139,17 @@ export function Tooltip({
     };
   }, [visible, hide]);
 
+  // 子元素自己带的 ref 要一起挂上：cloneElement 会整个换掉它，调用方拿到的就恒为 null。
+  const childRef = (children as { ref?: React.Ref<HTMLElement> }).ref;
+  const setTrigger = React.useCallback((node: HTMLElement | null) => {
+    triggerRef.current = node;
+    if (typeof childRef === "function") childRef(node);
+    else if (childRef) (childRef as React.MutableRefObject<HTMLElement | null>).current = node;
+  }, [childRef]);
+
   // 克隆子元素并附加事件（保留原有 props）
   const trigger = React.cloneElement(children, {
-    ref: triggerRef,
+    ref: setTrigger,
     onMouseEnter: (e: React.MouseEvent) => {
       show();
       children.props.onMouseEnter?.(e);
@@ -153,7 +159,8 @@ export function Tooltip({
       children.props.onMouseLeave?.(e);
     },
     onFocus: (e: React.FocusEvent) => {
-      show();
+      // 只在键盘走到这里时提示。弹窗关闭后焦点会自动还给按钮，鼠标用户不该因此看到一个提示框。
+      if (e.currentTarget.matches(":focus-visible")) show();
       children.props.onFocus?.(e);
     },
     onBlur: (e: React.FocusEvent) => {
@@ -161,14 +168,6 @@ export function Tooltip({
       children.props.onBlur?.(e);
     },
   });
-
-  // 箭头方向（CSS 用）
-  const arrowClass = {
-    top: "bottom-[-4px] left-1/2 -translate-x-1/2 border-l-transparent border-r-transparent border-b-transparent",
-    bottom: "top-[-4px] left-1/2 -translate-x-1/2 border-l-transparent border-r-transparent border-t-transparent",
-    left: "right-[-4px] top-1/2 -translate-y-1/2 border-t-transparent border-b-transparent border-r-transparent",
-    right: "left-[-4px] top-1/2 -translate-y-1/2 border-t-transparent border-b-transparent border-l-transparent",
-  }[actualSide];
 
   return (
     <>
@@ -178,20 +177,14 @@ export function Tooltip({
         createPortal(
           <div
             ref={tooltipRef}
-            className="pointer-events-none fixed z-[9999] animate-in fade-in-0 zoom-in-95 duration-150"
+            className="pointer-events-none fixed z-[9999] max-w-xs bg-text-primary px-2.5 py-1.5 text-xs text-background animate-in fade-in-0 zoom-in-95"
             style={{
               left: `${pos.x}px`,
               top: `${pos.y}px`,
             }}
             role="tooltip"
           >
-            <div className="relative max-w-xs rounded-control border border-border-strong/70 bg-surface-overlay px-3 py-1.5 text-xs font-medium text-text-primary shadow-elevated">
-              {content}
-              {/* 箭头（纯 CSS 实现，不依赖 SVG） */}
-              <div
-                className={`absolute h-0 w-0 border-4 border-surface-overlay ${arrowClass}`}
-              />
-            </div>
+            {content}
           </div>,
           document.body
         )}

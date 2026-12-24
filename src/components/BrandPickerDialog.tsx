@@ -1,9 +1,8 @@
-import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { BrandIcon, BrandPresetPicker, brandLabel } from "@/components/BrandIcon";
 import { useT } from "@/lib/useT";
-import { IconButton } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { Button, IconButton } from "@/components/ui/Button";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 
 /**
  * 品牌图标挑选器的**弹窗**形态。
@@ -40,22 +39,6 @@ export function BrandPickerDialog({
   onClose: () => void;
 }) {
   const t = useT();
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    // 捕获阶段：KeyEditor 外层也监听 Esc（关整个抽屉），不拦住会一次关两层。
-    window.addEventListener("keydown", onKey, true);
-    // 打开就把焦点送进搜索框，键盘用户不用先 Tab 一圈。
-    boxRef.current?.querySelector<HTMLInputElement>("input[type=text]")?.focus();
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -63,19 +46,15 @@ export function BrandPickerDialog({
     <DialogFrame
       size="md"
       ariaLabel={t("brandPicker.title")}
-      panelRef={boxRef}
       overlayClassName="z-[60]"
-      onBackdropMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClose={onClose}
     >
       <DialogHeader>
-        <h3 className="text-sm font-semibold text-text-primary">{t("brandPicker.title")}</h3>
+        <h3 className={dialogTitle}>{t("brandPicker.title")}</h3>
         <IconButton
           variant="ghost"
           label={t("common.close")}
           onClick={onClose}
-          className="h-8 w-8"
           icon={<X size={16} aria-hidden="true" />}
         />
       </DialogHeader>
@@ -90,19 +69,21 @@ export function BrandPickerDialog({
         />
       </DialogBody>
       <DialogFooter className="justify-between">
-        <p className="text-[11px] leading-relaxed text-text-muted">
+        <p className="text-xs leading-relaxed text-text-secondary">
           {t("editor.iconPresetHint")}
         </p>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
           onClick={() => {
             onChange(undefined);
             onClose();
           }}
-          className="sr-control shrink-0 px-2.5 py-1.5 text-xs text-text-secondary hover:text-text-primary"
         >
           {t("brandPicker.auto")}
-        </button>
+        </Button>
       </DialogFooter>
     </DialogFrame>
   );
@@ -135,7 +116,7 @@ export function BrandPickerTrigger({
       type="button"
       onClick={onOpen}
       disabled={disabled}
-      className="flex w-full items-center gap-2 rounded-control border border-border bg-surface px-2 py-1.5 text-left text-xs text-text-secondary transition-colors hover:border-primary/50 hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+      className="sr-control flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50"
     >
       <BrandIcon
         hint={vendorHint}
@@ -143,10 +124,10 @@ export function BrandPickerTrigger({
         iconUrl={value}
         size={20}
       />
-      <span className="min-w-0 flex-1 truncate">
+      <span className="min-w-0 flex-1 truncate" title={explicit ?? undefined}>
         {explicit ?? t("brandPicker.autoCurrent")}
       </span>
-      <span className="shrink-0 text-[11px] text-text-muted">{t("brandPicker.change")}</span>
+      <span className="shrink-0 text-xs text-primary">{t("brandPicker.change")}</span>
     </button>
   );
 }

@@ -22,7 +22,7 @@ describe("legacy backup credential warning", () => {
   it("warns before import and offers a non-destructive copy", () => {
     const markup = renderWarning(2);
     expect(markup).toContain('role="alert"');
-    expect(markup).toContain("Detected 2 plaintext balance-panel token(s)");
+    expect(markup).toContain("Detected 2 plaintext balance-panel tokens");
     expect(markup).toContain("Revoke or rotate");
     expect(markup).toContain("No import or vault unlock is needed");
     expect(markup).toContain("never overwritten");
@@ -93,7 +93,7 @@ describe("legacy backup credential warning", () => {
       onBusyChange: () => {},
       t: (key, variables) => translate("en", key, variables),
     }));
-    expect(markup).toContain("Detected 1 plaintext balance-panel token(s)");
+    expect(markup).toContain("Detected 1 plaintext balance-panel token<");
     expect(markup).toContain(hasSecrets ? "Includes an encrypted secrets section" : "No encrypted secrets section");
     expect(markup).toContain("Save a copy without plaintext tokens");
     expect(markup).not.toContain("No secrets included");

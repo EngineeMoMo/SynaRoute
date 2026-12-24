@@ -42,18 +42,18 @@ export function McpAddressList({
   };
 
   return (
-    <div className="space-y-1.5">
+    <div className="sr-rows">
       {CATEGORIES.map((c) => {
         const url = mcpCategoryUrl(port, c);
         return (
-          <div key={c} className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-text-secondary">{t(`nav.${c}`)}</div>
-              <div className="break-all font-mono text-xs text-text-muted">{url}</div>
+          <div key={c} className="flex items-center justify-between gap-3 py-1.5">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
+              <span className="w-28 shrink-0">{t(`nav.${c}`)}</span>
+              <span className="break-all font-mono text-xs text-text-secondary">{url}</span>
             </div>
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               className="shrink-0"
               onClick={() => handleCopy(c, url)}
             >

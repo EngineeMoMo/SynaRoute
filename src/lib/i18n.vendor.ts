@@ -9,10 +9,11 @@
 type Dict = Record<string, string>;
 export const vendorZh: Dict = {
   "vendor.title": "厂商管理",
-  "vendor.desc": "维护厂商预设。选中厂商后会自动填入其 Base URL 与协议（仍可手动修改）。",
+  "vendor.desc": "添加 Key 时选了厂商，会自动填好 Base URL 和协议，填完仍可改。",
   "vendor.add": "新增厂商",
+  "vendor.custom": "自己添加的",
   "vendor.builtin": "内置",
-  "vendor.builtinLocked": "内置厂商不可编辑或删除",
+  "vendor.builtinLocked": "内置厂商不可编辑或删除。",
   "vendor.name": "显示名",
   "vendor.namePlaceholder": "如：我的中转",
   "vendor.baseUrl": "默认 Base URL",
@@ -29,17 +30,18 @@ export const vendorZh: Dict = {
   "vendor.save": "保存",
   "vendor.cancel": "取消",
   "vendor.deleteConfirm": "确定删除厂商「{name}」？已使用它的 Key 不受影响。",
-  "vendor.empty": "还没有自定义厂商",
+  "vendor.empty": "还没有。中转站不在下面的内置列表里时，可以在这里加一个。",
   "vendor.errNeedName": "请填写显示名",
   "vendor.errNeedUrl": "请填写 Base URL",
 };
 
 export const vendorEn: Dict = {
   "vendor.title": "Vendors",
-  "vendor.desc": "Manage vendor presets. Selecting a vendor auto-fills its Base URL and protocol (still editable).",
+  "vendor.desc": "Picking a vendor for a key fills in its Base URL and protocol. You can still change both.",
   "vendor.add": "Add vendor",
+  "vendor.custom": "Added by you",
   "vendor.builtin": "Built-in",
-  "vendor.builtinLocked": "Built-in vendors can't be edited or deleted",
+  "vendor.builtinLocked": "Built-in vendors can't be edited or deleted.",
   "vendor.name": "Display name",
   "vendor.namePlaceholder": "e.g. My relay",
   "vendor.baseUrl": "Default Base URL",
@@ -56,7 +58,7 @@ export const vendorEn: Dict = {
   "vendor.save": "Save",
   "vendor.cancel": "Cancel",
   "vendor.deleteConfirm": "Delete vendor \"{name}\"? Keys already using it are unaffected.",
-  "vendor.empty": "No custom vendors yet",
+  "vendor.empty": "None yet. Add one here if your relay isn't in the built-in list below.",
   "vendor.errNeedName": "Display name is required",
   "vendor.errNeedUrl": "Base URL is required",
 };

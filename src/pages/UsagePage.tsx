@@ -7,12 +7,11 @@ import type { TFunc } from "@/lib/i18n";
 import { inRange, lastNDayKeys, localDateKey, startOfMonthKey, startOfWeekKey } from "@/lib/usagePeriods";
 import type { DailyCost, PricingStatus, TokenUsage, UnpricedReason, UsageCostRow, UsagePartCost } from "@/types";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
-import { Badge } from "@/components/ui/Badge";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { TrendingUp } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /**
  * 用量统计面板：按「分类 × Key」展示 token 消耗**与估算花费**。
@@ -42,7 +41,7 @@ export function UsagePage() {
   const [rows, setRows] = useState<UsageCostRow[] | null>(null);
   const [daily, setDaily] = useState<DailyCost[]>([]);
   const [sinceMs, setSinceMs] = useState<number | null>(null);
-  /** 单价表现状（内置表核对日期 + 在线表）。取不到时为 null，表头那一行就不画。 */
+  /** 单价表现状（内置表核对日期 + 在线表）。取不到时为 null，页尾那一行就不画。 */
   const [pricing, setPricing] = useState<PricingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 「清理」的两步确认：第一下只把这一行换成「确认清理 / 取消」（同 Key 卡片的删除）。 */
@@ -181,7 +180,7 @@ export function UsagePage() {
 
   /**
    * 「今日 / 本周 / 本月」：日历口径、**本机时区**（与后端 v4 的日桶同口径，见 `usagePeriods`）。
-   * 每一格是 `{ 花费, token, 算不出的 token }` 三个数之和 —— 后者非 0 时卡片上要标出来。
+   * 每一格是 `{ 花费, token, 算不出的 token }` 三个数之和 —— 后者非 0 时金额前要标「≥」。
    */
   const periods = useMemo(() => {
     const now = new Date();
@@ -207,18 +206,36 @@ export function UsagePage() {
 
   const trendMax = Math.max(1, ...trend.map((d) => d.tokens));
 
+  const incomplete = summary.unpriced + summary.partial;
+
+  /** 今天 / 本周 / 本月是日历口径；累计是账本里的全部。 */
+  const figures = [
+    ...(["today", "week", "month"] as const).map((k) => ({
+      key: k,
+      label: t(k === "today" ? "usage.today" : k === "week" ? "usage.thisWeek" : "usage.thisMonth"),
+      cost: periods[k].cost,
+      tokens: periods[k].tokens,
+      atLeast: periods[k].unpriced > 0,
+      hint: [
+        t("usage.periodHint"),
+        ...(periods[k].unpriced > 0 ? [t("usage.periodUnpriced", { tokens: fmt(periods[k].unpriced) })] : []),
+      ],
+    })),
+    {
+      key: "all",
+      label: t("usage.allTime"),
+      cost: summary.costNano,
+      tokens: summary.input + summary.output + summary.cacheRead + summary.cacheCreation,
+      atLeast: incomplete > 0,
+      hint: [t("usage.estimateHint")],
+    },
+  ];
+
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        icon={TrendingUp}
         title={t("usage.title")}
-        description={
-          <>
-            <p>{t("usage.subtitle")}</p>
-            {sinceMs !== null && <p className="mt-0.5" title={t("usage.sinceHint")}>{t("usage.since")}: {new Date(sinceMs).toLocaleString()}</p>}
-            {pricing && <PricingLine status={pricing} t={t} />}
-          </>
-        }
+        description={t("usage.subtitle")}
         actions={
           <RefreshButton
             onRefresh={load}
@@ -228,82 +245,108 @@ export function UsagePage() {
         }
       />
 
-      <div className="sr-page-body space-y-3">
-        {rows && rows.length > 0 && (
-          <>
-            {/* 花费概览：今日 / 本周 / 本月（日历口径，主数字是花费、token 作副行），加累计估算金额 */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
-              {(["today", "week", "month"] as const).map((k) => (
-                <StatCard
-                  key={k}
-                  label={t(k === "today" ? "usage.today" : k === "week" ? "usage.thisWeek" : "usage.thisMonth")}
-                  value={periods[k].cost}
-                  format={fmtUsd}
-                  hint={t("usage.periodHint")}
-                  sub={t("usage.periodTokens", { tokens: fmt(periods[k].tokens) })}
-                  /* 有一部分算不出时这个金额只是下限 —— 必须标在数字旁边，否则会被当成全部。 */
-                  note={
-                    periods[k].unpriced > 0
-                      ? t("usage.periodUnpriced", { tokens: fmt(periods[k].unpriced) })
-                      : undefined
-                  }
-                />
-              ))}
-              <StatCard
-                label={t("usage.estCost")}
-                value={summary.costNano}
-                format={fmtUsd}
-                hint={t("usage.estimateHint")}
-                accent
-                /* 「累计花费」这个标签会被当成总计读。有行没（全部）算进去时**必须在这一格上**
-                   标出来 —— 只靠下方横幅不够，用户看数字时未必往下看。 */
-                note={
-                  summary.unpriced + summary.partial > 0
-                    ? t("usage.estCostExcluded", { n: summary.unpriced + summary.partial })
-                    : undefined
-                }
-              />
-            </div>
+      <div className="sr-page-body space-y-6">
+        {(error || notice || overBudgetKeys.length > 0) && (
+          <div className="space-y-2">
+            {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
+            {notice && <InlineAlert tone="warning" role="status">{notice}</InlineAlert>}
+            {/* 超预算告警：后端已按每 Key 的 budgetUsd 判好 overBudget，这里只汇总。
+                用红色，和「算不出金额」那条说明分开 —— 一个是钱到顶了、要行动，一个只是估不出、无害。 */}
+            {overBudgetKeys.length > 0 && (
+              <InlineAlert tone="danger">
+                {t("usage.overBudgetBanner", {
+                  n: String(overBudgetKeys.length),
+                  keys: overBudgetKeys.join(t("common.listSep")),
+                })}
+              </InlineAlert>
+            )}
+          </div>
+        )}
 
-            {/* 近 7 日趋势：纯 CSS 柱状图，不引图表库（就 7 根柱子） */}
-            <div className="mt-3 rounded-control border border-border bg-surface p-3">
-              <div className="mb-2 text-[11px] text-text-muted">{t("usage.trend7d")}</div>
-              <div className="flex h-20 items-end gap-1.5">
-                {trend.map((d) => (
-                  <Tooltip
-                    key={d.date}
-                    content={t(d.unpriced > 0 ? "usage.trendTipPartial" : "usage.trendTip", {
+        {!rows ? (
+          <p role="status" className="text-text-secondary">{t("usage.loading")}</p>
+        ) : rows.length === 0 ? (
+          <p className="text-text-secondary">{t("usage.empty")}</p>
+        ) : (
+          <>
+            <div className="sr-split sr-split--even items-end">
+              <table className="sr-table">
+                <caption className="sr-only">{t("usage.figures")}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col"><span className="sr-only">{t("usage.colPeriod")}</span></th>
+                    <th scope="col" className="text-right">{t("usage.colCostEstimated")}</th>
+                    <th scope="col" className="text-right">{t("usage.colTokens")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {figures.map((f) => (
+                    <tr key={f.key}>
+                      <th scope="row" className="align-middle">{f.label}</th>
+                      <td className="align-middle">
+                        {/* 有一部分用量算不出钱时，这个数字只是下限。标记必须贴在**数字本身**上（≥）——
+                            「累计」会被当成总计读，只在别处写一句说明，看数字的人未必看得到。 */}
+                        <Tooltip content={<div className="space-y-1">{f.hint.map((line) => <div key={line}>{line}</div>)}</div>} side="bottom">
+                          <span
+                            tabIndex={0}
+                            role="note"
+                            aria-label={[`${f.atLeast ? "≥ " : ""}${fmtUsd(f.cost)}`, ...f.hint].join(" ")}
+                            className="ml-auto block w-fit cursor-default font-label text-lg font-semibold leading-6"
+                          >
+                            <AnimatedNumber value={f.cost} format={(n) => `${f.atLeast ? "≥ " : ""}${fmtUsd(n)}`} />
+                          </span>
+                        </Tooltip>
+                      </td>
+                      <td className="text-right align-middle">{fmt(f.tokens)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* 近 7 日趋势：纯 CSS 柱状图，不引图表库。只有 7 根，每根直接标数值，故不再画纵轴。 */}
+              <section aria-labelledby="usage-trend">
+                <h2 id="usage-trend" className="text-[13px] text-text-secondary">{t("usage.trend7d")}</h2>
+                <ol className="mt-3 flex items-end">
+                  {trend.map((d, i) => {
+                    const today = i === trend.length - 1;
+                    const tip = t(d.unpriced > 0 ? "usage.trendTipPartial" : "usage.trendTip", {
                       date: d.date,
                       tokens: fmt(d.tokens),
                       cost: fmtUsd(d.cost),
                       unpriced: fmt(d.unpriced),
-                    })}
-                    side="top"
-                  >
-                    <div className="flex flex-1 cursor-default flex-col items-center gap-1">
-                      <div
-                        className="w-full rounded-t bg-gradient-to-t from-primary to-primary-deep"
-                        style={{
-                          // 至少 2px：完全没用量的那天也要有个可见的底座，
-                          // 否则用户分不清「没数据」与「柱子没渲染出来」。
-                          height: `${Math.max(2, Math.round((d.tokens / trendMax) * 64))}px`,
-                        }}
-                      />
-                      <span className="text-[9px] tabular-nums text-text-muted">
-                        {d.date.slice(5)}
-                      </span>
-                    </div>
-                  </Tooltip>
-                ))}
-              </div>
+                    });
+                    return (
+                      <Tooltip key={d.date} content={tip} side="top">
+                        <li className="min-w-0 flex-1 cursor-default text-center text-xs tabular-nums text-text-secondary">
+                          <span className="sr-only">{tip}</span>
+                          <span aria-hidden className="flex flex-col items-center">
+                            {fmt(d.tokens)}
+                            <span
+                              className="mt-1 w-6 rounded-t bg-primary"
+                              style={{
+                                // 至少 2px：完全没用量的那天也要有个可见的底座，
+                                // 否则用户分不清「没数据」与「柱子没渲染出来」。
+                                height: `${Math.max(2, Math.round((d.tokens / trendMax) * 104))}px`,
+                              }}
+                            />
+                            <span className={cn("w-full border-t border-border-strong pt-1.5", today && "font-bold text-text-primary")}>
+                              {today ? t("usage.trendToday") : d.date.slice(5)}
+                            </span>
+                          </span>
+                        </li>
+                      </Tooltip>
+                    );
+                  })}
+                </ol>
+              </section>
             </div>
 
-            {/* 有行算不出金额时**按成因**如实说明，并各自指路。
+            {/* 有行算不出金额时先用一句话解释上面的「≥」，展开后**按成因**如实说明、各自指路。
                 旧实现是一句「模型名不在单价表中」—— 对四种成因里的三种都是假话。 */}
-            {summary.unpriced + summary.partial > 0 && (
-              <InlineAlert tone="warning" className="mt-2">
-                <div>{t("usage.unpricedBanner", { n: summary.unpriced + summary.partial })}</div>
-                <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+            {incomplete > 0 && (
+              <details className="text-xs leading-relaxed text-text-secondary">
+                <summary className="w-fit cursor-pointer hover:text-text-primary">{t("usage.unpricedBanner", { n: incomplete })}</summary>
+                <ul className="mt-1 space-y-1 pl-4">
                   {unpricedGroups.aggregate > 0 && (
                     <li>{t("usage.unpricedGroup.aggregate", { n: unpricedGroups.aggregate })}</li>
                   )}
@@ -311,9 +354,7 @@ export function UsagePage() {
                     <li>{t("usage.unpricedGroup.keyDeleted", { n: unpricedGroups.keyDeleted })}</li>
                   )}
                   {unpricedGroups.noModelName > 0 && (
-                    <li>
-                      {t("usage.unpricedGroup.noModelName", { n: unpricedGroups.noModelName })}
-                    </li>
+                    <li>{t("usage.unpricedGroup.noModelName", { n: unpricedGroups.noModelName })}</li>
                   )}
                   {unpricedGroups.modelNotInTable > 0 && (
                     <li>
@@ -324,149 +365,73 @@ export function UsagePage() {
                     </li>
                   )}
                 </ul>
-              </InlineAlert>
+              </details>
             )}
 
-            {/* 超预算告警：后端已按每 Key 的 budgetUsd 判好 overBudget，这里只汇总。
-                tone=danger（红），与「算不出金额」那条 warning（橙）区分开 —— 一个是钱到顶了、
-                要行动，一个只是估不出、无害。 */}
-            {overBudgetKeys.length > 0 && (
-              <InlineAlert tone="danger" className="mt-2">
-                {t("usage.overBudgetBanner", {
-                  n: String(overBudgetKeys.length),
-                  keys: overBudgetKeys.join(t("common.listSep")),
+            {/* 客户端写在 Key 名下面而不是单占一列：900 宽的窗口里这样不用横向滚动。 */}
+            <table className="sr-table">
+              <caption className="sr-only">{t("usage.byKey")}</caption>
+              <thead className="sticky top-0 z-[1] bg-background">
+                <tr className="[&>th]:pt-2">
+                  <th scope="col">{t("usage.colKey")}</th>
+                  <th scope="col" className="pl-5 text-right">{t("usage.input")}</th>
+                  <th scope="col" className="pl-5 text-right">{t("usage.output")}</th>
+                  <th scope="col" className="pl-5 text-right">{t("usage.cacheRead")}</th>
+                  <th scope="col" className="pl-5 text-right">{t("usage.total")}</th>
+                  <th scope="col" className="pl-5 text-right">{t("usage.colCost")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const name = r.keyName || r.keyId || t("usage.systemLevel");
+                  return (
+                    <tr key={`${r.categoryId}/${r.keyId}`}>
+                      <th scope="row" className="w-full max-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <span className="min-w-0 truncate" title={name}>{name}</span>
+                          {r.keyDeleted && <span className="shrink-0 text-xs text-text-secondary">{t("usage.keyDeletedTag")}</span>}
+                          {r.overBudget && <span className="shrink-0 text-xs font-bold text-danger">{t("usage.overBudget")}</span>}
+                          {/* 只给已离开配置的 Key：用删除按钮删的 Key 会自动连用量一起删，不会出现在这里。 */}
+                          {r.keyDeleted && r.keyId && (
+                            <PurgeControl
+                              confirming={confirmingPurge === r.keyId}
+                              onAsk={() => setConfirmingPurge(r.keyId)}
+                              onCancel={() => setConfirmingPurge(null)}
+                              onConfirm={() => void purge(r.keyId)}
+                              t={t}
+                            />
+                          )}
+                        </div>
+                        <div className="text-xs text-text-secondary">{t(`nav.${r.categoryId}`)}</div>
+                      </th>
+                      <td className="text-right">{fmt(r.usage.input)}</td>
+                      <td className="text-right">{fmt(r.usage.output)}</td>
+                      <td className="text-right">{fmt(r.usage.cacheRead ?? 0)}</td>
+                      <td className="text-right font-bold">
+                        {fmt(
+                          (r.usage.cacheRead ?? 0) +
+                            (r.usage.cacheCreation ?? 0) +
+                            r.usage.input +
+                            r.usage.output,
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap text-right">
+                        <CostCell row={r} t={t} pricing={pricing} />
+                      </td>
+                    </tr>
+                  );
                 })}
-              </InlineAlert>
-            )}
+              </tbody>
+            </table>
+
+            <div className="space-y-1 text-xs leading-5 text-text-secondary">
+              {sinceMs !== null && <p>{t("usage.since", { time: new Date(sinceMs).toLocaleString() })}</p>}
+              {pricing && <PricingLine status={pricing} t={t} />}
+            </div>
           </>
         )}
       </div>
-
-      <div className="sr-page-body">
-        {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-        {notice && <InlineAlert tone="warning" className="mb-2">{notice}</InlineAlert>}
-        {!rows ? (
-          <div className="py-16 text-center text-sm text-text-muted">{t("usage.loading")}</div>
-        ) : rows.length === 0 ? (
-          <div className="py-16 text-center text-sm text-text-muted">{t("usage.empty")}</div>
-        ) : (
-          <div className="sr-panel overflow-x-auto" role="region" aria-label={t("usage.title")} tabIndex={0}>
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="border-b border-border/80 bg-surface-hover/60 text-xs text-text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-medium">{t("usage.colCategory")}</th>
-                  <th className="px-4 py-2 font-medium">{t("usage.colKey")}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t("usage.input")}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t("usage.output")}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t("usage.cacheRead")}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t("usage.total")}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t("usage.colCost")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {rows.map((r) => (
-                  <tr key={`${r.categoryId}/${r.keyId}`} className="transition-colors hover:bg-surface-hover/50">
-                    <td className="px-4 py-2">
-                      <Badge variant="neutral">{t(`nav.${r.categoryId}`)}</Badge>
-                    </td>
-                    <td className="max-w-[240px] px-4 py-2 text-xs text-text-secondary">
-                      <div className="flex items-center gap-1">
-                        <span className="min-w-0 truncate">{r.keyName || r.keyId || t("usage.systemLevel")}</span>
-                        {r.keyDeleted && <span className="shrink-0 text-text-muted">{t("usage.keyDeletedTag")}</span>}
-                        {r.overBudget && (
-                          <span className="shrink-0 font-medium text-danger">{t("usage.overBudget")}</span>
-                        )}
-                        {/* 只给已离开配置的 Key：用删除按钮删的 Key 会自动连用量一起删，不会出现在这里。 */}
-                        {r.keyDeleted && r.keyId && (
-                          <PurgeControl
-                            confirming={confirmingPurge === r.keyId}
-                            onAsk={() => setConfirmingPurge(r.keyId)}
-                            onCancel={() => setConfirmingPurge(null)}
-                            onConfirm={() => void purge(r.keyId)}
-                            t={t}
-                          />
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono tabular-nums">{fmt(r.usage.input)}</td>
-                    <td className="px-4 py-2 text-right font-mono tabular-nums">{fmt(r.usage.output)}</td>
-                    <td className="px-4 py-2 text-right font-mono tabular-nums">
-                      {fmt(r.usage.cacheRead ?? 0)}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono tabular-nums font-medium">
-                      {fmt(
-                        (r.usage.cacheRead ?? 0) +
-                          (r.usage.cacheCreation ?? 0) +
-                          r.usage.input +
-                          r.usage.output,
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono tabular-nums">
-                      <CostCell row={r} t={t} pricing={pricing} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
     </div>
-  );
-}
-
-/**
- * 概览卡片。`accent` 用于金额那格（视觉上与 token 数区分开）。
- *
- * `note` 是挂在数字下方的小字修饰语。它存在的理由很具体：「累计花费」这个标签会被当成
- * **总计**读，而它只是「能算出来的那部分之和」。差额必须标在数字旁边，
- * 不能只写在下方的横幅里 —— 看数字的人未必往下看。
- */
-function StatCard({
-  label,
-  value,
-  format,
-  hint,
-  accent,
-  sub,
-  note,
-}: {
-  label: string;
-  /** 原始数值。**不传格式化后的字符串** —— 补间需要能做算术的数。 */
-  value: number;
-  format: (n: number) => string;
-  hint?: string;
-  accent?: boolean;
-  /** 数字下方的灰色副行（花费卡片用它显示 token 数）。 */
-  sub?: string;
-  note?: string;
-}) {
-  const body = (
-    <div
-      className={`rounded-control border p-3 ${
-        accent ? "border-primary/30 bg-primary/8" : "border-border bg-surface"
-      }`}
-    >
-      <div className="text-[11px] text-text-muted">{label}</div>
-      {/* `tabular-nums` 在这里是**必须**的，不是排版偏好：补间期间每一帧的数字宽度
-          不同，比例字宽会让这一格左右横跳。等宽数字让它只有值在变、位置不动。 */}
-      <div
-        className={`mt-0.5 font-mono text-lg tabular-nums ${
-          accent ? "text-primary" : "text-text-primary"
-        }`}
-      >
-        <AnimatedNumber value={value} format={format} />
-      </div>
-      {sub && <div className="mt-0.5 font-mono text-[11px] tabular-nums text-text-muted">{sub}</div>}
-      {note && <div className="mt-0.5 text-[10px] leading-tight text-warning">{note}</div>}
-    </div>
-  );
-  return hint ? (
-    <Tooltip content={hint} side="bottom">
-      {body}
-    </Tooltip>
-  ) : (
-    body
   );
 }
 
@@ -493,7 +458,7 @@ function CostCell({ row, t, pricing }: { row: UsageCostRow; t: TFunc; pricing: P
           tabIndex={0}
           role="note"
           aria-label={hint}
-          className="cursor-default rounded text-text-muted outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="cursor-default text-text-secondary"
         >
           {t("usage.noUsageYet")}
         </span>
@@ -508,7 +473,7 @@ function CostCell({ row, t, pricing }: { row: UsageCostRow; t: TFunc; pricing: P
           tabIndex={0}
           role="note"
           aria-label={hint}
-          className="cursor-default rounded text-text-muted outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="cursor-default text-text-secondary"
         >
           —
         </span>
@@ -524,7 +489,7 @@ function CostCell({ row, t, pricing }: { row: UsageCostRow; t: TFunc; pricing: P
     t(isEstimate ? "usage.costFamilyHint" : "usage.costExactHint", { multiplier: row.multiplier }),
     ...(row.pricedByModel ? [t("usage.pricedBy", { model: row.pricedByModel })] : []),
     ...(parts.length > 1 || parts.some((p) => !p.model)
-      ? [t("usage.breakdownTitle"), ...parts.map((p) => `· ${fmtPart(p, t)}`)]
+      ? [t("usage.breakdownTitle"), ...parts.map((p) => fmtPart(p, t))]
       : []),
     ...(partial ? [t("usage.partialHint"), unpricedHint(row.unpricedReason, t, pricing)] : []),
   ];
@@ -534,14 +499,14 @@ function CostCell({ row, t, pricing }: { row: UsageCostRow; t: TFunc; pricing: P
         tabIndex={0}
         role="note"
         aria-label={lines.join(" ")}
-        className={`cursor-default rounded outline-none focus-visible:ring-1 focus-visible:ring-primary ${row.overBudget ? "font-medium text-danger" : ""}`}
+        className={cn("cursor-default", row.overBudget && "font-bold text-danger")}
       >
         {fmtUsd(row.costNano)}
         {isEstimate && <span className="ml-0.5 text-warning">≈</span>}
         {partial && <span className="ml-0.5 text-warning">{t("usage.partialMark")}</span>}
-        {/* 设了预算就并排显示「已花 / $预算」，让进度一眼可见；超了整串标红。 */}
+        {/* 设了预算就把上限写在金额下面，进度一眼可见；超了金额标红。 */}
         {row.budgetUsd != null && (
-          <span className="ml-0.5 text-text-muted">{` / $${row.budgetUsd}`}</span>
+          <span className="block text-xs font-normal text-text-secondary">{t("usage.budgetOf", { usd: row.budgetUsd })}</span>
         )}
       </span>
     </Tooltip>
@@ -585,8 +550,8 @@ function tablesChecked(pricing: PricingStatus | null, t: TFunc): string {
 }
 
 /**
- * 表头那一行：内置表核对日期 · 在线表状态。说明与失败原因放在 tooltip 里（可聚焦）——
- * 镜像的报错可能有几百字，挤进表头会把整页往下推。
+ * 页尾那一行：内置表核对日期、在线表状态。说明与失败原因放在 tooltip 里（可聚焦）——
+ * 镜像的报错可能有几百字，直接铺开会盖过正文。
  */
 function PricingLine({ status, t }: { status: PricingStatus; t: TFunc }) {
   const when = status.onlineFetchedAtMs != null ? new Date(status.onlineFetchedAtMs).toLocaleString() : "";
@@ -594,15 +559,15 @@ function PricingLine({ status, t }: { status: PricingStatus; t: TFunc }) {
     status.onlineRows > 0
       ? t(status.onlineError ? "usage.priceOnlineStale" : "usage.priceOnline", { n: status.onlineRows, time: when })
       : t(status.onlineError ? "usage.priceOnlineFailed" : "usage.priceOnlinePending");
-  const text = `${t("usage.priceBuiltin", { date: status.builtinDate })} · ${online}`;
+  const text = t("usage.priceLine", { builtin: t("usage.priceBuiltin", { date: status.builtinDate }), online });
   const hint = [t("usage.priceHint"), ...(status.onlineError ? [t("usage.priceErrorHint", { error: status.onlineError })] : [])];
   return (
-    <Tooltip content={<div className="space-y-1">{hint.map((l, i) => <div key={i}>{l}</div>)}</div>} side="bottom">
+    <Tooltip content={<div className="space-y-1">{hint.map((l, i) => <div key={i}>{l}</div>)}</div>} side="top">
       <p
         tabIndex={0}
         role="note"
         aria-label={`${text}. ${hint.join(" ")}`}
-        className="mt-0.5 cursor-default rounded outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        className="w-fit cursor-default"
       >
         {text}
       </p>
@@ -668,7 +633,7 @@ function isValidDailyCost(d: unknown): d is DailyCost {
   return typeof o.date === "string" && num(o.costNano) && num(o.tokens) && num(o.unpricedTokens);
 }
 
-/** 「按模型拆分」里的一行：`模型 · 1.2M token · $0.1234`（历史格说明它是按谁估的）。 */
+/** 「按模型拆分」里的一行：`模型：1.2M token，$0.1234`（历史格说明它是按谁估的）。 */
 function fmtPart(p: UsagePartCost, t: TFunc): string {
   const u = p.usage;
   const tokens = u.input + u.output + (u.cacheRead ?? 0) + (u.cacheCreation ?? 0);
@@ -678,7 +643,7 @@ function fmtPart(p: UsagePartCost, t: TFunc): string {
       ? t("usage.breakdownLegacy", { model: p.pricedAs })
       : t("usage.breakdownLegacyUnknown");
   const cost = p.costNano != null ? fmtUsd(p.costNano) : t("usage.breakdownUnpriced");
-  return `${name} · ${fmt(tokens)} token · ${cost}`;
+  return t("usage.breakdownPart", { name, tokens: fmt(tokens), cost });
 }
 
 /**
@@ -698,11 +663,11 @@ function PurgeControl({
   onConfirm: () => void;
   t: TFunc;
 }) {
-  const btn = "shrink-0 rounded px-1 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-primary";
+  const btn = "shrink-0 text-xs underline underline-offset-4";
   if (!confirming) {
     return (
       <Tooltip content={t("usage.purgeHint")} side="top">
-        <button type="button" aria-label={t("usage.purgeHint")} className={`${btn} text-text-muted underline hover:text-danger`} onClick={onAsk}>
+        <button type="button" aria-label={t("usage.purgeHint")} className={`${btn} text-text-secondary hover:text-danger`} onClick={onAsk}>
           {t("usage.purge")}
         </button>
       </Tooltip>
@@ -710,10 +675,10 @@ function PurgeControl({
   }
   return (
     <>
-      <button type="button" className={`${btn} font-medium text-danger underline`} onClick={onConfirm}>
+      <button type="button" className={`${btn} font-bold text-danger`} onClick={onConfirm}>
         {t("usage.purgeConfirm")}
       </button>
-      <button type="button" className={`${btn} text-text-muted underline`} onClick={onCancel}>
+      <button type="button" className={`${btn} text-text-secondary`} onClick={onCancel}>
         {t("common.cancel")}
       </button>
     </>

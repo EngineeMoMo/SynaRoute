@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { usesClaudeTiers } from "@/lib/clientCategories";
 import { useT } from "@/lib/useT";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
-import { AlertTriangle, ArrowRight, Brain, Gauge, Plus, Sparkles, Trash2, Zap } from "lucide-react";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import { Section } from "@/components/ui/Section";
+import { cn } from "@/lib/utils";
+import { Plus, X } from "lucide-react";
 import type {
   CategoryType,
   DesktopModelNameIssue,
@@ -34,8 +37,10 @@ import type {
  * 而 React 组件在循环里可能在求值时还是 undefined（偶发、难查）。本仓抽 `ToggleRow` 时
  * 真踩过这一条。既有的 `CustomHeadersField` 同样是自己写样式。
  */
-const inputCls =
-  "h-9 w-full rounded-control border border-border bg-surface px-3 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring";
+const inputCls = "sr-control h-9 w-full px-3 font-mono text-xs placeholder:text-text-muted";
+
+/** 映射的三格和删除按钮，表头与每一行共用。 */
+const mappingGrid = "grid grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,3fr)_2rem] items-center gap-2";
 
 /** 四档的当前值。字段名与 `ProviderKey` 的 `tier*` 一一对应。 */
 export interface TierValues {
@@ -243,163 +248,146 @@ export function ModelMappingSection({
       });
   };
 
-  const TIERS: { key: keyof TierValues; icon: typeof Zap; label: string; ph: string }[] = [
-    { key: "haiku", icon: Zap, label: t("editor.tierHaiku"), ph: "glm-4.5-air" },
-    { key: "sonnet", icon: Gauge, label: t("editor.tierSonnet"), ph: "glm-4.6" },
-    { key: "opus", icon: Brain, label: t("editor.tierOpus"), ph: "deepseek-reasoner" },
-    { key: "fable", icon: Sparkles, label: t("editor.tierFable"), ph: "gpt-5.6-sol" },
+  const TIERS: { key: keyof TierValues; label: string; ph: string }[] = [
+    { key: "haiku", label: t("editor.tierHaiku"), ph: "glm-4.5-air" },
+    { key: "sonnet", label: t("editor.tierSonnet"), ph: "glm-4.6" },
+    { key: "opus", label: t("editor.tierOpus"), ph: "deepseek-reasoner" },
+    { key: "fable", label: t("editor.tierFable"), ph: "gpt-5.6-sol" },
   ];
 
   return (
     <>
-      {/* 档位快捷映射（取自 cc-switch 的 haiku/sonnet/opus/fable 语义，落到运行时代理）。
+      {/* 档位映射（取自 cc-switch 的 haiku/sonnet/opus/fable 语义，落到运行时代理）。
           仅 Claude CLI / 桌面端有意义：Claude Code 按任务发带档位子串的模型名才触发改写。
           Codex 发 GPT 名匹配不到档位，且若 models 里有 claude-*opus* 之类名字反而会被误改写 → 故 Codex 隐藏。 */}
       {usesClaudeTiers(category) && (
-        <div>
-          <div className="mb-1.5">
-            <span className="text-xs font-medium text-text-secondary">{t("editor.tierTitle")}</span>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-text-muted">{t("editor.tierHint")}</p>
+        <Section wide title={t("editor.tierTitle")} className="space-y-3">
+          <p className="text-xs leading-relaxed text-text-secondary">{t("editor.tierHint")}</p>
+          <div className="space-y-2">
+            {TIERS.map((tier) => (
+              <div key={tier.key} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3">
+                <span className="text-xs text-text-secondary">{tier.label}</span>
+                <Combobox
+                  ariaLabel={tier.label}
+                  className={inputCls}
+                  value={tiers[tier.key]}
+                  options={modelNames}
+                  placeholder={tier.ph}
+                  emptyHint={t("editor.comboNoModels")}
+                  onChange={(v) => onTierChange(tier.key, v)}
+                />
+              </div>
+            ))}
           </div>
-          <div className="space-y-1.5">
-            {TIERS.map((tier) => {
-              const Icon = tier.icon;
-              return (
-                <div key={tier.key} className="flex items-center gap-1.5">
-                  <span className="flex w-24 shrink-0 items-center gap-1 text-xs text-text-secondary">
-                    <Icon size={13} className="text-text-muted" /> {tier.label}
-                  </span>
-                  <ArrowRight size={14} className="shrink-0 text-text-muted" />
-                  <div className="flex-1">
-                    <Combobox
-                      className={`${inputCls} font-mono`}
-                      value={tiers[tier.key]}
-                      options={modelNames}
-                      placeholder={tier.ph}
-                      emptyHint={t("editor.comboNoModels")}
-                      onChange={(v) => onTierChange(tier.key, v)}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        </Section>
       )}
 
-      {/* 模型映射 */}
-      <div>
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-xs font-medium text-text-secondary">{t("editor.mappingTitle")}</span>
-          <Button size="sm" variant="ghost" onClick={addMapping}>
-            <Plus size={13} /> {t("editor.addMapping")}
+      <Section
+        wide
+        title={t("editor.mappingTitle")}
+        className="space-y-3"
+        actions={
+          <Button type="button" size="sm" variant="outline" onClick={addMapping}>
+            <Plus size={14} aria-hidden="true" />
+            {t("editor.addMapping")}
           </Button>
-        </div>
-        <p className="mb-1.5 text-[11px] leading-relaxed text-text-muted">{t("editor.mappingHint")}</p>
-        <div className="space-y-1.5">
-          {/* 批量警告条（UX#4）：只在「还没配任何有效映射」时出——此时用户的对外名就是
-              models 里的真实名，一个都不合规，逐行提示会刷屏，给一键修法才是正解。
-              一旦有了映射，就转为逐行提示（下面那段），因为那时问题是具体某一行填错了。 */}
-          {desktopIssues.length > 0 && !hasEffectiveMapping && (
-            <div className="space-y-1.5 rounded-control border border-warning/40 bg-warning/10 px-2.5 py-2">
-              <div className="flex items-start gap-2 text-[11px] leading-relaxed text-warning">
-                <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                <span className="flex-1">{t("editor.desktopNameBadBanner", { n: desktopIssues.length })}</span>
-              </div>
-              <div className="text-[11px] leading-relaxed text-text-muted">
-                {t("editor.desktopNameFixAllHint")}
-                <br />
-                {t("editor.desktopNamePrefixUseless")}
-              </div>
-              <button
-                type="button"
-                onClick={fixAllByAddingMappings}
-                className="rounded border border-warning/40 px-2 py-0.5 text-[11px] font-medium text-warning hover:bg-warning/20"
-              >
-                {t("editor.desktopNameFixAll", { n: models.length })}
-              </button>
+        }
+      >
+        <p className="text-xs leading-relaxed text-text-secondary">{t("editor.mappingHint")}</p>
+        {/* 批量警告条（UX#4）：只在「还没配任何有效映射」时出——此时用户的对外名就是
+            models 里的真实名，一个都不合规，逐行提示会刷屏，给一键修法才是正解。
+            一旦有了映射，就转为逐行提示（下面那段），因为那时问题是具体某一行填错了。 */}
+        {desktopIssues.length > 0 && !hasEffectiveMapping && (
+          <InlineAlert tone="warning">
+            <p>{t("editor.desktopNameBadBanner", { n: desktopIssues.length })}</p>
+            <p className="mt-1">{t("editor.desktopNameFixAllHint")}</p>
+            <p className="mt-1">{t("editor.desktopNamePrefixUseless")}</p>
+            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={fixAllByAddingMappings}>
+              {t("editor.desktopNameFixAll", { n: models.length })}
+            </Button>
+          </InlineAlert>
+        )}
+        {mappings.length === 0 && <p className="text-xs text-text-secondary">{t("editor.noMapping")}</p>}
+        {mappings.length > 0 && (
+          <div className="space-y-2">
+            <div aria-hidden="true" className={cn(mappingGrid, "text-xs text-text-secondary")}>
+              <span>{t("editor.mappingColReal")}</span>
+              <span>{t("editor.mappingColOutward")}</span>
+              <span>{t("editor.mappingColDisplay")}</span>
             </div>
-          )}
-          {mappings.length === 0 && <span className="text-xs text-text-muted">{t("editor.noMapping")}</span>}
-          {mappings.length > 0 && (
-            <div className="flex items-center gap-1.5 text-[10px] text-text-muted">
-              <span className="flex-[4]">{t("editor.mappingColReal")}</span>
-              <span className="w-3.5 shrink-0" />
-              <span className="flex-[4]">{t("editor.mappingColOutward")}</span>
-              <span className="flex-[3]">{t("editor.mappingColDisplay")}</span>
-              <span className="w-7 shrink-0" />
-            </div>
-          )}
-          {mappings.map((m) => {
-            // 逐行提示：只有「这一行的对外名」出现在体检结果里才提示。
-            // realName 还空着的行不会进 serviceable_models，也就不会有 issue —— 刻意如此，
-            // 否则用户填了一半就被警告、而保存其实会成功，属于假警报。
-            const issue = desktopIssues.find((x) => x.name === m.expectedName.trim());
-            return (
-              <div key={m.id} className="space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <div className="flex-[4]">
+            {mappings.map((m) => {
+              // 逐行提示：只有「这一行的对外名」出现在体检结果里才提示。
+              // realName 还空着的行不会进 serviceable_models，也就不会有 issue —— 刻意如此，
+              // 否则用户填了一半就被警告、而保存其实会成功，属于假警报。
+              const issue = desktopIssues.find((x) => x.name === m.expectedName.trim());
+              return (
+                <div key={m.id} className="space-y-1.5">
+                  <div className={mappingGrid}>
                     <Combobox
-                      className={`${inputCls} font-mono`}
+                      ariaLabel={t("editor.mappingColReal")}
+                      className={inputCls}
                       value={m.realName}
                       options={modelNames}
                       placeholder="glm-5.3"
                       emptyHint={t("editor.comboNoModels")}
                       onChange={(val) => changeRealName(m.id, val)}
                     />
+                    <input
+                      className={cn(inputCls, issue && "!border-warning")}
+                      aria-label={t("editor.mappingColOutward")}
+                      placeholder="claude-sonnet-5-3"
+                      value={m.expectedName}
+                      onChange={(e) =>
+                        setMappings((prev) =>
+                          prev.map((x) => (x.id === m.id ? { ...x, expectedName: e.target.value } : x)),
+                        )
+                      }
+                    />
+                    {/* 显示名：placeholder 动态显示真实模型名 —— 让「留空就是它」这件事不用读说明也能看懂。 */}
+                    <input
+                      className={inputCls}
+                      aria-label={t("editor.mappingColDisplay")}
+                      placeholder={m.realName.trim() || t("editor.mappingColDisplay")}
+                      value={m.displayName ?? ""}
+                      onChange={(e) =>
+                        setMappings((prev) =>
+                          prev.map((x) =>
+                            x.id === m.id ? { ...x, displayName: e.target.value || undefined } : x,
+                          ),
+                        )
+                      }
+                    />
+                    <IconButton
+                      variant="ghost"
+                      label={t("common.remove")}
+                      title={t("common.remove")}
+                      onClick={() => setMappings((prev) => prev.filter((x) => x.id !== m.id))}
+                      icon={<X size={14} aria-hidden="true" />}
+                    />
                   </div>
-                  <ArrowRight size={14} className="shrink-0 text-text-muted" />
-                  <input
-                    className={`${inputCls} flex-[4] font-mono ${issue ? "border-warning" : ""}`}
-                    placeholder="claude-sonnet-5-3"
-                    value={m.expectedName}
-                    onChange={(e) =>
-                      setMappings((prev) =>
-                        prev.map((x) => (x.id === m.id ? { ...x, expectedName: e.target.value } : x)),
-                      )
-                    }
-                  />
-                  {/* 显示名：placeholder 动态显示真实模型名 —— 让「留空就是它」这件事不用读说明也能看懂。 */}
-                  <input
-                    className={`${inputCls} flex-[3] font-mono`}
-                    placeholder={m.realName.trim() || t("editor.mappingColDisplay")}
-                    value={m.displayName ?? ""}
-                    onChange={(e) =>
-                      setMappings((prev) =>
-                        prev.map((x) =>
-                          x.id === m.id ? { ...x, displayName: e.target.value || undefined } : x,
-                        ),
-                      )
-                    }
-                  />
-                  <button
-                    onClick={() => setMappings((prev) => prev.filter((x) => x.id !== m.id))}
-                    className="shrink-0 rounded p-1.5 text-text-muted hover:bg-surface-hover hover:text-danger"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {issue && (
+                    <InlineAlert tone="warning">
+                      <p>{t("editor.desktopNameBadRow", { name: issue.name })}</p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-1.5 h-7 px-2"
+                        onClick={() => applySuggestion(m.id, issue.suggestion)}
+                      >
+                        {t("editor.desktopNameFixTo", { name: issue.suggestion })}
+                      </Button>
+                    </InlineAlert>
+                  )}
                 </div>
-                {issue && (
-                  <div className="flex items-start gap-2 rounded-control bg-warning/10 px-2 py-1 text-[11px] leading-relaxed text-warning">
-                    <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-                    <span className="flex-1">{t("editor.desktopNameBadRow", { name: issue.name })}</span>
-                    <button
-                      type="button"
-                      onClick={() => applySuggestion(m.id, issue.suggestion)}
-                      className="shrink-0 whitespace-nowrap rounded border border-warning/40 px-1.5 py-0.5 font-medium hover:bg-warning/20"
-                    >
-                      {t("editor.desktopNameFixTo", { name: issue.suggestion })}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {mappings.some((m) => m.displayName?.trim()) && (
-            <p className="text-[11px] leading-relaxed text-text-muted">{t("editor.mappingDisplayNote")}</p>
-          )}
-        </div>
-      </div>
+              );
+            })}
+          </div>
+        )}
+        {mappings.some((m) => m.displayName?.trim()) && (
+          <p className="text-xs leading-relaxed text-text-secondary">{t("editor.mappingDisplayNote")}</p>
+        )}
+      </Section>
     </>
   );
 }

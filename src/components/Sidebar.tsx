@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/useT";
+import { isTauri } from "@/lib/bridge";
+import { MODIFIER, withShortcut } from "@/lib/shortcuts";
+import { Kbd } from "@/components/ui/Kbd";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { QuickToggles } from "@/components/QuickToggles";
 import { isCategory, ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { visibleSidebarCategories } from "@/lib/apps";
+import { splitByUse, useClientsInUse } from "@/lib/clientsInUse";
 import { proxyStatus, useProxyStates } from "@/lib/proxyStates";
 import { useStore } from "@/store";
 import type { CategoryType } from "@/types";
@@ -19,7 +24,11 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Workflow,
+  Search,
   Sparkles,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { CATEGORY_ICONS, type CategoryIcon } from "@/lib/categoryIcons";
 
@@ -62,119 +71,176 @@ const NAV: NavItem[] = [
   { key: "about", tKey: "nav.about", icon: UserRound, group: "system" },
 ];
 
+/** 所有页面，按侧栏里从上到下的顺序；命令面板也用这一份。 */
+export const NAV_KEYS = (["feature", "category", "system"] as const).flatMap((group) =>
+  NAV.filter((item) => item.group === group).map((item) => item.key),
+);
+
 interface SidebarProps {
   active: NavKey;
   onSelect: (key: NavKey) => void;
   collapsed?: boolean;
+  onToggle?: () => void;
+  onOpenPalette?: () => void;
 }
 
-const indicator = {
-  running: "bg-success", stopped: "bg-text-muted", error: "bg-danger", unknown: "border border-text-muted", stale: "bg-warning", restorePending: "bg-warning",
+/** 客户端的代理不在正常运行时，名字后面写什么颜色。运行中直接写端口，不用颜色。 */
+const statusText = {
+  running: "",
+  stopped: "text-text-muted",
+  unknown: "text-text-muted",
+  error: "font-bold text-danger",
+  stale: "text-warning",
+  restorePending: "text-warning",
 };
+/** 收起后只剩图标，用图标旁的一个方点表示状态；停着的和还不知道的不标。 */
+const statusDot = { running: "bg-primary", error: "bg-danger", stale: "bg-warning", restorePending: "bg-warning", stopped: "", unknown: "" };
 
-export function Sidebar({ active, onSelect, collapsed = false }: SidebarProps) {
+/**
+ * 侧栏：品牌、搜索、页面、客户端、系统，最下面是语言和主题。
+ *
+ * 展开时只有文字，图标只在收起后出现：十几行图标并排时谁也认不出来，端口号才是
+ * 用户要抄走的东西。当前页的标记是独立的一个元素，切页时由视图过渡把它移到新的一项。
+ */
+export function Sidebar({ active, onSelect, collapsed = false, onToggle, onOpenPalette }: SidebarProps) {
   const t = useT();
   const states = useProxyStates();
   const clientsRef = useRef<HTMLDivElement>(null);
   const updateCheck = useStore((s) => s.updateCheck);
   const hiddenSidebarApps = useStore((s) => s.settings?.sidebarHiddenApps);
-  const visibleCategories = visibleSidebarCategories(hiddenSidebarApps ?? []);
+  const clients = splitByUse(visibleSidebarCategories(hiddenSidebarApps ?? []), useClientsInUse((s) => s.ids));
+  // 当前页就是还没接入的客户端时（从命令面板、应用页过来），展开让选中项看得见。
+  const activeUnused = clients.unused.some((category) => category === active);
+  const [showUnused, setShowUnused] = useState(false);
+  useEffect(() => {
+    if (activeUnused) setShowUnused(true);
+  }, [active, activeUnused]);
   const hasUpdate = updateCheck?.status === "available";
-  const updateVer = updateCheck?.version;
+  const unusedLabel = t("sidebar.unused", { n: clients.unused.length });
 
   useEffect(() => {
     const reveal = () => clientsRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
     reveal();
     window.addEventListener("resize", reveal);
     return () => window.removeEventListener("resize", reveal);
-  }, [active, collapsed]);
+  }, [active, collapsed, showUnused]);
 
-  const renderGroup = (group: NavItem["group"]) =>
+  const renderGroup = (group: NavItem["group"], only?: readonly CategoryType[]) =>
     NAV.filter(
-      (item) => item.group === group && (group !== "category" || visibleCategories.includes(item.key as CategoryType)),
+      (item) => item.group === group && (!only || only.includes(item.key as CategoryType)),
     ).map((item) => {
       const Icon = item.icon;
       const isActive = active === item.key;
-      const showDot = item.key === "settings" && hasUpdate;
+      const updated = item.key === "settings" && hasUpdate;
       const client = isCategory(item.key) ? item.key : null;
       const proxy = client ? states[client] : undefined;
       const status = proxyStatus(proxy);
       const port = status === "running" ? proxy?.port : null;
+      const dot = updated ? "bg-primary" : statusDot[status];
       const label = t(item.tKey);
+      const state = t(`sidebar.proxy.${status}`);
       const description = client
-        ? `${t(`sidebar.proxy.${status}`)}${port != null ? ` · 127.0.0.1:${port}` : ""}`
-        : showDot ? t("settings.updateBadge") : undefined;
-      const hint = description ? `${label} · ${description}` : label;
+        ? port != null ? `${state} 127.0.0.1:${port}` : state
+        : updated ? t("settings.updateBadge") : undefined;
       return (
-        <Tooltip key={item.key} side="right" content={hint} disabled={!collapsed} delayMs={120}>
+        <Tooltip key={item.key} side="right" content={<TooltipLines label={label} description={description} />} disabled={!collapsed} delayMs={120}>
           <button
             type="button"
             aria-label={label}
             aria-description={description}
             aria-current={isActive ? "page" : undefined}
-            title={!collapsed && description ? hint : undefined}
+            title={!collapsed ? description : undefined}
             onClick={() => onSelect(item.key)}
-            className={cn(
-              "sr-nav-item relative flex w-full items-center rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50",
-              isActive
-                ? "bg-primary/10 font-semibold text-primary-deep dark:text-primary"
-                : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
-            )}
+            className={cn("sr-nav-item", port != null && "text-text-primary")}
           >
-            {/* 选中态的背景条是一个**独立元素**，只在选中项上渲染，并带
-                `view-transition-name: nav-pill`。于是切页时浏览器把它当成同一个元素
-                的前后两态，**自己**把它从旧行平滑移动到新行 —— 不需要 JS 算坐标、
-                不需要 FLIP 库、不需要测量 DOM。
-
-                🔴 为什么不直接把名字挂在 <button> 上：那样整个按钮（含图标与文字）
-                都成了共享元素，两个不同的标签会在移动过程中交叉淡化，读起来像重影。
-                只让背景条参与过渡，文字各自淡入淡出，视觉上就是「滑块滑过去」。 */}
-            {isActive && (
-              <span
-                aria-hidden
-                className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary"
-                style={{ viewTransitionName: "nav-pill" }}
-              />
-            )}
-            <span className="relative grid h-6 w-6 shrink-0 place-items-center">
-              <Icon size={17} aria-hidden />
-              {client && <span aria-hidden className={cn("sr-nav-indicator", indicator[status])} />}
-              {showDot && (
-                <span
-                   className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-surface"
-                  aria-hidden
-                />
-              )}
-            </span>
-            <span className="sr-nav-label truncate">{label}</span>
-            {!collapsed && port != null && <span className="ml-auto shrink-0 font-mono text-[11px] font-normal">:{port}</span>}
-            {!collapsed && showDot && (
-              <span className="ml-auto shrink-0 rounded-full border border-primary/20 bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                {updateVer ? `v${updateVer}` : t("settings.updateBadge")}
+            {isActive && <span aria-hidden className="sr-nav-mark" />}
+            {collapsed ? (
+              <span className="relative grid place-items-center">
+                <Icon size={17} aria-hidden />
+                {dot && <span aria-hidden className={cn("absolute -right-1.5 -top-1 h-1.5 w-1.5", dot)} />}
               </span>
+            ) : (
+              <>
+                <span className="truncate">{label}</span>
+                {port != null && <span className="ml-auto shrink-0 font-label text-xs font-normal tabular-nums">{port}</span>}
+                {client && port == null && status !== "unknown" && (
+                  <span className={cn("ml-auto shrink-0 text-xs font-normal", statusText[status])}>{state}</span>
+                )}
+                {updated && (
+                  <span className="ml-auto shrink-0 font-label text-xs font-normal text-primary">
+                    {updateCheck?.version ? `v${updateCheck.version}` : t("settings.updateBadge")}
+                  </span>
+                )}
+              </>
             )}
           </button>
         </Tooltip>
       );
     });
 
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = t(collapsed ? "sidebar.expand" : "sidebar.collapse");
+  const search = t("palette.launcher");
   return (
     <aside id="workspace-sidebar" data-collapsed={collapsed} className="sr-sidebar flex h-full shrink-0 flex-col">
-      <div className="sr-brand-card">
-        <img src="/app-icon.png" alt="" width={32} height={32} className="shrink-0" />
-        <span className="sr-nav-label text-base font-semibold tracking-tight">SynaRoute</span>
+      <div className="sr-brand">
+        <img src="/app-icon.png" alt="" width={26} height={26} className="shrink-0" />
+        {!collapsed && <span className="font-label text-[17px] font-semibold">SynaRoute</span>}
+        <button
+          type="button"
+          className="grid h-7 w-7 shrink-0 place-items-center text-text-secondary transition-colors hover:text-text-primary"
+          onClick={onToggle}
+          aria-label={toggleLabel}
+          aria-expanded={!collapsed}
+          aria-controls="workspace-sidebar"
+          aria-keyshortcuts="Control+b Meta+b"
+          title={withShortcut(toggleLabel, "B")}
+        >
+          <ToggleIcon size={16} aria-hidden />
+        </button>
       </div>
+      <Tooltip side="right" content={withShortcut(search, "K")} disabled={!collapsed} delayMs={120}>
+        <button type="button" onClick={onOpenPalette} className="sr-nav-item" aria-label={search} aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+          {collapsed ? <Search size={17} aria-hidden /> : <>
+            <span className="truncate">{search}</span>
+            <Kbd className="ml-auto">{MODIFIER} K</Kbd>
+          </>}
+        </button>
+      </Tooltip>
       <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div role="group" aria-label={t("sidebar.groupFeature")} className="sr-nav-group">{renderGroup("feature")}</div>
-        <div role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients flex flex-1 flex-col">
-          <div className="sr-nav-caption sr-section-label" aria-hidden>
-            <span>{t("sidebar.groupTools")}</span>
-            <span className="tabular-nums">{visibleCategories.length}</span>
-          </div>
-          <div ref={clientsRef} className="sr-nav-group min-h-0 overflow-y-auto">{renderGroup("category")}</div>
+        <div role="group" aria-label={t("sidebar.groupFeature")} className="shrink-0">{renderGroup("feature")}</div>
+        <hr className="sr-nav-rule" />
+        <div ref={clientsRef} role="group" aria-label={t("sidebar.groupTools")} className="sr-nav-clients flex-1">
+          {renderGroup("category", clients.used)}
+          {clients.unused.length > 0 && <>
+            <Tooltip side="right" content={unusedLabel} disabled={!collapsed} delayMs={120}>
+              <button
+                type="button"
+                aria-label={unusedLabel}
+                aria-expanded={showUnused}
+                aria-controls="sidebar-unused-clients"
+                onClick={() => setShowUnused((open) => !open)}
+                className="sr-nav-item"
+              >
+                {!collapsed && <span className="truncate">{t("overview.unused")}</span>}
+                <ChevronRight size={collapsed ? 17 : 14} className={cn("shrink-0 transition-transform motion-reduce:transition-none", showUnused && "rotate-90")} aria-hidden />
+                {!collapsed && <span className="ml-auto shrink-0 font-label text-xs tabular-nums">{clients.unused.length}</span>}
+              </button>
+            </Tooltip>
+            <div id="sidebar-unused-clients" hidden={!showUnused}>{showUnused && renderGroup("category", clients.unused)}</div>
+          </>}
         </div>
-        <div role="group" aria-label={t("sidebar.groupSystem")} className="sr-nav-group">{renderGroup("system")}</div>
+        <hr className="sr-nav-rule" />
+        <div role="group" aria-label={t("sidebar.groupSystem")} className="shrink-0">{renderGroup("system")}</div>
       </nav>
+      <div className="sr-nav-foot">
+        <QuickToggles />
+        {!isTauri() && <span title={t("app.browserPreview")} className="text-xs text-warning">{t("app.previewBadge")}</span>}
+      </div>
     </aside>
   );
+}
+
+function TooltipLines({ label, description }: { label: string; description?: string }) {
+  return <>{label}{description && <span className="block opacity-80">{description}</span>}</>;
 }

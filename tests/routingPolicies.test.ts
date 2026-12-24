@@ -36,7 +36,8 @@ describe("routing policies", () => {
     }
     expect(read("src/App.tsx")).toContain('nav === "policies"');
     expect(read("src/components/Sidebar.tsx")).toContain('key: "policies"');
-    expect(read("src/components/CommandPalette.tsx")).toContain("policies:");
+    // 命令面板的页面清单就是侧栏那一份
+    expect(read("src/components/CommandPalette.tsx")).toContain("of NAV_KEYS");
   });
   it("preserves null terms, confirms writes, and binds scan lifetime to category", () => {
     const page = read("src/pages/RoutingPoliciesPage.tsx");

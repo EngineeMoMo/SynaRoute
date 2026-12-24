@@ -8,11 +8,15 @@ import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { usePolling } from "@/lib/usePolling";
 import { discoverableModels, routingPrimaryKey } from "@/lib/modelSets";
-import { Play, Square, Copy, Waypoints, ArrowRight, AlertTriangle, LogOut } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Copy } from "lucide-react";
 import { ToolConfigPreviewButton } from "@/components/ToolConfigPreview";
 import { isAgentCategory } from "@/lib/clientCategories";
 
-/** 顶部代理状态条：显示端点、运行状态，提供启停（FR-008/FR-019）+ 主 Key / Codex 模型快切（UX#6/#8） */
+/** 状态前的圆环，和线路图上的站点是同一个形状。 */
+const RING: Record<string, string> = { running: "border-primary", error: "border-danger", stale: "border-warning", restorePending: "border-warning" };
+
+/** 页头下面一行：状态、地址、现在用哪条 Key 和哪个模型，右边是启停（FR-008/FR-019、UX#6/#8）。 */
 export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   // 细粒度订阅：整店解构（`useStore()`）会订阅**所有**字段，而 LogsPage 每 2s 就
   // `set({ events })` 一次 —— 那会让本组件（以及所有整店解构的组件）每 2s 全量重渲染，
@@ -71,7 +75,6 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   const codexOverrides = Boolean(codexModel && codexModel !== activeModel);
 
   const enabledKeys = keys.filter((k) => k.enabled);
-  const enabledCount = enabledKeys.length;
   const running = proxy?.status === "running";
   const endpoint = proxy?.port ? `http://127.0.0.1:${proxy.port}` : "—";
   const isCodex = activeCategory === "codex";
@@ -82,18 +85,7 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   // 候选模型集与分类页、与后端 /v1/models 同口径（共用 modelSets.ts，避免两份实现漂移）。
   const discoverable = isCodex ? discoverableModels(enabledKeys) : [];
 
-  // 健康度聚合：此前状态条只看 enabled 数，全部 Key 探测为 down 时仍显示绿点「运行中/N」,
-  // 用户必须点进列表才知道一个都用不了。数据本来就在 keys[].health.status，只是没被用。
-  //
-  // 口径说明：只把**明确 down** 计为不可用。unknown（未探测过）/checking 不算——
-  // 探测与路由是刻意分离的（见 health::is_candidate：真实流量才是可用性裁判），
-  // 把未探测算成故障会造成刚加完 Key 就报红的误导。
-  const downCount = enabledKeys.filter((k) => k.health.status === "down").length;
-  const allDown = enabledCount > 0 && downCount === enabledCount;
-  const someDown = downCount > 0 && !allDown;
-
-  const routeModeLabel =
-    enabledCount <= 1 ? t("proxy.directMode") : t("proxy.failoverMode", { n: enabledCount });
+  const state = proxy?.restorePending ? "restorePending" : proxy?.status ?? "unknown";
 
   const copyEndpoint = () => {
     if (proxy?.port) void navigator.clipboard?.writeText(endpoint);
@@ -130,91 +122,28 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
   };
 
   return (
-    <div className="sr-proxy-bar">
-      {/* 「链路活着」的流动线：一道极淡的品牌色光沿底边扫过，只在代理**确实运行**且
-          Key 没有全挂时出现。它回答的是一个用户真会问的问题（「它还在转吗」）——
-          代理停止或全部 Key 不可用时不渲染，界面回到完全静止，静止本身就是信息。
-          动的是 background-position（合成属性），不触发布局。 */}
-      {running && !allDown && (
-        <span aria-hidden className="sr-flow pointer-events-none absolute inset-x-4 bottom-0 h-px" />
-      )}
-      <div className="sr-proxy-bar__connection">
-      <div className="flex items-center gap-2" role="status">
-        {/* 🔴 脉冲光晕用 `currentColor`（见 styles.css 的 synaroute-status-pulse），
-            所以这里必须**同时**给文字色 —— 只给 bg-* 的话 currentColor 会取到继承来的
-            深灰，光晕颜色与圆点不一致。稳定态（已停止）不加 status-pulse：一直在动的
-            界面会把注意力从真正要看的地方拽走。 */}
-        <span
-          className={`inline-block h-2 w-2 rounded-full ${
-            allDown
-              ? "bg-danger text-danger status-shake"
-              : running
-                ? "bg-primary text-primary status-pulse"
-                : "bg-text-muted text-text-muted"
-          }`}
-        />
-        <span className="text-sm font-medium text-text-primary">
-          {t(`sidebar.proxy.${proxy?.restorePending ? "restorePending" : proxy?.status ?? "unknown"}`)}
+    <div className="sr-client-bar">
+      <div className="flex items-center gap-4">
+        <span role="status" className="flex items-center gap-2 font-bold">
+          <span aria-hidden className={cn("h-3 w-3 rounded-full border-[3px] bg-surface", RING[state] ?? "border-border-strong")} />
+          {t(`sidebar.proxy.${state}`)}
         </span>
-      </div>
-
-      {/* 健康度告警：全部/部分 Key 明确不可用时，在状态条上直接可见，而不是只有点进列表才能发现。
-          提示补的是**文字本身答不了的那个问题**：「不可用」是探测结论，而路由的裁判是真实流量，
-          所以它不等于「一定转发不了」——没有这句，用户会以为代理已经彻底废了。 */}
-      {allDown && (
-        <Tooltip content={t("proxy.allKeysDownTip")} side="bottom">
-          <span className="flex items-center gap-1 rounded-control bg-danger/10 px-1.5 py-1 text-xs font-medium text-danger">
-            <AlertTriangle size={13} />
-            {t("proxy.allKeysDown", { n: enabledCount })}
-          </span>
-        </Tooltip>
-      )}
-      {someDown && (
-        <Tooltip content={t("proxy.someKeysDownTip")} side="bottom">
-          <span className="flex items-center gap-1 rounded-control bg-warning/10 px-1.5 py-1 text-xs font-medium text-warning">
-            <AlertTriangle size={13} />
-            {t("proxy.someKeysDown", { down: downCount, total: enabledCount })}
-          </span>
-        </Tooltip>
-      )}
-
-      {/* 路由模式徽标。这是整条状态条上最晦涩的元素——只有一个图标加一个光秃秃的数字，
-          此前全靠原生 title 解释（1s 延迟、无样式）。数字含义、以及「直连/故障转移」
-          两种模式的差别都得说清楚。 */}
-      <Tooltip content={t("proxy.routeModeTip")} side="bottom">
-        <span
-          className={`flex items-center gap-1 rounded-control px-1.5 py-1 ${
-            enabledCount > 1 ? "text-primary" : "text-text-muted"
-          }`}
-          aria-label={routeModeLabel}
-        >
-          {enabledCount > 1 ? <Waypoints size={15} /> : <ArrowRight size={15} />}
-          <span className="text-xs font-medium tabular-nums">{enabledCount}</span>
-        </span>
-      </Tooltip>
-
-      <div className="flex items-center gap-1.5 font-mono text-xs text-text-secondary">
-        {/* 端点自身也值得一条：用户常问「这个地址要填到哪」 */}
-        <Tooltip content={t("proxy.endpointTip")} side="bottom">
-          <span>{endpoint}</span>
-        </Tooltip>
         {proxy?.port && (
-          <Tooltip content={t("proxy.copyEndpoint")} side="bottom">
-            <IconButton
-              variant="ghost"
-              size="icon"
-              label={t("proxy.copyEndpoint")}
-              onClick={copyEndpoint}
-              className="h-7 w-7"
-              icon={<Copy size={12} />}
-            />
-          </Tooltip>
+          <span className="flex items-center gap-1">
+            {/* 端点自身也值得一条：用户常问「这个地址要填到哪」 */}
+            <Tooltip content={t("proxy.endpointTip")} side="bottom">
+              <span className="font-label text-[15px] tabular-nums">127.0.0.1:{proxy.port}</span>
+            </Tooltip>
+            <Tooltip content={t("proxy.copyEndpoint")} side="bottom">
+              <IconButton variant="ghost" label={t("proxy.copyEndpoint")} onClick={copyEndpoint} icon={<Copy size={13} />} />
+            </Tooltip>
+          </span>
         )}
       </div>
 
-      </div>
-      <div className="sr-proxy-bar__settings">
-      {/* 主 Key 快切（UX#6）：此前只有托盘有，主窗口要进列表找卡片才能改。
+      {/* Codex 有三个选择，自己占一行；其他客户端只有主 Key，和状态放在同一行。 */}
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-6", isCodex && "order-last basis-full")}>
+      {/* 主 Key 快切（UX#6）：此前只有托盘有，主窗口要进列表找那一条才能改。
           **必须走 store.setPrimaryKey → 后端 Store::set_primary_key**：重排规则收归后端是
           修过的历史问题——前端自己算优先级会与托盘漂移，表现为「从托盘设的主」和
           「从界面设的主」结果不一致。 */}
@@ -235,18 +164,24 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
         onChange={onPickPrimary}
       />
 
-      {/* Codex 的「当前模型」「推理强度」（UX#8）：原先埋在分类页中部卡片里，
-          与它们影响的东西（转发行为）离得很远。提到状态条后，分类页那张卡片已整块删除——
-          同一个状态留两处可改，迟早出现「在这边改了、那边还显示旧值」。 */}
+      {/* Codex 的「当前模型」「推理强度」（UX#8）只放在这里一处：同一个状态留两处可改，
+          迟早出现「在这边改了、那边还显示旧值」。 */}
       {isCodex && (
         <>
+          {/* Codex 自己选的模型（只读），只在**与下拉里的不同**时才出现：相同时多一格纯噪音，
+              不同时它就是「谁在生效」的答案 —— pick 对 Codex 优先尊重客户端发来的名字。
+              🔴 必须醒目，而且下拉同时改叫「兜底模型」：2026-08-31 用户实报「Codex 换了模型、
+              软件里还显示旧的」，根因是下拉醒目地写着「当前模型」，真正在用的那个挤在旁边灰字里。 */}
+          {codexOverrides && (
+            <Tooltip content={t("category.activeModelHint")} side="bottom">
+              <span className="min-w-0 max-w-full text-xs">
+                <span className="text-text-secondary">{t("category.codexCurrentModel")}</span>
+                <span className="ml-1.5 break-all font-bold text-warning">{codexModel}</span>
+              </span>
+            </Tooltip>
+          )}
           <StatusBarPicker
-            label={
-              // ⚠ 前缀（纯符号，不新增文案键）：两值分歧时下拉里那个**不生效**，
-              // 而用户的心智是「下拉 = 当前模型」—— 2026-08-31 用户实报「Codex 换了模型、
-              // 软件里还显示旧的」，根因就是这个主次颠倒：下拉醒目而实际值挤在旁边 11px 灰字里。
-              codexOverrides ? `⚠ ${t("category.activeModel")}` : t("category.activeModel")
-            }
+            label={t(codexOverrides ? "category.fallbackModel" : "category.activeModel")}
             title={t("category.activeModelHint")}
             value={activeModel}
             placeholder={t("category.activeModelAuto")}
@@ -257,19 +192,6 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
             ]}
             onChange={onPickModel}
           />
-          {/* Codex 自己那个（只读）。刻意只在**与兜底不同**时才出现：相同时多一格纯噪音，
-              而不同时它就是「谁在生效」的答案 —— pick 对 Codex 优先尊重客户端发来的名字。
-              🔴 样式必须醒目（warning badge）：第一版是 11px 灰字，用户完全没看到它，
-              仍然按下拉的值判断「当前模型」并报成刷新缺陷。透明度只能用标度内的值
-              （8 / 12 / 40 都在 tailwind.config.js 里），写 /15 会一条 CSS 都不生成。 */}
-          {codexOverrides && (
-            <Tooltip content={t("category.activeModelHint")} side="bottom">
-              <div className="flex min-w-0 max-w-full items-center gap-1 rounded-control border border-warning/40 bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
-                <span className="shrink-0">{t("category.codexCurrentModel")}</span>
-                <span className="break-all font-mono font-medium">{codexModel}</span>
-              </div>
-            </Tooltip>
-          )}
           <StatusBarPicker
             label={t("category.effortTitle")}
             title={t("category.effortHint")}
@@ -287,41 +209,27 @@ export function ProxyStatusBar({ proxy }: { proxy: ProxySnapshot | null }) {
           />
         </>
       )}
-
       </div>
 
-      <div className="sr-proxy-bar__actions">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         {!explicit && <ToolConfigPreviewButton />}
         {proxy?.restorePending ? (
           <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.retryRestore")}</Button>
         ) : running ? (
           <>
-            {!explicit && <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void switchToOfficial()}
-                className="text-text-muted hover:text-text-primary"
-              >
-                <LogOut size={14} /> {t("proxy.switchToOfficial")}
-              </Button>
-            </Tooltip>}
+            {!explicit && (
+              <Tooltip content={t("proxy.switchToOfficialHint")} side="bottom">
+                <Button size="sm" variant="ghost" onClick={() => void switchToOfficial()}>{t("proxy.switchToOfficial")}</Button>
+              </Tooltip>
+            )}
             <Tooltip content={t(explicit ? "agents.stopTip" : "proxy.stopTip")} side="bottom">
-              <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>
-                <Square size={14} /> {t("proxy.stop")}
-              </Button>
+              <Button size="sm" variant="outline" onClick={() => void stopProxy(activeCategory)}>{t("proxy.stop")}</Button>
             </Tooltip>
           </>
         ) : (
-          // 启动是本页的主操作，保持与全局主按钮一致。
-          // 停止按钮维持 outline 中性样式——破坏性/退出类操作不该比启动更抢眼。
-          <Button
-            size="sm"
-            disabled={!proxy || proxy.status === "stale"}
-            onClick={() => void startProxy({ category: activeCategory })}
-            className="bg-primary"
-          >
-            <Play size={14} /> {t("proxy.start")}
+          // 停着的时候，启动是这一页的主操作；停止不该比启动更抢眼，所以那边用描边按钮。
+          <Button size="sm" disabled={!proxy || proxy.status === "stale"} onClick={() => void startProxy({ category: activeCategory })}>
+            {t("proxy.start")}
           </Button>
         )}
       </div>

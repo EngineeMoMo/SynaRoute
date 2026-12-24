@@ -1,9 +1,10 @@
-import { ArrowUpCircle, Download, Loader2, SquareTerminal } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppInstallationPicker } from "@/components/AppInstallationPicker";
 import { AppRowMenu } from "@/components/AppRowMenu";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Section } from "@/components/ui/Section";
 import { Switch } from "@/components/ui/Switch";
 import { isDesktopManaged, resolveSelectedInstallation, updateForInstallation, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { useT } from "@/lib/useT";
@@ -50,27 +51,27 @@ function AppRow({
   const version = update?.localVersion ?? (selectedPath === app.path ? app.version : null);
   const canUpdate = update?.updateAvailable === true;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
       <div className="flex min-w-0 items-center gap-3">
         <AppIcon app={app.id} size={24} />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-sm font-semibold text-text-primary">{app.name}</h3>
+          <div className="flex min-w-0 items-baseline gap-3">
+            <h3 className="truncate font-bold" title={app.name}>{app.name}</h3>
             {category && (
-              <Badge variant="outline" className="hidden shrink-0 sm:inline-flex">
+              <Badge className="hidden shrink-0 sm:inline-flex">
                 {t("apps.routable")}
               </Badge>
             )}
           </div>
           {app.installed && selectedPath && (
-            <p className="mt-0.5 truncate font-mono text-[11px] text-text-secondary" title={selectedPath}>
+            <p className="truncate font-mono text-xs text-text-secondary" title={selectedPath}>
               {selectedPath}
             </p>
           )}
           {app.installed && app.installations.length > 1 && (
             <div className="mt-1 space-y-1">
-              <p className="text-[11px] leading-4 text-warning">
-                {t("apps.multipleInstalls", { count: app.installations.length })} · {t("apps.multipleInstallsHint")}
+              <p className="text-xs leading-4 text-warning">
+                {t("apps.multipleInstalls", { count: app.installations.length })}
               </p>
               <AppInstallationPicker
                 app={app}
@@ -81,12 +82,12 @@ function AppRow({
             </div>
           )}
           {desktopManaged && (
-            <p className="mt-1 text-[11px] leading-4 text-text-secondary">
+            <p className="mt-1 text-xs leading-4 text-text-secondary">
               {t("apps.desktopManaged", { name: app.name })}
             </p>
           )}
           {update?.error && (
-            <p className="mt-1 truncate text-[11px] text-danger" title={update.error}>
+            <p className="mt-1 truncate text-xs text-danger" title={update.error}>
               {update.error}
             </p>
           )}
@@ -95,7 +96,7 @@ function AppRow({
       <div className="hidden text-right text-xs tabular-nums text-text-secondary sm:block">
         {app.installed ? (version ?? t("apps.versionUnknown")) : t("apps.notInstalled")}
         {canUpdate && (
-          <div className="text-[11px] text-primary">
+          <div className="text-xs text-primary">
             {t("apps.newVersion", { version: update?.latestVersion ?? "" })}
           </div>
         )}
@@ -103,21 +104,13 @@ function AppRow({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {canUpdate && (
           <Button size="sm" onClick={() => onUpdate(app, selectedPath)} disabled={updating}>
-            {updating ? (
-              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <ArrowUpCircle size={14} aria-hidden="true" />
-            )}
+            {updating && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
             {updating ? t("apps.updating") : t("apps.update")}
           </Button>
         )}
         {app.installed && app.windowCommand && (
           <Button size="sm" variant="outline" onClick={() => onOpenWindow(app, selectedPath)} disabled={opening}>
-            {opening ? (
-              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <SquareTerminal size={14} aria-hidden="true" />
-            )}
+            {opening && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
             {app.kind === "desktop" ? t("apps.openApp") : t("apps.openTerminal")}
           </Button>
         )}
@@ -136,18 +129,22 @@ function AppRow({
           />
         ) : (
           <Button size="sm" variant="outline" onClick={() => onInstall(app)}>
-            <Download size={14} aria-hidden="true" />
             {t("apps.install")}
           </Button>
         )}
         {category && (
-          <Switch
-            checked={sidebarVisible}
-            disabled={sidebarLocked}
-            onCheckedChange={(checked) => onToggleSidebar(app, checked)}
-            aria-label={t("apps.showInSidebar", { name: app.name })}
+          <label
+            className="flex items-center gap-2 pl-2 text-xs text-text-secondary"
             title={sidebarLocked ? t("apps.keepOneSidebar") : t("apps.showInSidebar", { name: app.name })}
-          />
+          >
+            {t("apps.sidebar")}
+            <Switch
+              checked={sidebarVisible}
+              disabled={sidebarLocked}
+              onCheckedChange={(checked) => onToggleSidebar(app, checked)}
+              aria-label={t("apps.showInSidebar", { name: app.name })}
+            />
+          </label>
         )}
       </div>
     </div>
@@ -193,12 +190,8 @@ export function AppSection({
 }) {
   if (apps.length === 0) return null;
   return (
-    <section aria-label={title} className="space-y-2">
-      <div className="flex items-center gap-2 px-1">
-        <h2 className="text-xs font-medium text-text-secondary">{title}</h2>
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
-      </div>
-      <div className="sr-panel divide-y divide-border">
+    <Section wide title={title}>
+      <div className="sr-rows">
         {apps.map((app) => {
           const selectedPath = resolveSelectedInstallation(app, selectedInstallations[app.id]);
           return (
@@ -224,6 +217,6 @@ export function AppSection({
           );
         })}
       </div>
-    </section>
+    </Section>
   );
 }

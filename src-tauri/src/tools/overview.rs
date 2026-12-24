@@ -2,7 +2,12 @@ use super::{
     backup_path_for, claude_cli_settings_path, claude_desktop_dirs, codex, created_marker_path_for,
     desktop_meta_path, desktop_profile_path, DESKTOP_CONFIG_FILE, DESKTOP_PROFILE_ID,
 };
-use crate::{model::CategoryType, proxy::ProxyManager, store::Store};
+use crate::{
+    health::{balance_gate, concurrency, quota_window},
+    model::{CategoryType, HealthStatus, ProviderKey},
+    proxy::ProxyManager,
+    store::Store,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::{fs, path::Path};
@@ -232,6 +237,59 @@ fn connection(store: &Store, category: CategoryType, port: u16, endpoint: &str) 
     result.unwrap_or_else(|reason| ConnectionCheck::new(ConnectionState::Unknown, reason))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum StopState {
+    Ready,
+    /// 连续失败后暂停，或被上游限流：现在不会选它，到 `resume_at` 恢复。
+    Paused,
+    RateLimited,
+    /// 仍会用，但排到最后。
+    Exhausted,
+    OverBudget,
+    /// 健康检查连不上。真实请求照样会走它。
+    Unreachable,
+}
+
+/// 总览线路图上的一站：一条启用的 Key，按使用顺序排列。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyStop {
+    id: String,
+    name: String,
+    state: StopState,
+    resume_at: Option<i64>,
+    in_flight: usize,
+}
+
+impl KeyStop {
+    /// 判据全部取自路由自己用的那几个函数，这里只决定「同时有几种情况时先说哪一种」。
+    fn new(key: &ProviderKey, over_budget: bool, now: i64) -> Self {
+        let paused_until = key.health.breaker_until.filter(|until| *until > now);
+        let limited_until = quota_window::until_ms(&key.id);
+        let state = if paused_until.is_some() {
+            StopState::Paused
+        } else if limited_until.is_some() {
+            StopState::RateLimited
+        } else if balance_gate::is_exhausted(key) {
+            StopState::Exhausted
+        } else if over_budget {
+            StopState::OverBudget
+        } else if key.health.status == HealthStatus::Down {
+            StopState::Unreachable
+        } else {
+            StopState::Ready
+        };
+        Self {
+            id: key.id.clone(),
+            name: key.name.clone(),
+            state,
+            resume_at: paused_until.or(limited_until),
+            in_flight: concurrency::in_flight(&key.id),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryOverview {
@@ -240,6 +298,7 @@ pub struct CategoryOverview {
     endpoint: String,
     key_count: usize,
     enabled_count: usize,
+    stops: Vec<KeyStop>,
     primary_key: Option<String>,
     configured_model: Option<String>,
     configured_effort: Option<String>,
@@ -271,12 +330,14 @@ fn build_with(
         .collect();
     let settings = store.get_settings();
     let latest = store.route_profiles.latest();
+    let now = jiff::Timestamp::now().as_millisecond();
     let categories = keys
         .into_iter()
         .map(|(category_id, keys)| {
             let port = crate::service::expected_port(store, proxy, category_id);
             let endpoint = format!("http://127.0.0.1:{port}");
             let enabled = store.enabled_keys_sorted(category_id);
+            let over_budget = crate::usage_cost::over_budget_ids(store, category_id);
             CategoryOverview {
                 category_id,
                 running: proxy.is_running(category_id),
@@ -284,6 +345,10 @@ fn build_with(
                 endpoint,
                 key_count: keys.len(),
                 enabled_count: enabled.len(),
+                stops: enabled
+                    .iter()
+                    .map(|key| KeyStop::new(key, over_budget.contains(&key.id), now))
+                    .collect(),
                 primary_key: enabled.first().map(|k| k.name.clone()),
                 configured_model: settings
                     .active_models
@@ -303,7 +368,7 @@ fn build_with(
         })
         .collect();
     RoutingOverview {
-        captured_at: jiff::Timestamp::now().as_millisecond(),
+        captured_at: now,
         vault_locked: store.secrets.read().is_locked(),
         categories,
     }
@@ -323,7 +388,6 @@ pub async fn routing_overview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ProviderKey;
     use serde_json::json;
     use std::{path::PathBuf, sync::Arc};
 
@@ -478,6 +542,77 @@ mod tests {
     }
 
     #[test]
+    fn stops_follow_the_key_order_and_carry_the_reason_a_key_is_skipped() {
+        let dir = dir();
+        let store =
+            Arc::new(Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap());
+        // 名字按预期顺序，priority 倒着给：顺序必须来自 priority，不是写入先后。
+        // id 用独有前缀：限流与在途计数都是进程级的表，会和别的用例共用。
+        for (index, name) in ["ready", "paused", "limited", "unreachable", "off"]
+            .into_iter()
+            .enumerate()
+            .rev()
+        {
+            store
+                .upsert_key(ProviderKey {
+                    id: format!("overview-stop-{name}"),
+                    name: name.into(),
+                    enabled: name != "off",
+                    priority: index as i32,
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let now = jiff::Timestamp::now().as_millisecond();
+        store
+            .mutate_health("overview-stop-paused", |h| {
+                h.breaker_until = Some(now + 60_000);
+                true
+            })
+            .unwrap();
+        // 过期的暂停不算暂停：这个字段到期后仍留着旧时刻，要等一次成功才清掉。
+        store
+            .mutate_health("overview-stop-ready", |h| {
+                h.breaker_until = Some(now - 1);
+                true
+            })
+            .unwrap();
+        store
+            .mutate_health("overview-stop-unreachable", |h| {
+                h.status = HealthStatus::Down;
+                true
+            })
+            .unwrap();
+        quota_window::arm(&store, CategoryType::ClaudeCli, "overview-stop-limited", 30);
+
+        let proxy = ProxyManager::new(store.clone());
+        let snapshot = build_with(&store, &proxy, |_, _, _| {
+            ConnectionCheck::new(ConnectionState::Unknown, "manual_config")
+        });
+        let stops: Vec<_> = snapshot.categories[0]
+            .stops
+            .iter()
+            .map(|stop| (stop.name.as_str(), stop.state, stop.resume_at.is_some()))
+            .collect();
+        assert_eq!(
+            stops,
+            [
+                ("ready", StopState::Ready, false),
+                ("paused", StopState::Paused, true),
+                ("limited", StopState::RateLimited, true),
+                ("unreachable", StopState::Unreachable, false),
+            ]
+        );
+        assert_eq!(
+            serde_json::to_value(&snapshot.categories[0].stops[1]).unwrap()["resumeAt"],
+            now + 60_000
+        );
+        drop(proxy);
+        drop(store);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn overview_keeps_configuration_and_actual_attempts_separate() {
         let dir = dir();
         let store =
@@ -554,7 +689,8 @@ mod tests {
                 "keyCount",
                 "latest",
                 "primaryKey",
-                "running"
+                "running",
+                "stops"
             ]
         );
         drop(proxy);

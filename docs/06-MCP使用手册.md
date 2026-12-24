@@ -41,6 +41,7 @@ MCP 调用只返回内容，不写入项目文件。文件编辑取决于调用�
 ```toml
 [mcp_servers.synaroute]
 url = "http://127.0.0.1:9529/mcp/codex"   # ← 用设置页显示的真实地址（末尾分类段不能省）
+tool_timeout_sec = 600                     # 默认 60 秒不够一轮会诊
 ```
 
 > 端口以 SynaRoute 设置页「接入地址」为准。示例里是 9529（9527/9528 被占时的 fallback 结果）。
@@ -69,38 +70,23 @@ Codex 会调用 `synaroute_ai`。工具返回 SynaRoute 聚合的文本，外部
 
 ### 5.1 配置 MCP 连接
 
-在项目的 `.claude/settings.json`（或用户级 `~/.claude/settings.json`）里加：
+在终端执行（写进 `~/.claude.json`，对所有项目生效）：
 
-```json
-{
-  "mcpServers": {
-    "synaroute": {
-      "url": "http://127.0.0.1:9529/mcp/claude-cli"
-    }
-  }
-}
+```bash
+claude mcp add --transport http --scope user synaroute http://127.0.0.1:9529/mcp/claude-cli
 ```
 
-> 端口同样以设置页真实地址为准。
+> 端口同样以设置页真实地址为准。Claude Code 不读 `settings.json` 里的 `mcpServers`，写在那里不会生效。
+>
+> 手工添加时没有设置超时。一轮会诊经常超过 60 秒的话，在 `~/.claude.json` 的 `synaroute` 里加上
+> `"timeout": 600000`；点「接入」按钮会自动写好。
 
-### 5.2 Hook（钩子）
+### 5.2 让 Claude Code 主动调用
 
-Claude Code 支持在 `.claude/settings.json` 里配置 hooks。示例：当输入包含「审查 / review / 重构」等词时，提示优先走多模型分析：
+在项目的 `CLAUDE.md` 里加一句，写法与 4.2 的 `AGENTS.md` 相同。
 
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      {
-        "matcher": "review|审查|重构|refactor",
-        "hooks": [
-          { "type": "prompt", "prompt": "优先调用 synaroute_ai 做多模型分析，传入项目绝对路径作为 cwd" }
-        ]
-      }
-    ]
-  }
-}
-```
+不要用 `UserPromptSubmit` 的 `"type": "prompt"` 钩子来做这件事：那种钩子是让模型判断这条消息能不能放行，
+不会把提示词加进对话，还会给每条消息多加一次模型调用。
 
 ### 5.3 使用
 

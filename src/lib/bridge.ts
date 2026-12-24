@@ -766,17 +766,7 @@ export const api = {
 
   // ---- 大脑聚合 V2（文件检索 + 三阶段：计划 → 预览 → 落盘） ----
   runAggregatePlan: (categoryId: CategoryType, prompt: string) =>
-    call<AggregateResult>("aggregate_plan", { categoryId, prompt }, async () => {
-      const config = await mockBridge.getBrainConfig(categoryId);
-      return {
-        resultType: "plan",
-        source: config.members.length ? "synthesis" : "solo",
-        memberCount: config.members.length,
-        content: "演示回答 · 先对照请求日志，确认超时是否与重试有关，再决定是否调整连接池。浏览器预览没有调用模型或读取项目。",
-        workDir: config.workDir ?? "",
-        planStartedMs: Date.now(),
-      };
-    }),
+    call<AggregateResult>("aggregate_plan", { categoryId, prompt }, () => mockBridge.aggregatePlan(categoryId)),
 
   /// Phase2a：决策者出完整文件内容 + 落盘预览。**不写任何文件。**
   runAggregatePreview: (

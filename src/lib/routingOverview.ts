@@ -18,12 +18,25 @@ export interface LatestAttempt {
   latencyMs: number;
   observedAt: number;
 }
+/** 路由现在怎么看这条 Key。判据全在后端（overview.rs 的 StopState），这里只负责画。 */
+export type StopState = "ready" | "paused" | "rateLimited" | "exhausted" | "overBudget" | "unreachable";
+/** 线路上的一站：一条启用的 Key，按使用顺序排列。 */
+export interface KeyStop {
+  id: string;
+  name: string;
+  state: StopState;
+  /** 暂停或限流到什么时候。 */
+  resumeAt: number | null;
+  /** 正在它上面传输的请求数。 */
+  inFlight: number;
+}
 export interface CategoryOverview {
   categoryId: CategoryType;
   running: boolean;
   endpoint: string;
   keyCount: number;
   enabledCount: number;
+  stops: KeyStop[];
   primaryKey: string | null;
   configuredModel: string | null;
   configuredEffort: string | null;

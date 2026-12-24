@@ -6,46 +6,59 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/logo-256.png" />
-    <meta name="theme-color" content="#6D5EF7" />
+    <meta name="theme-color" content="#eef0f4" />
 
     <!--
-      这里的 title / description / OG 是**兜底**：站点是客户端渲染，
-      按路由更新 meta 的逻辑在 useSeo 里。部分只读初始 HTML 的抓取器
-      （某些社交平台的分享卡片）拿不到 JS 执行后的结果，故预置一份默认值，
-      保证分享出去至少不是空白。
+      下面这一段是默认值，只有 404.html 和开发环境会用到。
+      发布的每个页面都由 scripts/prerender.mjs 换成自己的标题、描述和规范网址。
     -->
-    <title>SynaRoute — Local AI routing with key failover and multi-model collaboration</title>
+    <!--page-head-->
+    <title>SynaRoute: when one API key fails, the request carries on</title>
     <meta
       name="description"
-      content="SynaRoute is a local API routing proxy for Claude CLI, Claude Desktop and Codex Desktop. Manage API keys and models across providers, automatically switch to a backup key on failure, and combine answers from multiple models. Keys are encrypted locally; no cloud account is required."
+      content="SynaRoute runs on your computer and takes requests from Claude, Codex and nine other clients. When a key fails, the same request moves on to the next one."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SynaRoute" />
-    <meta property="og:title" content="SynaRoute — Local AI routing with key failover and multi-model collaboration" />
+    <meta property="og:title" content="SynaRoute: when one API key fails, the request carries on" />
     <meta
       property="og:description"
-      content="Manage API keys and models across providers for Claude CLI, Claude Desktop and Codex Desktop. Automatic key failover and multi-model collaboration, running locally."
+      content="SynaRoute runs on your computer and takes requests from Claude, Codex and nine other clients. When a key fails, the same request moves on to the next one."
     />
     <meta property="og:image" content="https://synaroute.mofamilys.com/og.png" />
-    <meta property="og:url" content="https://synaroute.mofamilys.com/" />
+    <meta property="og:url" content="https://synaroute.mofamilys.com/en" />
     <meta name="twitter:card" content="summary_large_image" />
+    <!--/page-head-->
 
     <script>
-      // 在 React 挂载前先把主题类加上，避免深色偏好的用户看到一帧白屏。
-      // 与 hooks/useTheme.ts 用同一个 storage key，改名要两处一起改。
+      // 赶在画出第一帧之前定好两件事：深浅主题，以及访客用的系统（决定下载按钮显示哪一个）。
+      // 主题的存储键与 src/lib/theme.ts 一致，改名要两处一起改。
       (function () {
+        var root = document.documentElement;
         try {
           var saved = localStorage.getItem("synaroute-site-theme");
           var dark =
-            saved === "dark" ||
-            (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
+            saved === "dark" || (saved !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) {
-            document.documentElement.classList.add("dark");
-            document.documentElement.style.colorScheme = "dark";
+            root.classList.add("dark");
+            root.style.colorScheme = "dark";
+            document.querySelector('meta[name="theme-color"]').content = "#19163d";
           }
         } catch (e) {
-          /* 隐私模式下 localStorage 可能抛异常，忽略即可 —— 大不了用浅色 */
+          /* 隐私模式下 localStorage 可能抛异常，用浅色 */
         }
+        var ua = navigator.userAgent;
+        // iPad 的 Safari 自称 Macintosh，靠触点数分辨
+        var mobile = /android|iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+        root.dataset.os = mobile
+          ? "other"
+          : /windows/i.test(ua)
+            ? "windows"
+            : /macintosh|mac os x/i.test(ua)
+              ? "macos"
+              : /linux/i.test(ua)
+                ? "linux"
+                : "other";
       })();
     </script>
   </head>

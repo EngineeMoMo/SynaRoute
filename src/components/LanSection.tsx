@@ -16,8 +16,9 @@
 // 故这块 UI 从「省事」变成了**必需**：删掉它，用户就再也没有任何途径拿到令牌。
 
 import * as React from "react";
-import { Copy, Eye, EyeOff, KeyRound, RefreshCw } from "lucide-react";
+import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { api } from "@/lib/bridge";
 import { ToggleRow } from "@/components/ToggleRow";
 
@@ -38,12 +39,10 @@ export function LanSection({
   return (
     <>
       {unknown ? <p role="alert">{t("settings.lanUnknown")}</p> : <ToggleRow
-        icon={KeyRound}
         title={t("settings.lanTitle")}
         desc={t("settings.lanDesc")}
         checked={enabled}
         onChange={onToggle}
-        danger
         disabled={busy} badge={busy ? t("common.saving") : undefined}
       />}
       {status && <p role="alert" className="mt-2 text-xs text-danger">{status}</p>}
@@ -114,49 +113,44 @@ function TokenPanel({
     }
   };
 
-  // 底色用 bg-surface-hover：`bg-surface-subtle` 在 tailwind.config.js 里**不存在**，
-  // 写了不报错、一条 CSS 都不生成（同 CLAUDE.md 记的 `bg-warning/8` 那个坑）。
-  // 第一版就写错了，被 `npm run build` 的颜色类检查当场抓出来。
   return (
-    <div className="ml-9 mt-2 rounded-control border border-border bg-surface-hover p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-text-secondary">{t("lanToken.label")}</span>
-        <div className="flex items-center gap-1">
+    <div className="bg-surface-hover px-3 py-2.5">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span>{t("lanToken.label")}</span>
+        <div className="flex items-center">
           {token && (
             <>
               <Button size="sm" variant="ghost" onClick={() => setShown((v) => !v)}
                 title={t(shown ? "lanToken.hide" : "lanToken.show")}>
-                {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {shown ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
               </Button>
               <Button size="sm" variant="ghost" onClick={copy} title={t("lanToken.copy")}>
-                <Copy className="h-3.5 w-3.5" />
+                <Copy size={15} aria-hidden />
               </Button>
             </>
           )}
           <Button size="sm" variant="ghost" disabled={busy}
             onClick={() => setConfirming(true)} title={t("lanToken.regenerate")}>
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw size={15} aria-hidden />
           </Button>
         </div>
       </div>
 
       {err ? (
-        <p className="text-[11px] leading-relaxed text-danger">{err}</p>
+        <p className="text-xs leading-relaxed text-danger">{err}</p>
       ) : token ? (
-        <code className="block break-all font-mono text-[11px] leading-relaxed text-text-primary">
+        <code className="block break-all font-mono text-xs leading-relaxed text-text-primary">
           {shown ? token : "•".repeat(48)}
         </code>
       ) : (
-        <p className="text-[11px] leading-relaxed text-text-secondary">{t("lanToken.none")}</p>
+        <p className="text-xs leading-relaxed text-text-secondary">{t("lanToken.none")}</p>
       )}
 
       {confirming ? (
         // 重新生成是破坏性的，必须先确认。文案要说清后果（旧令牌立即失效、
         // 每个局域网客户端都得改），否则用户会当成「刷新一下」。
-        <div className="mt-2 rounded-control border border-warning/40 bg-warning/8 p-2">
-          <p className="mb-2 text-[11px] leading-relaxed text-text-primary">
-            {t("lanToken.confirmDesc")}
-          </p>
+        <InlineAlert tone="warning" className="mt-2">
+          <p className="mb-2">{t("lanToken.confirmDesc")}</p>
           <div className="flex gap-2">
             <Button size="sm" variant="danger" onClick={regenerate} disabled={busy}>
               {t("lanToken.confirmYes")}
@@ -165,9 +159,9 @@ function TokenPanel({
               {t("common.cancel")}
             </Button>
           </div>
-        </div>
+        </InlineAlert>
       ) : (
-        <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">{t("lanToken.hint")}</p>
+        <p className="mt-2 text-xs leading-relaxed text-text-secondary">{t("lanToken.hint")}</p>
       )}
     </div>
   );

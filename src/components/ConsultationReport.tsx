@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Copy, Check } from "lucide-react";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
 import type { AggregateResult } from "@/types";
@@ -22,28 +21,27 @@ export function ConsultationReport({ answer }: { answer: AggregateResult }) {
   return (
     <section className="space-y-3" aria-label={t("brain.runPlanTitle")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-text-primary">{t("brain.runPlanTitle")}</h3>
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h3 className="font-bold">{t("brain.runPlanTitle")}</h3>
           {source && <Badge variant={source === "members" ? "warning" : "neutral"}>
             {t(`brain.source.${source}`, { n: memberCount ?? 0 })}
           </Badge>}
         </div>
         <Button size="sm" variant="outline" onClick={() => void copy()}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
           {t(copied ? "brain.reportCopied" : "brain.reportCopy")}
         </Button>
       </div>
       {error && <p role="alert" className="text-xs text-danger">{t("brain.reportCopyFailed")}</p>}
       {sections ? (
-        <div className="divide-y divide-border rounded-control border border-border px-4">
+        <div className="sr-rows">
           {sections.map((section) => (
-            <section key={section.title} className="py-4">
-              <h4 className="mb-2 break-words text-sm font-semibold text-text-primary">{section.title}</h4>
-              <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-secondary">{section.text}</div>
+            <section key={section.title} className="py-4 first:pt-0">
+              <h4 className="mb-1.5 break-words font-bold">{section.title}</h4>
+              <div className="whitespace-pre-wrap break-words leading-relaxed text-text-secondary">{section.text}</div>
             </section>
           ))}
         </div>
-      ) : <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-control border border-border p-4 font-sans text-sm leading-relaxed text-text-primary">{content}</pre>}
+      ) : <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words bg-surface p-4 font-sans leading-relaxed">{content}</pre>}
       {sections && <details>
         <summary className="cursor-pointer text-xs text-text-secondary">{t("brain.runDeciderOutput")}</summary>
         <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-text-secondary">{content}</pre>

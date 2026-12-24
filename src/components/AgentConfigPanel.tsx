@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Choices } from "@/components/ui/Choices";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { AGENT_CLIENTS, createAgentPreview, type AgentConfigView, type ConfigAgent } from "@/lib/agentAccess";
@@ -10,24 +10,45 @@ import { useBackendEvent } from "@/lib/useBackendEvents";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
 
+/**
+ * 手动写入配置的客户端：看清将写入什么，再点写入。
+ * 打开页面时配置已经是最新的，就收成一行；刚写入成功不收，按钮和焦点留在原处。
+ */
 export function AgentConfigPanel({ category, port }: { category: AgentCategory; port: number | null }) {
   const t = useT();
   const [legacy, setLegacy] = useState(false);
+  const [settled, setSettled] = useState(false);
   const agent = category === "opencode" && legacy ? "opencode-v1" : category;
-  return <section className="space-y-2 rounded-card border border-border bg-surface p-3">
-    <div className="flex flex-wrap items-center gap-2">
-      <h2 className="mr-auto text-sm font-semibold">{t("agents.configTitle", { name: t(`nav.${category}`) })}</h2>
-      {category === "opencode" && <div role="group" aria-label={t("agents.version")} className="flex items-center gap-1">
-        <span className="mr-1 text-xs text-text-secondary">{t("agents.version")}</span>
-        <Button size="sm" aria-pressed={!legacy} variant={legacy ? "outline" : "primary"} onClick={() => setLegacy(false)}>{t("agents.formatAuto")}</Button>
-        <Button size="sm" aria-pressed={legacy} variant={legacy ? "primary" : "outline"} onClick={() => setLegacy(true)}>{t("agents.formatV1")}</Button>
-      </div>}
-    </div>
-    <ProfileConfig key={`${agent}:${port}`} agent={agent} port={port} />
-  </section>;
+  return (
+    <details className="sr-fold sr-fold--first" open={!settled}>
+      <summary>
+        {t("agents.configTitle", { name: t(`nav.${category}`) })}
+        {settled && <span className="ml-4 text-xs font-normal text-text-secondary">{t("agents.current")}</span>}
+      </summary>
+      <div className="space-y-3">
+        {category === "opencode" && (
+          <div className="flex flex-wrap items-center gap-x-5">
+            <span className="text-xs text-text-secondary">{t("agents.version")}</span>
+            <Choices
+              label={t("agents.version")}
+              value={legacy ? "v1" : "auto"}
+              items={[{ value: "auto", label: t("agents.formatAuto") }, { value: "v1", label: t("agents.formatV1") }]}
+              onChange={(value) => setLegacy(value === "v1")}
+            />
+          </div>
+        )}
+        <ProfileConfig key={`${agent}:${port}`} agent={agent} port={port} onOpened={(view) => setSettled(view.current)} />
+      </div>
+    </details>
+  );
 }
 
-function ProfileConfig({ agent, port }: { agent: ConfigAgent; port: number | null }) {
+function ProfileConfig({ agent, port, onOpened }: {
+  agent: ConfigAgent;
+  port: number | null;
+  /** 打开后第一次读到配置时通知一次。 */
+  onOpened: (view: AgentConfigView) => void;
+}) {
   const t = useT();
   const desktop = isTauri();
   const client = AGENT_CLIENTS.find((item) => item.id === agent)!;
@@ -38,8 +59,15 @@ function ProfileConfig({ agent, port }: { agent: ConfigAgent; port: number | nul
   const confirm = confirmation?.action;
   const sequence = useRef(0);
   const writing = useRef<Promise<AgentConfigView> | null>(null);
+  const opened = useRef(false);
+  const notifyOpened = useRef(onOpened);
+  notifyOpened.current = onOpened;
   const preview = useMemo(() => createAgentPreview(() => api.agentConfig(agent, "preview"), (next) => {
     setView(next);
+    if (!opened.current) {
+      opened.current = true;
+      notifyOpened.current(next);
+    }
     setConfirmation((pending) => pending?.revision === next.revision ? pending : null);
   }), [agent]);
   const showToast = useStore((state) => state.showToast);
@@ -93,25 +121,25 @@ function ProfileConfig({ agent, port }: { agent: ConfigAgent; port: number | nul
     } catch (cause) { setError(String(cause)); }
   }
 
-  return <div aria-busy={busy} className="space-y-2">
-    <p className="text-xs text-text-secondary">{t(`agents.help.${agent}`)}</p>
-    {view?.path && <p className="break-all text-xs text-text-secondary">{t("agents.path")} ({client.format}): <code>{view.path}</code></p>}
-    {!desktop ? <InlineAlert>{t("agents.desktopOnly")}</InlineAlert> : !port && <p className="text-xs text-text-muted">{t("agents.startHint")}</p>}
+  return <div aria-busy={busy} className="space-y-3 text-xs">
+    <p className="max-w-[46rem] leading-relaxed text-text-secondary">{t(`agents.help.${agent}`)}</p>
+    {view?.path && <p className="break-all text-text-secondary">{t("agents.path")} ({client.format}) <code className="font-mono text-text-primary">{view.path}</code></p>}
+    {!desktop ? <InlineAlert>{t("agents.desktopOnly")}</InlineAlert> : !port && <p>{t("agents.startHint")}</p>}
     {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
     {view?.issue && <InlineAlert tone="warning" role="alert">{view.issue}</InlineAlert>}
     {view && <AgentConfigChanges view={view} />}
-    {view?.config && <details className="space-y-2 text-xs">
-      <summary className="cursor-pointer font-medium">{t("agents.fragment")}</summary>
-      <pre className="max-h-52 select-text overflow-auto rounded-control bg-surface-elevated p-2">{view.config}</pre>
-      <p className="text-text-muted">{t("agents.mergeHint")}</p>
+    {view?.config && <details>
+      <summary className="cursor-pointer font-bold">{t("agents.fragment")}</summary>
+      <pre className="mt-2 max-h-52 select-text overflow-auto bg-surface p-3 font-mono">{view.config}</pre>
+      <p className="mt-2 text-text-secondary">{t("agents.mergeHint")}</p>
     </details>}
     <div className="flex flex-wrap items-center gap-2">
       {view?.config && <Button size="sm" disabled={!view.canApply || busy} onClick={() => setConfirmation({ action: "apply", revision: view.revision })}>{t(view.current ? "agents.current" : "agents.apply")}</Button>}
-      {view?.config && <Button size="sm" variant="outline" disabled={busy} onClick={() => void copy()}><Copy size={14} />{t("agents.copy")}</Button>}
+      {view?.config && <Button size="sm" variant="outline" disabled={busy} onClick={() => void copy()}>{t("agents.copy")}</Button>}
       {view?.canRestore && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "restore", revision: view.revision })}>{t("agents.restore")}</Button>}
-      <Button size="sm" variant="ghost" disabled={!desktop || busy} onClick={() => void load()}><RefreshCw size={14} />{t("common.refresh")}</Button>
+      <Button size="sm" variant="ghost" disabled={!desktop || busy} onClick={() => void load()}>{t("common.refresh")}</Button>
     </div>
-    {confirm && view && <ConfirmDialog title={`${client.name} · ${t(`agents.${confirm}`)}`} confirmLabel={t(`agents.${confirm}`)} cancelLabel={t("common.cancel")} tone={confirm === "apply" ? "primary" : "danger"}
+    {confirm && view && <ConfirmDialog title={t(`agents.${confirm}Title`, { name: client.name })} confirmLabel={t(`agents.${confirm}`)} cancelLabel={t("common.cancel")} tone={confirm === "apply" ? "primary" : "danger"}
       description={<><span>{t(`agents.${confirm}Hint`)}</span><code className="mt-2 block break-all">{view.path}</code>{agent === "grok" && confirm === "apply" && <span className="mt-2 block">{t("agents.help.grok")}</span>}</>}
       busy={busy} onCancel={() => setConfirmation(null)} onConfirm={() => void commit()} />}
   </div>;
@@ -120,13 +148,13 @@ function ProfileConfig({ agent, port }: { agent: ConfigAgent; port: number | nul
 export function AgentConfigChanges({ view }: { view: AgentConfigView }) {
   const t = useT();
   if (!view.config || !(view.canApply || view.current)) return null;
-  return <div className="rounded-control border border-border bg-surface-elevated/60 p-2 text-xs">
-    <p className="font-medium text-text-primary">{t("agents.changes")}</p>
-    {view.changes.length > 0 ? <ul className="mt-1 space-y-1" aria-label={t("agents.changes")}>
-      {view.changes.map((change) => <li key={`${change.kind}:${change.path}`} className="flex items-center gap-2">
-        <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{t(`agents.change.${change.kind}`)}</span>
-        <code className="break-all text-text-secondary">{change.path}</code>
+  return <div>
+    <p className="font-bold">{t("agents.changes")}</p>
+    {view.changes.length > 0 ? <ul className="mt-1 space-y-0.5" aria-label={t("agents.changes")}>
+      {view.changes.map((change) => <li key={`${change.kind}:${change.path}`} className="flex gap-3">
+        <span className="w-10 shrink-0 text-text-secondary">{t(`agents.change.${change.kind}`)}</span>
+        <code className="break-all font-mono">{change.path}</code>
       </li>)}
-    </ul> : <p className="mt-1 text-text-muted">{t("agents.noChanges")}</p>}
+    </ul> : <p className="mt-1 text-text-secondary">{t("agents.noChanges")}</p>}
   </div>;
 }

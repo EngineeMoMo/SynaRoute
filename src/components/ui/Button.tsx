@@ -3,36 +3,24 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-[background-color,border-color,color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:opacity-80 disabled:pointer-events-none disabled:opacity-50 select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap border border-transparent text-sm transition-[background-color,border-color,color] duration-150 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 select-none",
   {
     variants: {
       variant: {
-        primary:
-          "bg-primary text-primary-foreground hover:bg-primary/90",
-        route:
-          "bg-route text-route-foreground hover:bg-route-deep",
-        secondary:
-          "border border-border bg-surface-elevated text-text-primary hover:border-border-strong hover:bg-surface-hover",
-        subtle:
-          "bg-surface-hover/70 text-text-primary hover:bg-surface-hover hover:shadow-none",
-        ghost:
-          "text-text-secondary hover:bg-surface-hover hover:text-text-primary hover:shadow-none",
-        danger:
-          "bg-danger text-white hover:bg-danger/90",
-        "danger-outline":
-          "border border-danger/40 bg-transparent text-danger hover:border-danger/60 hover:bg-danger/8 hover:shadow-none",
-        outline:
-          "border border-border bg-transparent text-text-primary hover:border-border-strong hover:bg-surface-hover hover:shadow-none",
+        primary: "bg-primary-solid font-bold text-primary-foreground hover:bg-primary-solid/90",
+        outline: "border-border-strong text-text-primary hover:border-text-primary",
+        ghost: "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
+        danger: "bg-danger font-bold text-danger-foreground hover:bg-danger/90",
+        "danger-outline": "border-danger/60 text-danger hover:border-danger hover:bg-danger/8",
       },
       size: {
         sm: "h-8 px-3 text-xs",
         md: "h-9 px-4",
-        lg: "h-10 px-5",
-        icon: "h-9 w-9 p-0",
+        icon: "h-8 w-8 p-0",
       },
     },
     defaultVariants: { variant: "primary", size: "md" },
-  }
+  },
 );
 
 export interface ButtonProps
@@ -46,7 +34,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     />
-  )
+  ),
 );
 Button.displayName = "Button";
 

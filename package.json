@@ -25,7 +25,7 @@
     "release:build": "node scripts/build-release.mjs",
     "smoke:installer": "node scripts/smoke-installer.mjs",
     "gates": "npm run check:forbidden && npm run check:site && npm run ratchet && npm run ratchet:verify",
-    "check:site": "node site/scripts/check-i18n.mjs && node site/scripts/check-forbidden.mjs"
+    "check:site": "node site/scripts/check-i18n.mjs && node site/scripts/gen-fonts.mjs --check --app && node site/scripts/check-forbidden.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.4",

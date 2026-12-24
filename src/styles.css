@@ -3,133 +3,150 @@
 @tailwind utilities;
 
 /* ============================================================
-   SynaRoute 设计系统 — 色彩 Token（对齐 UI 设计文档 §3.1）
-   以 shadcn/ui 的 CSS 变量体系组织，支持浅色/深色主题切换
+   SynaRoute 界面样式
 
-   🔴 **三方必须同色**：应用图标（src-tauri/icons/icon.png 的靛紫圆角方块）、
-   官网（site/src/styles.css）、本文件。图标是**不可改的锚点** —— 它已经进了
-   安装包、开始菜单、任务栏与所有截图，改它等于换品牌。所以另外两处对齐它。
+   画面语言是铁路线路图：每条 Key 是线路上的一个岔口，请求沿着轨道走，
+   走不通的岔口放下停车标，请求开到下一个。页面里没有卡片，区块之间用一条线分开。
 
-   2026-09-18 返工记录：上一轮（提交 4ad57ce）把应用改成了暖白底 #F6F8F7 +
-   青绿强调 #0B8476，而图标与官网都是靛紫 #6D5EF7 + 冷灰 zinc。青绿是靛紫的
-   **对比色**，于是「同一个产品的图标、官网、界面」呈现三种互不相干的气质。
-   本轮把应用拉回靛紫 + zinc，中性色数值逐项取自官网那份（含它踩坑得出的修正，
-   例如 --text-secondary 比常见的 #71717A 深一档以便压在浅色底纹上仍达 AA）。
+   颜色各管一件事，不混用：紫 = 正在用的线路和能点的东西，黄 = 正在走的请求，
+   红 = 断了、出错了。其余都是墨色和灰。
 
-   令牌**只改值、不改名** —— site/tailwind.config.js 直接
-   `import appConfig from "../tailwind.config.js"`，名字不动官网就自动跟随，
-   不会出现「软件一种紫、官网另一种紫」。改动一致性由
-   tests/tokenParity.test.ts 钉住（谁单改一侧就红）。
+   字体也分工：标题用特粗的 Barlow + 自带汉字子集，站名、端口和数字用路牌字形
+   （Bahnschrift / Barlow），其余用系统字体。正文只用常规和加粗两种字重 ——
+   中间字重在 Windows 上只对拉丁字母生效，中英混排会一粗一细。
+
+   🔴 **三方必须同色**：应用图标（src-tauri/icons/icon.png）、官网（site/src/styles.css）、
+   本文件。图标已经进了安装包、任务栏与所有截图，不可改，所以另外两处对齐它。
+   site/tailwind.config.js 直接引用应用的 tailwind.config.js，名字自动跟随；
+   数值两份样式表各写一遍，由 scripts/check-forbidden.mjs 的
+   visual-tokens-must-match-icon-and-site 比对，对比度由 tests/colorContrast.test.ts 计算。
    ============================================================ */
+
+/*
+  字体随程序一起分发，不联网。文件由 site/scripts/gen-fonts.mjs 生成（在 site 目录跑 npm run fonts）：
+  Barlow 只含拉丁字母、数字和常用标点；SynaRoute Han 是 Noto Sans SC 的特粗字重，只含页面标题
+  用到的汉字。改了页面标题要重跑，npm run gates 会检查有没有漏字。
+*/
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/barlow-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: block;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
+}
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/barlow-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: block;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-201D, U+2026;
+}
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/barlow-800.woff2") format("woff2");
+  font-weight: 800;
+  font-display: block;
+  /* 弯引号和省略号不在这里：中文标题里它们要用汉字字体的全角字形 */
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013;
+}
+@font-face {
+  font-family: "SynaRoute Han";
+  src: url("/fonts/han-900.woff2") format("woff2");
+  font-weight: 900;
+  font-display: block;
+}
 
 @layer base {
   :root {
-    /* 中性色 - 浅色（zinc，与官网逐项一致） */
-    --background: 250 250 250; /* #FAFAFA */
-    --surface: 255 255 255; /* #FFFFFF */
-    --surface-hover: 244 244 245; /* #F4F4F5 */
-    --surface-elevated: 255 255 255; /* #FFFFFF */
-    --surface-overlay: 255 255 255; /* #FFFFFF */
-    --border: 228 228 231; /* #E4E4E7 */
-    --border-strong: 212 212 216; /* #D4D4D8 */
-    --text-primary: 24 24 27; /* #18181B */
-    /* 比常见的 zinc-500 #71717A 深一档。理由同官网：本应用有大量带色底纹的区块
-       （primary/8 的提示、warning/8 的风险条、surface-hover 的内嵌块），底色一浅，
-       #71717A 的 4.83:1 立刻掉到 3.9~4.4 全线不达 AA。深一档后在这些底纹上仍有
-       5:1 以上，肉眼与原色几乎无差别。 */
-    --text-secondary: 100 100 110; /* #64646E */
-    --text-muted: 161 161 170; /* #A1A1AA —— 仅用于装饰/非信息元素，不可作正文 */
-    --shadow-rgb: 24 24 27;
-    --scrim: 24 24 27;
+    color-scheme: light;
 
-    /* 品牌与功能色 */
-    --primary: 109 94 247; /* #6D5EF7 靛紫 —— 与图标、官网同值 */
-    /**
-     * 品牌色的深端。保留独立 token 给使用量图表和少量需要层次的强调样式，
-     * 实心控件使用 `--primary-solid` 以保证白字对比度。
-     */
-    --primary-deep: 88 72 228; /* #5848E4，白字 6.07:1 */
-    --primary-foreground: 255 255 255; /* #FFFFFF */
-    --success: 34 197 94; /* #22C55E */
-    --warning: 245 158 11; /* #F59E0B */
-    --danger: 239 68 68; /* #EF4444 */
-    --info: 59 130 246; /* #3B82F6 */
+    /* 中性色 - 浅色 */
+    --background: 238 240 244; /* #EEF0F4 场地底色 */
+    --surface: 255 255 255; /* #FFFFFF 输入框、弹窗 */
+    --surface-hover: 227 230 238; /* #E3E6EE */
+    --border: 213 216 224; /* #D5D8E0 分隔线，装饰用 */
+    --border-strong: 130 136 156; /* #82889C 控件边框，在底色上 ≥3:1 */
+    --rail: 205 208 218; /* #CDD0DA 线路图里没有请求经过的轨道 */
+    --text-primary: 21 19 31; /* #15131F */
+    --text-secondary: 87 84 104; /* #575468 */
+    --text-muted: 102 99 122; /* #66637A 也可以用于文字 */
+    --surface-elevated: 255 255 255;
+    --surface-overlay: 255 255 255;
+    --scrim: 21 19 31;
+
+    /* 品牌色与状态色：--x 用于线、点和底纹，--x-text 用于文字（对比度更高）。 */
+    --primary: 109 94 247; /* #6D5EF7 与应用图标同值 */
+    --primary-text: 79 62 219; /* #4F3EDB */
+    --primary-deep: 74 59 214; /* #4A3BD6 */
+    --primary-solid: 85 70 224; /* #5546E0 实心按钮的底色 */
+    --primary-foreground: 255 255 255;
+    --go: 255 194 26; /* #FFC21A 只表示正在走的请求 */
+    --success: 26 143 92; /* #1A8F5C */
+    --success-text: 10 99 64; /* #0A6340 */
+    --warning: 199 119 0; /* #C77700 */
+    --warning-text: 125 74 0; /* #7D4A00 */
+    --danger: 217 45 51; /* #D92D33 */
+    --danger-text: 173 26 36; /* #AD1A24 */
+    --danger-foreground: 255 255 255;
+    --info: 47 116 181; /* #2F74B5 */
+    --info-text: 31 86 136; /* #1F5688 */
 
     /**
-     * 「路由 / 实时连接」这一支强调色。
-     *
-     * 🔴 **现在它就是品牌靛紫**（`var(--primary)` 的别名，不是复制的数值）。
-     *
-     * 为什么保留这个名字而不是把 66 处 `text-route` / `bg-route/12` 全改成
-     * `primary`：① 语义仍然成立 —— 它表示的是「这条链路活着」这一类信息，
-     * 只是当前与品牌色同值；② 其中 3 个调用点在棘轮冻结文件里（KeyEditor /
-     * BrainPage / SettingsPage），纯改名会动它们的行；③ 将来若要把这一支重新
-     * 分出色相，只改这三行，不必再碰 66 个调用点。
-     *
-     * 用 `var()` 间接而**不是**抄一份数值 —— 抄了就会漂移，而漂移的表现是
-     * 「两个看起来该一样的紫差了几个色阶」，极难被发现。
-     *
-     * ⚠️ 代价：route 与 primary 同值期间两者相邻时没有色相区分。层级改由**亮度**
-     * 承担（primary → primary-deep，深色下 primary 提亮到 #8174FF），
-     * 这就是本轮选定的「单色 + 亮度分层」。
+     * 「路由 / 实时连接」这一支强调色，是品牌色的别名（不是复制的数值，复制会漂移）。
+     * 名字单独保留：它表示「这条线路在用」，将来要换色相只改这几行。
      */
     --route: var(--primary);
+    --route-text: var(--primary-text);
     --route-deep: var(--primary-deep);
     --route-foreground: var(--primary-foreground);
 
-    --radius-card: 12px;
-    --radius-control: 9px;
-
     /**
-     * ---- 海拔（四档，值驱动而非公式驱动）----
-     *
-     * 🔴 原先三档都写成 `rgb(var(--shadow-rgb) / 0.06)` 这种**低透明度 + 单一变量**
-     * 的形式，深色下 `--shadow-rgb: 0 0 0` @ 0.06 压在 #0E0E11 上算出来差不到
-     * 1/255 —— **等于一条 CSS 都没写**。官网当年就是这个 bug，表现是全站 30 余处
-     * `hover:shadow-card-hover` 在深色模式下毫无反馈（卡片 hover 没有任何变化）。
-     *
-     * 修法是浅深各给一组**成品阴影**：深色那组把黑影同时加深、加大（alpha 0.4~0.7），
-     * 才能在近黑底上看出一圈暗环。类名 `shadow-card` / `shadow-card-hover` /
-     * `shadow-elevated` 不变，全部调用点自动升级。
+     * 阴影只给浮在页面之上的东西（菜单、提示、弹窗），页面里的区块用横线分开。
+     * 浅深各一组成品值：浅色那组的低透明度放到深色底上看不出来。
      */
-    --shadow-card: 0 1px 2px rgb(24 24 27 / 0.04);
-    --shadow-card-hover: 0 2px 5px rgb(24 24 27 / 0.08);
-    --shadow-elevated: 0 4px 10px rgb(24 24 27 / 0.05), 0 14px 30px rgb(24 24 27 / 0.09);
-    --shadow-dialog: 0 8px 24px rgb(24 24 27 / 0.1), 0 32px 80px rgb(24 24 27 / 0.18);
+    --shadow-elevated: 0 6px 20px rgb(21 19 31 / 0.14);
+    --shadow-dialog: 0 18px 60px rgb(21 19 31 / 0.26);
   }
 
   .dark {
-    /* 中性色 - 深色（zinc，与官网逐项一致） */
-    --background: 14 14 17; /* #0E0E11 */
-    --surface: 24 24 27; /* #18181B */
-    --surface-hover: 35 35 41; /* #232329 */
-    --surface-elevated: 30 30 34; /* #1E1E22 */
-    --surface-overlay: 28 28 32; /* #1C1C20 */
-    --border: 39 39 42; /* #27272A */
-    --border-strong: 63 63 70; /* #3F3F46 */
-    --text-primary: 250 250 250; /* #FAFAFA */
-    --text-secondary: 161 161 170; /* #A1A1AA，在 #18181B 上 8.6:1 */
-    --text-muted: 148 148 159; /* #94949F */
-    --shadow-rgb: 0 0 0;
-    --scrim: 0 0 0;
+    /* 系统画的部分（下拉列表、勾选框、数字框的箭头）也跟着换成深色。 */
+    color-scheme: dark;
 
-    /* 品牌与功能色（深色下略微提亮，避免靛紫在近黑底上发闷） */
-    --primary: 129 116 255; /* #8174FF */
-    /* 深色模式的 --primary 提亮用于文字和图标，深端保持较低明度以维持白字对比度。 */
-    --primary-deep: 104 92 240; /* #685CF0 */
-    --primary-foreground: 255 255 255;
-    --success: 34 197 94;
-    --warning: 245 158 11;
-    --danger: 239 68 68;
-    --info: 59 130 246;
+    /* 中性色 - 深色（深靛蓝，不用近黑） */
+    --background: 25 22 61; /* #19163D */
+    --surface: 33 29 76; /* #211D4C */
+    --surface-hover: 43 39 96; /* #2B2760 */
+    --border: 52 47 102; /* #342F66 */
+    --border-strong: 112 106 174; /* #706AAE */
+    --rail: 58 54 112; /* #3A3670 */
+    --text-primary: 244 243 251; /* #F4F3FB */
+    --text-secondary: 180 176 214; /* #B4B0D6 */
+    --text-muted: 161 156 201; /* #A19CC9 */
+    --surface-elevated: 38 34 86; /* #262256 */
+    --surface-overlay: 33 29 76; /* #211D4C */
+    --scrim: 8 6 26;
 
-    /* route 的别名定义在 :root，深色下自动跟着提亮后的 --primary 走，不必重复。 */
+    /* 深色下品牌色提亮；实心按钮改用浅底深字，所以 --primary-foreground 是深色。 */
+    --primary: 154 141 255; /* #9A8DFF */
+    --primary-text: 168 157 255; /* #A89DFF */
+    --primary-deep: 176 166 255; /* #B0A6FF */
+    --primary-solid: 244 243 251; /* #F4F3FB */
+    --primary-foreground: 25 22 61; /* #19163D */
+    --go: 255 194 26; /* #FFC21A */
+    --success: 63 201 139; /* #3FC98B */
+    --success-text: 111 220 170; /* #6FDCAA */
+    --warning: 255 178 62; /* #FFB23E */
+    --warning-text: 255 196 107; /* #FFC46B */
+    --danger: 255 107 107; /* #FF6B6B */
+    --danger-text: 255 138 138; /* #FF8A8A */
+    --danger-foreground: 25 22 61;
+    --info: 111 168 232; /* #6FA8E8 */
+    --info-text: 156 195 242; /* #9CC3F2 */
 
-    /* ---- 海拔（深色版）---- 见 :root 里那段说明：深色**不能**沿用浅色那组值。 */
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.36);
-    --shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.46);
-    --shadow-elevated: 0 4px 12px rgb(0 0 0 / 0.48), 0 16px 38px rgb(0 0 0 / 0.56);
-    --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.55), 0 36px 90px rgb(0 0 0 / 0.7);
+    /* route 的别名定义在 :root，深色下自动跟着这里的品牌色走，不必重复。 */
+
+    --shadow-elevated: 0 8px 24px rgb(0 0 0 / 0.45);
+    --shadow-dialog: 0 20px 70px rgb(0 0 0 / 0.6);
   }
 
   * {
@@ -162,25 +179,41 @@
     overflow: hidden; /* 桌面应用不整页滚动，滚动交给内容区 */
   }
 
+  /* 段落最后一行尽量不只剩一个字；不支持的浏览器会忽略。 */
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
   ::selection {
     background: rgb(var(--primary) / 0.22);
     color: rgb(var(--text-primary));
   }
 
-  /* 等宽字体（端点/密钥/代码） */
-  .font-mono {
-    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Code", Consolas, monospace;
+  /* 键盘焦点：只在键盘操作时出现。组件里不要再各写一份。 */
+  :focus-visible {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 2px;
   }
 
-  /* 滚动条美化 */
+  input:is([type="checkbox"], [type="radio"]) {
+    accent-color: rgb(var(--primary));
+  }
+
+  /* 等宽字体只给要逐字核对或复制的东西：地址、密钥、代码。 */
+  .font-mono {
+    /* 不要连字：Cascadia Code 会把网址里的 // 拼成一个字形 */
+    font-variant-ligatures: none;
+  }
+
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background-color: rgb(var(--border));
-    border-radius: 9999px;
-    border: 2px solid transparent;
+    border: 3px solid transparent;
+    background-color: rgb(var(--border-strong) / 0.7);
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
@@ -188,510 +221,468 @@
   }
 }
 
-@layer components {
-  .sr-panel {
-    border: 1px solid rgb(var(--border));
-    border-radius: var(--radius-card);
-    background: rgb(var(--surface) / 0.92);
-    box-shadow: var(--shadow-card);
-    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
-  }
-
-  .sr-panel-interactive:hover {
-    border-color: rgb(var(--border-strong));
-    background: rgb(var(--surface) / 0.98);
-    box-shadow: var(--shadow-card-hover);
-  }
-
-  .sr-panel-elevated {
-    border-color: rgb(var(--border-strong) / 0.72);
-    background: rgb(var(--surface-elevated) / 0.96);
-    box-shadow: var(--shadow-elevated);
-  }
-
-  .sr-control {
-    border: 1px solid rgb(var(--border));
-    border-radius: var(--radius-control);
-    background: rgb(var(--surface) / 0.78);
-    color: rgb(var(--text-primary));
-    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
-  }
-
-  .sr-control:hover {
-    border-color: rgb(var(--border-strong));
-    background: rgb(var(--surface) / 0.96);
-  }
-
-  .sr-control:focus-visible {
-    border-color: rgb(var(--primary));
-    outline: 2px solid rgb(var(--primary) / 0.32);
-    outline-offset: 1px;
-  }
-
-  .sr-icon-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    color: rgb(var(--text-secondary));
-    transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
-  }
-
-  .sr-icon-button:hover {
-    border-color: rgb(var(--border));
-    background: rgb(var(--surface-hover));
-    color: rgb(var(--text-primary));
-  }
-
-  .sr-icon-button:active {
-    transform: scale(0.96);
-  }
-
-  .sr-overlay {
-    background: rgb(var(--scrim) / 0.52);
-    backdrop-filter: blur(4px);
-  }
-
-  .sr-dialog {
-    border: 1px solid rgb(var(--border-strong) / 0.72);
-    border-radius: calc(var(--radius-card) + 2px);
-    background: rgb(var(--surface-overlay) / 0.96);
-    box-shadow: var(--shadow-dialog);
-    backdrop-filter: blur(14px);
-  }
-
-  /**
-   * 弹窗入场：`@starting-style`（WebView2 内核实测 Edge 153，原生支持）。
-   *
-   * 比 keyframes 少一个活动部件 —— 不必声明 animation-name/duration/fill-mode，
-   * 也不会与元素自身可能已有的 transform 打架。
-   *
-   * ⚠️ **退场仍是瞬时的，这是有意的**：React 条件渲染会立刻卸载节点，要让它渐隐
-   * 就得把元素留在 DOM 里配合 `transition-behavior: allow-discrete`，那会牵动每个
-   * 弹窗的开关状态机（其中几个在棘轮冻结文件里）。为一帧的退场动画去改 6 处状态机
-   * 不划算，本轮不做。
-   */
-  .sr-dialog {
-    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  @starting-style {
-    .sr-dialog {
-      opacity: 0;
-      transform: translateY(8px) scale(0.985);
-    }
-  }
-
-  .sr-section-label {
-    color: rgb(var(--text-secondary));
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    line-height: 1.4;
-    text-transform: uppercase;
-  }
-}
-
+/* ---- 外壳：侧栏 + 页面 ---- */
 @layer components {
   .sr-app-frame {
-    --workspace-inset: clamp(1rem, 2vw, 1.75rem);
-    --chrome-height: 54px;
+    --workspace-inset: clamp(1.25rem, 2.6vw, 2.25rem);
     --workspace-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sr-sidebar {
-    --nav-height: clamp(32px, 4.7vh, 38px);
-    width: clamp(208px, 20vw, 240px);
+    /* 窗口最矮 600px，常用的几项要能不滚动就全部看到。 */
+    --nav-height: clamp(27px, 4.5vh, 34px);
+    --nav-inset: 18px;
+    width: clamp(196px, 18.5vw, 224px);
     overflow: hidden;
     border-right: 1px solid rgb(var(--border));
-    background: rgb(var(--surface));
-    transition: width 220ms var(--workspace-ease);
+    transition: width 200ms var(--workspace-ease);
   }
-
   .sr-sidebar[data-collapsed="true"] {
-    width: 64px;
+    --nav-inset: 0px;
+    width: 56px;
   }
 
-  .sr-brand-card {
+  .sr-brand {
     display: flex;
-    overflow: hidden;
-    height: var(--chrome-height);
     flex-shrink: 0;
     align-items: center;
     gap: 10px;
-    padding-inline: 16px;
+    padding: 12px 10px 8px 18px;
+  }
+  .sr-brand > button {
+    margin-left: auto;
+  }
+  .sr-sidebar[data-collapsed="true"] .sr-brand {
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 0 4px;
+  }
+  .sr-sidebar[data-collapsed="true"] .sr-brand > button {
+    margin-left: 0;
+  }
+  .sr-nav-foot {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 8px;
+    padding: 2px 18px 8px 11px;
+  }
+  .sr-sidebar[data-collapsed="true"] .sr-nav-foot {
+    justify-content: center;
+    padding-inline: 0;
   }
 
-  .sr-nav-group {
-    padding: 6px 9px;
+  .sr-nav-rule {
     flex-shrink: 0;
+    margin: clamp(5px, 1.1vh, 9px) 18px;
+    border: 0;
+    border-top: 1px solid rgb(var(--border));
+  }
+  .sr-sidebar[data-collapsed="true"] .sr-nav-rule {
+    margin-inline: 12px;
   }
 
   .sr-nav-clients {
-    min-height: calc(3 * var(--nav-height) + 32px);
-    border-block: 1px solid rgb(var(--border));
-  }
-
-  .sr-nav-clients .sr-nav-group {
-    flex: 1;
-    padding-block: 0 4px;
-    scrollbar-width: thin;
-    scrollbar-color: rgb(var(--border-strong)) transparent;
+    min-height: calc(3 * var(--nav-height));
+    overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .sr-nav-caption {
-    display: flex;
-    overflow: hidden;
-    height: 32px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: space-between;
-    padding-inline: 20px;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--border-strong) / 0.7) transparent;
   }
 
   .sr-nav-item {
-    height: var(--nav-height);
-    gap: 8px;
-    padding-inline: 11px;
-    font-size: 13px;
-    transition: background-color 140ms ease, color 140ms ease;
-  }
-
-  .sr-nav-label {
-    white-space: nowrap;
-    transition: opacity 120ms ease;
-  }
-
-  .sr-sidebar[data-collapsed="true"] .sr-nav-label {
-    opacity: 0;
-  }
-
-  .sr-sidebar[data-collapsed="true"] .sr-nav-caption {
-    visibility: hidden;
-    height: 8px;
-  }
-
-  .sr-nav-indicator {
-    position: absolute;
-    right: -1px;
-    bottom: 1px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1.5px rgb(var(--surface));
-  }
-
-  .sr-workspace-panel {
-    background: rgb(var(--background));
-  }
-
-  .sr-workspace-chrome {
+    position: relative;
     display: flex;
-    height: var(--chrome-height);
+    width: 100%;
+    height: var(--nav-height);
+    flex-shrink: 0;
     align-items: center;
-    gap: 12px;
-    padding-inline: calc(var(--workspace-inset) - 6px);
-    border-bottom: 1px solid rgb(var(--border));
-    background: rgb(var(--surface));
+    gap: 8px;
+    padding-inline: var(--nav-inset);
+    color: rgb(var(--text-secondary));
+    text-align: left;
+    white-space: nowrap;
+    transition: color 120ms ease;
   }
-
-  .sr-proxy-chip {
-    display: inline-flex;
-    min-height: 32px;
-    align-items: center;
-    gap: 6px;
-    padding-inline: 8px;
-    border-radius: var(--radius-control);
-    font-size: 0.75rem;
-    font-weight: 500;
-    transition: background-color 140ms ease;
+  .sr-nav-item:hover {
+    color: rgb(var(--text-primary));
   }
-
-  .sr-proxy-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: rgb(var(--text-muted));
+  .sr-nav-item:focus-visible {
+    outline-offset: -2px;
   }
-
-  .sr-proxy-chip--running .sr-proxy-dot {
-    background: rgb(var(--success));
-    box-shadow: 0 0 0 3px rgb(var(--success) / 0.12);
+  .sr-nav-item[aria-current="page"] {
+    color: rgb(var(--text-primary));
+    font-weight: 700;
   }
-
-  .sr-proxy-chip--error .sr-proxy-dot {
-    background: rgb(var(--danger));
+  .sr-sidebar[data-collapsed="true"] .sr-nav-item {
+    justify-content: center;
   }
-
-  .sr-proxy-chip--stale .sr-proxy-dot,
-  .sr-proxy-chip--restorePending .sr-proxy-dot {
-    background: rgb(var(--warning));
+  /* 当前页的标记。独立一个元素，切页时由视图过渡把它移到新的一项。 */
+  .sr-nav-mark {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 6px;
+    background: rgb(var(--primary));
+    view-transition-name: nav-pill;
   }
 
   .sr-page-header {
-    padding: 0.875rem var(--workspace-inset);
-    border-bottom: 1px solid rgb(var(--border));
-    background: rgb(var(--surface));
-  }
-
-  .sr-page-body {
-    padding: var(--workspace-inset);
-  }
-
-  .sr-client-grid {
     display: grid;
-    gap: 1rem;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
-  }
-
-  .sr-client-grid > article {
-    container: client-card / inline-size;
-  }
-
-  .sr-client-grid > article:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-
-  .sr-client-details {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sr-client-details > section + section {
-    border-top: 1px solid rgb(var(--border));
-  }
-
-  @container client-card (min-width: 40rem) {
-    .sr-client-details {
-      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    }
-
-    .sr-client-details > section + section {
-      border-top: 0;
-      border-left: 1px solid rgb(var(--border));
-    }
-  }
-
-  @media (max-width: 1200px) {
-    .sr-page-header {
-      padding-block: 0.75rem;
-    }
-  }
-
-}
-
-@layer components {
-  .sr-category-page {
-    container-type: inline-size;
-    container-name: category-content;
-    background: rgb(var(--background));
-  }
-
-  .sr-proxy-bar {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.45rem 0.75rem;
-    margin-top: 0.75rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid rgb(var(--border));
-  }
-
-  .sr-proxy-bar__connection,
-  .sr-proxy-bar__settings,
-  .sr-proxy-bar__actions {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.5rem;
-  }
-
-  .sr-proxy-bar__settings {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin-left: -0.5rem;
-  }
-
-  .sr-proxy-bar__actions {
-    grid-column: 2;
-    grid-row: 1;
-    justify-content: flex-end;
-  }
-
-  .sr-category-hero {
-    position: relative;
-    z-index: 1;
     flex-shrink: 0;
-    margin: 0.875rem var(--workspace-inset) 0;
-    padding: 0.85rem 1rem;
-    border: 1px solid rgb(var(--border));
-    border-radius: 14px;
-    background: rgb(var(--surface));
-    box-shadow: 0 7px 20px rgb(var(--shadow-rgb) / 0.05);
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 6px 20px;
+    padding: 18px var(--workspace-inset) 14px;
+    border-bottom: 1px solid rgb(var(--border));
   }
-
-  .sr-category-hero__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .sr-category-hero__title-row {
+  .sr-page-header__text {
     display: flex;
     min-width: 0;
-    align-items: center;
-    gap: 0.65rem;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 16px;
+  }
+  .sr-page-header__text > p,
+  .sr-page-header__text > div {
+    min-width: 0;
+    flex: 1 1 18rem;
+  }
+  @media (max-width: 820px) {
+    .sr-page-header {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  /* 页内一级切换接在标题下面，和页头共用底下那条线。 */
+  .sr-page-header__tabs {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-bottom: -14px;
+  }
+  .sr-page-header__tabs .sr-tabs {
+    border-bottom: 0;
   }
 
-  .sr-category-hero__icon {
-    display: inline-flex;
-    height: 2.25rem;
-    width: 2.25rem;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgb(var(--primary) / 0.18);
-    border-radius: 13px;
-    background: rgb(var(--primary) / 0.1);
-    color: rgb(var(--primary));
-    box-shadow: 0 5px 12px rgb(var(--primary) / 0.08);
-  }
-
-  .sr-category-hero__title {
-    overflow: hidden;
-    color: rgb(var(--text-primary));
-    font-size: 1.2rem;
-    font-weight: 680;
-    letter-spacing: -0.045em;
-    line-height: 1.3;
-    text-overflow: ellipsis;
+  .sr-title {
+    font-family: Barlow, "SynaRoute Han", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 27px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
     white-space: nowrap;
   }
 
-  .sr-category-hero__subtitle {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.2rem 0.65rem;
-    margin-top: 0.2rem;
-    color: rgb(var(--text-secondary));
-    font-size: 0.75rem;
+  .sr-page-body {
+    container: page-body / inline-size;
+    padding: 20px var(--workspace-inset) 32px;
   }
+}
 
-  .sr-category-notices {
+/* ---- 页面里的区块 ---- */
+@layer components {
+  /* 区块名在左，内容在右；上边一条线把它和前一块分开。窄的时候上下排。 */
+  .sr-section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    gap: 10px 32px;
+    padding-block: 20px 24px;
+    border-top: 1px solid rgb(var(--border-strong) / 0.55);
+    scroll-margin-top: 0;
+  }
+  .sr-section:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .sr-section:focus-visible {
+    outline-offset: 4px;
+  }
+  .sr-section__title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45;
+  }
+  @container page-body (min-width: 44rem) {
+    .sr-section:not(.sr-section--wide) {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
   }
 
-  .sr-category-list {
-    padding-top: 0.65rem;
-    padding-inline: var(--workspace-inset);
+  /* 默认收起的区块：标题那一行整行都能点开。 */
+  .sr-fold {
+    border-top: 1px solid rgb(var(--border-strong) / 0.55);
+  }
+  .sr-fold > summary {
+    padding-block: 14px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45;
+  }
+  .sr-fold--first {
+    border-top: 0;
+  }
+  .sr-fold--first > summary {
+    padding-top: 0;
+  }
+  .sr-fold > :not(summary):last-child {
+    padding-bottom: 24px;
   }
 
-  .sr-category-list__heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.1rem 0.15rem 0.35rem;
+  /* 一行一项的列表：项与项之间一条细线。 */
+  .sr-rows > * + * {
+    border-top: 1px solid rgb(var(--border));
   }
 
-  .sr-category-list__route-note {
-    color: rgb(var(--text-secondary));
-    font-size: 0.75rem;
-  }
-
-  .sr-key-card {
-    border-color: rgb(var(--border) / 0.92);
-    border-left: 3px solid rgb(var(--border-strong) / 0.72);
-    border-radius: 17px;
-    background: rgb(var(--surface) / 0.96);
-    box-shadow: 0 6px 18px rgb(var(--shadow-rgb) / 0.045);
-    transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background-color 160ms ease;
-  }
-
-  .sr-key-card:hover {
-    border-color: rgb(var(--border-strong));
-    border-left-color: rgb(var(--primary) / 0.58);
+  .sr-control {
+    border: 1px solid rgb(var(--border-strong));
     background: rgb(var(--surface));
-    box-shadow: 0 12px 28px rgb(var(--shadow-rgb) / 0.08);
-    transform: translateY(-1px);
+    color: rgb(var(--text-primary));
+    transition: border-color 120ms ease;
+  }
+  .sr-control:hover:not(:disabled) {
+    border-color: rgb(var(--text-secondary));
+  }
+  .sr-control:is([aria-invalid="true"], [aria-invalid="true"]:hover:not(:disabled)) {
+    border-color: rgb(var(--danger));
+  }
+  /* 后一种是「大输入框 + 底下一排按钮」拼成的一个框。 */
+  .sr-control:is(:focus-visible, :has(> textarea:focus-visible)) {
+    border-color: rgb(var(--primary));
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 0;
   }
 
-  .sr-key-card--primary {
-    border-left-color: rgb(var(--primary));
-    box-shadow: 0 9px 26px rgb(var(--primary) / 0.09);
+  /* 单选：页内标签、筛选、方案切换都用这一种。选中 = 墨色加粗 + 底下一段亮起的轨道。 */
+  .sr-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 22px;
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  .sr-tab {
+    display: inline-grid;
+    min-height: 34px;
+    align-content: center;
+    justify-items: center;
+    margin-bottom: -1px;
+    border-bottom: 3px solid transparent;
+    padding-top: 3px;
+    color: rgb(var(--text-secondary));
+    white-space: nowrap;
+    transition: color 120ms ease;
+  }
+  .sr-tab:hover:not(:disabled) {
+    color: rgb(var(--text-primary));
+  }
+  .sr-tab:is([aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [aria-current="page"], :has(:checked)) {
+    border-bottom-color: rgb(var(--primary));
+    color: rgb(var(--text-primary));
+    font-weight: 700;
+  }
+  .sr-tab:is(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+    opacity: 0.5;
+  }
+  /* 单选框藏在标签里时，焦点框画在标签上。 */
+  .sr-tab:has(:focus-visible) {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 2px;
+  }
+  /* 按加粗后的宽度占位，切换时旁边的文字不会挪动。 */
+  .sr-tab[data-label]::after {
+    height: 0;
+    overflow: hidden;
+    content: attr(data-label);
+    font-weight: 700;
+    visibility: hidden;
   }
 
-  .sr-key-card--disabled {
-    background: rgb(var(--surface) / 0.7);
-    box-shadow: none;
+  .sr-table {
+    width: 100%;
+    /* 合并边框时吸顶的表头会丢掉自己的下划线。 */
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 写在 :where 里，单个格子上的工具类（加粗、对齐、留白）才盖得过这里。 */
+  .sr-table :where(thead th) {
+    padding: 0 12px 6px 0;
+    border-bottom: 2px solid rgb(var(--text-primary));
+    color: rgb(var(--text-secondary));
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .sr-table :where(tbody :is(th, td)) {
+    padding: 9px 12px 9px 0;
+    border-bottom: 1px solid rgb(var(--border));
+    font-weight: 400;
+    vertical-align: top;
+  }
+  .sr-table :where(:is(th, td):last-child) {
+    padding-right: 0;
   }
 
+  /* 加载中的占位：还没通车的轨道，不闪。 */
+  .sr-placeholder {
+    height: 8px;
+    background: rgb(var(--rail));
+  }
+
+  .sr-overlay {
+    /* 弹窗写在带 space-y 的容器里时会被加上外边距，遮罩顶上就空出一条。 */
+    margin: 0 !important;
+    background: rgb(var(--scrim) / 0.55);
+  }
+  /**
+   * 弹窗入场用 `@starting-style`（WebView2 原生支持），不用声明关键帧。
+   * 退场是瞬时的，这是有意的：React 会立刻卸载节点，要让它渐隐就得改每个弹窗的开关状态机。
+   */
+  .sr-dialog {
+    border: 1px solid rgb(var(--border-strong));
+    background: rgb(var(--surface-overlay));
+    box-shadow: var(--shadow-dialog);
+    transition: opacity 140ms ease, transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @starting-style {
+    .sr-dialog {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+
+/* ---- 线路图 ---- */
+@layer components {
+  /* 总览里一个客户端一行：左边站名，右边它的线路。 */
+  .sr-route {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px 20px;
+    padding-block: 16px 14px;
+    border-top: 1px solid rgb(var(--border));
+  }
+  .sr-route:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  @container page-body (min-width: 40rem) {
+    .sr-route {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
+  }
+
+  .sr-strip {
+    position: relative;
+    /* 右端一直通到窗口边缘 */
+    margin-right: calc(-1 * var(--workspace-inset));
+    overflow: hidden;
+  }
+  .sr-strip svg {
+    display: block;
+    width: 100%;
+  }
+  .sr-strip > ol {
+    display: grid;
+    padding-right: var(--workspace-inset);
+  }
+  .sr-strip li {
+    min-width: 0;
+  }
+  .sr-strip li:not(:last-child) {
+    padding-right: 8px;
+  }
+
+  /* 客户端页：页头下面的状态条。 */
+  .sr-client-bar {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 26px;
+    padding: 8px var(--workspace-inset);
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  /* 「Key 使用顺序」和「代理活跃请求」同一行；请求表展开后占满下面整行。 */
+  .sr-keys-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 24px;
+  }
+  .sr-keys-head > [data-active-requests] {
+    display: contents;
+  }
+  .sr-keys-head > [data-active-requests] > :not(button) {
+    min-width: 0;
+    grid-column: 1 / -1;
+  }
+  /* 一条 Key 一行：排序把手、线路、内容。行与行之间的线不穿过线路。 */
+  .sr-key-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px 60px minmax(0, 1fr);
+    margin-left: -6px;
+  }
   .sr-key-card__body {
-    padding: 1.05rem 1.1rem 1.1rem 0.95rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 20px;
+    padding-block: 18px 14px;
+  }
+  :not(:first-child) > .sr-key-card > .sr-key-card__body {
+    border-top: 1px solid rgb(var(--border));
+    padding-top: 17px;
   }
 
-  .sr-key-card__identity {
-    padding-top: 0.05rem;
+  /* 两栏并排，窄的时候上下排。 */
+  .sr-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px 36px;
   }
-
-  .sr-key-card__actions {
-    min-width: 6.5rem;
-  }
-
-  @container category-content (max-width: 680px) {
-    .sr-proxy-bar { grid-template-columns: minmax(0, 1fr); }
-    .sr-proxy-bar__actions { grid-column: 1; grid-row: 3; }
-    .sr-proxy-bar__actions > :first-child { margin-right: auto; }
-  }
-
-  @container category-content (max-width: 420px) {
-    .sr-category-hero__header { flex-wrap: wrap; }
-  }
-
-  @media (max-width: 640px) {
-    .sr-category-hero {
-      padding-left: 0.85rem;
-      padding-right: 0.85rem;
+  @container page-body (min-width: 44rem) {
+    .sr-split {
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     }
-
-    .sr-category-list__heading {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 0.25rem;
+  }
+  @container page-body (min-width: 38rem) {
+    .sr-split--even {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+  }
 
-    .sr-key-card__body {
-      padding-right: 0.8rem;
-    }
-
-    .sr-key-card__actions {
-      min-width: 4.5rem;
-    }
+  .sr-lit {
+    animation: synaroute-track-draw 480ms cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+  .sr-stopbar {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: synaroute-stop-drop 200ms cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+  /* 正在走的请求。只在真的有请求时渲染；路径和时长由组件写进行内样式。 */
+  .sr-train {
+    offset-rotate: auto;
+    animation: synaroute-train var(--run, 4s) linear infinite;
+  }
+  .sr-train--resting {
+    display: none;
   }
 }
 
 /*
- * 入场动效（Tooltip / 快捷面板用）。
+ * 入场动效（Tooltip、命令面板、错误弹窗）。
  *
- * **自建而非引 tailwindcss-animate**：本仓 `plugins: []`，全仓动效原本只用
- * `transition-*` 工具类。而 `animate-in` / `fade-in-0` / `zoom-in-95` /
- * `slide-in-from-bottom-4` 这套类名是那个插件提供的——没装插件时它们
- * **不报错、也不生成任何 CSS**，元素照常渲染、只是动效悄悄没有，
- * 与 `bg-warning/8` 那类透明度修饰符是同一种静默失效（见 tailwind.config.js 注释）。
- * 故这里把用到的四个类各自落成真实 keyframes，判据：
- * `npm run build` 后 `dist/assets/*.css` 里能搜到 `.animate-in`。
+ * 自建而非引 tailwindcss-animate：`animate-in` / `fade-in-0` / `zoom-in-95` /
+ * `slide-in-from-bottom-4` 这套类名由那个插件提供，没装插件时它们不报错、也不生成任何 CSS。
+ * 判据在 tests/silentClassNoop.test.ts：构建后的 CSS 里要能找到它们。
  */
 @layer utilities {
   .animate-in {
-    animation-duration: 150ms;
+    animation-duration: 120ms;
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
     animation-fill-mode: both;
   }
@@ -705,28 +696,16 @@
   .fade-in-0.slide-in-from-bottom-4 {
     animation-name: synaroute-fade-slide-up;
   }
-  .duration-150 {
-    animation-duration: 150ms;
-  }
-  .duration-200 {
-    animation-duration: 200ms;
-  }
 
-  /* ── 状态动效（UI-1 第 3 条）────────────────────────────────────────────
-   * 只给「进行中 / 刚出事」两种瞬时状态用，稳定态一律不动 —— 一直在动的界面
-   * 会把注意力从真正要看的地方拽走。
+  /**
+   * 状态动效只给「进行中 / 刚出事」两种瞬时状态用，稳定态一律不动。
    *
-   * 不用 Tailwind 自带的 `animate-pulse`：它是整体 opacity 呼吸（0.5↔1），
-   * 文字会跟着变灰、可读性下降。这里只让**光晕**呼吸，文字始终保持满对比度。
+   * 不用 Tailwind 的 `animate-pulse`：它让整体透明度起伏，文字会跟着变灰。这里只有伪元素在动，
+   * 而且只动 transform / opacity，不触发重新布局（直接动 box-shadow 时实测空转 6 秒重算样式 1081 次）。
    */
   .status-pulse {
     position: relative;
   }
-  /* 光晕交给伪元素，只动 transform/opacity（合成属性，不触发布局）。
-     此前直接给宿主动 box-shadow：每帧都要改绘制属性并触发样式重算 ——
-     实测空转 6 秒 1081 次 RecalcStyle、主线程忙 0.67s；改后同类页面约 26~52 次、0.03s。
-     宿主自身不再有动画，文字对比度不变；伪元素默认 opacity:0，减少动效时只关闭动画，
-     光晕不显示（与旧版一致）。 */
   .status-pulse::after {
     position: absolute;
     inset: 0;
@@ -737,507 +716,45 @@
     content: "";
     animation: synaroute-status-pulse 1.6s ease-in-out infinite;
   }
-  /* 故障抖动：只播一次（不 infinite）。持续抖动会变成噪音，而且用户滚动到它
-     时动画早就播完了 —— 抖一次的意义是「刚刚变成这个状态」的即时反馈。 */
+  /* 只播一次：意思是「刚刚变成这个状态」。 */
   .status-shake {
     animation: synaroute-status-shake 0.4s ease-in-out 1;
-  }
-
-  /**
-   * 列表错峰进场。
-   *
-   * 延迟从调用点的内联 `--i`（行序号）算，**不生成 N 个类名** ——
-   * 那会让 Tailwind 产出一堆 `delay-[28ms]` 之类的任意值类，且上限写死。
-   * 调用点只多一个 style 属性，零逻辑。
-   */
-  /**
-   * ⚠️ fill-mode 是 `backwards` 而**不是** `both`。
-   *
-   * `both` 会让动画播完后继续保留最后一帧的 `transform`（即便那是 `translateY(0)`）。
-   * 一个非 none 的 transform 会把元素变成**定位包含块**与新的层叠上下文，于是卡片内
-   * 那些 `absolute` 的东西（拖拽落点指示线、角标）的参照物在动画结束后悄悄换了一个，
-   * 且只在首屏进场过的卡片上如此 —— 属于极难复现的那类错位。
-   *
-   * `backwards` 只补**延迟期间**的初始帧（避免错峰等待时先闪一下完整卡片），
-   * 播完即完全交还给原样式，不留任何残留。
-   */
-  .sr-category-hero,
-  .sr-step-content,
-  .sr-enter {
-    animation: synaroute-content-in 210ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
-
-  .sr-enter {
-    animation-delay: calc(min(var(--i, 0), 4) * 18ms);
-  }
-
-  /**
-   * 「链路活着」的流动线：一道极淡的品牌色光沿着 1px 底边扫过。
-   *
-   * 这是本轮唯一一条**常驻**动效，只挂在代理确实运行时的状态条上 ——
-   * 它回答的是一个用户真的会问的问题（「它还在转吗」），不是装饰。
-   * 代理停止时调用点不渲染它，于是界面回到完全静止。
-   *
-   * 光条是 ::after，只动 transform（合成属性），不再动 background-position ——
-   * 后者看似便宜，实测仍逐帧触发样式重算。
-   */
-  .sr-flow {
-    overflow: hidden;
-  }
-  .sr-flow::after {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 38%;
-    content: "";
-    background-image: linear-gradient(
-      90deg,
-      transparent,
-      rgb(var(--primary) / 0.65),
-      transparent
-    );
-    animation: synaroute-flow 2.6s linear infinite;
-  }
-
-  /* 总览页的路由信号图：静态链路保持安静，只有真实运行中的线路流动。 */
-  .route-pulse-shell {
-    container: route-pulse / inline-size;
-  }
-
-  .route-pulse-visual {
-    --route-flow-fill: rgb(var(--primary));
-    --route-flow-track: rgb(var(--primary) / 0.28);
-    padding: 16px;
-    background: radial-gradient(rgb(var(--primary) / 0.1) 0.8px, transparent 1px) 0 0 / 14px 14px, rgb(var(--background));
-  }
-
-  .route-pulse-diagram {
-    margin-inline: auto;
-  }
-
-  .route-pulse-hub,
-  .route-pulse-client {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid rgb(var(--border));
-    border-radius: 10px;
-    background: rgb(var(--surface));
-    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 160ms var(--workspace-ease);
-  }
-
-  .route-pulse-hub {
-    width: max-content;
-    max-width: 100%;
-    margin-inline: auto;
-    padding-inline: 20px;
-  }
-
-  .route-pulse-hub.is-live {
-    border-color: rgb(var(--primary) / 0.5);
-  }
-
-  .route-pulse-hub.is-active,
-  .route-pulse-client.is-active {
-    border-color: rgb(var(--primary) / 0.7);
-    background: color-mix(in srgb, rgb(var(--surface)), var(--route-flow-fill) 5%);
-  }
-
-  .route-pulse-icon {
-    display: grid;
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    place-items: center;
-    border-radius: 9px;
-    background: rgb(var(--surface-hover));
-    color: rgb(var(--text-secondary));
-  }
-
-  .route-pulse-icon--hub {
-    flex-basis: 40px;
-    width: 40px;
-    height: 40px;
-    background: rgb(var(--primary) / 0.08);
-    color: rgb(var(--primary));
-  }
-
-  .route-pulse-client.is-active .route-pulse-icon {
-    background: rgb(var(--primary) / 0.12);
-    color: var(--route-flow-fill);
-  }
-
-  .route-pulse-copy {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .route-pulse-name {
-    color: rgb(var(--text-primary));
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .route-pulse-detail {
-    margin-top: 2px;
-    color: rgb(var(--text-secondary));
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .route-pulse-dot {
-    flex: 0 0 6px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: rgb(var(--text-secondary));
-  }
-
-  .route-pulse-dot.is-live {
-    background: rgb(var(--success));
-  }
-
-  .route-pulse-dot.is-locked {
-    background: rgb(var(--warning));
-  }
-
-  .route-pulse-connectors {
-    display: block;
-    width: calc(100% + 16px);
-    height: 48px;
-    margin-inline: -8px;
-  }
-
-  .route-pulse__path {
-    fill: none;
-    stroke: rgb(var(--text-secondary) / 0.8);
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-
-  .route-pulse__path.is-configured {
-    stroke: rgb(var(--primary) / 0.85);
-  }
-
-  .route-pulse__path.is-active {
-    stroke: var(--route-flow-track);
-  }
-
-  .route-pulse__flow {
-    stroke: var(--route-flow-fill);
-    stroke-width: 3;
-    stroke-dasharray: 14 22;
-    animation: synaroute-route-flow 750ms linear infinite;
-  }
-
-  .route-pulse-spine-flow {
-    display: none;
-  }
-
-  .route-pulse-clients {
-    display: grid;
-    grid-template-columns: repeat(var(--route-count, 3), minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .route-pulse-client {
-    position: relative;
-    box-shadow: var(--shadow-card);
-  }
-
-  .route-pulse-client:has([data-listening]) {
-    border-color: rgb(var(--primary) / 0.35);
-  }
-
-  .route-pulse-client:has([data-listening]) .route-pulse-icon {
-    background: rgb(var(--primary) / 0.1);
-    color: rgb(var(--primary));
-  }
-
-  .route-pulse-link {
-    text-align: left;
-    outline: none;
-  }
-
-  .route-pulse-link::after {
-    position: absolute;
-    inset: 0;
-    border-radius: 9px;
-    content: "";
-  }
-
-  .route-pulse-link:focus-visible::after {
-    outline: 2px solid rgb(var(--primary));
-    outline-offset: 2px;
-  }
-
-  .route-pulse-link svg {
-    position: absolute;
-    right: 8px;
-    bottom: 10px;
-    color: rgb(var(--primary));
-    opacity: 0;
-    transform: translate(-3px, 3px);
-    transition: opacity 150ms ease, transform 150ms var(--workspace-ease);
-  }
-
-  .route-pulse-client:has(.route-pulse-link:is(:hover, :focus-visible)) {
-    border-color: rgb(var(--primary) / 0.65);
-    box-shadow: var(--shadow-card-hover);
-    transform: translateY(-2px);
-  }
-
-  .route-pulse-link:is(:hover, :focus-visible) svg {
-    opacity: 1;
-    transform: none;
-  }
-
-  @container route-pulse (min-width: 36.01rem) {
-    .route-pulse-diagram[data-many] .route-pulse-clients {
-      gap: 10px;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  @container route-pulse (min-width: 46rem) {
-    .route-pulse-diagram[data-many] .route-pulse-clients {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  @container route-pulse (min-width: 68.25rem) {
-    .route-pulse-diagram[data-many] .route-pulse-clients {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-  }
-
-  .route-pulse-metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .route-pulse-metric {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    gap: 2px;
-    padding: 12px 16px;
-    border: 1px solid rgb(var(--border));
-    border-radius: var(--radius-card);
-    background: rgb(var(--surface));
-    box-shadow: var(--shadow-card);
-  }
-
-  .route-pulse-metric dt {
-    flex: 1;
-    align-items: flex-start;
-    padding-right: 34px;
-  }
-
-  .sr-metric-icon {
-    position: absolute;
-    right: 14px;
-    top: calc(50% - 16px);
-  }
-
-  @container route-pulse (max-width: 48rem) {
-    .route-pulse-metric { padding: 10px 12px; }
-    .route-pulse-metric dt { padding: 0; }
-    .sr-metric-icon { display: none; }
-  }
-
-  @container route-pulse (max-width: 36rem) {
-    .route-pulse-visual {
-      padding: 20px;
-    }
-
-    .route-pulse-hub {
-      width: auto;
-      margin-bottom: 16px;
-      padding-inline: 16px;
-    }
-
-    .route-pulse-connectors {
-      display: none;
-    }
-
-    .route-pulse-clients {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px;
-      margin-left: 32px;
-    }
-
-    .route-pulse-client::before {
-      position: absolute;
-      top: -13px;
-      bottom: -1px;
-      left: -17px;
-      width: 2px;
-      background: rgb(var(--text-secondary) / 0.8);
-      content: "";
-    }
-
-    .route-pulse-client:last-child::before {
-      bottom: 50%;
-    }
-
-    .route-pulse-client::after {
-      position: absolute;
-      top: 50%;
-      left: -17px;
-      width: 16px;
-      height: 2px;
-      background: rgb(var(--text-secondary) / 0.8);
-      content: "";
-    }
-
-    .route-pulse-spine-flow {
-      display: block;
-      position: absolute;
-      top: -13px;
-      bottom: -1px;
-      left: -17px;
-      width: 2px;
-      background-image: linear-gradient(var(--route-flow-fill) 14px, var(--route-flow-track) 14px);
-      background-size: 100% 36px;
-      animation: synaroute-route-spine-flow 750ms linear infinite;
-    }
-
-    .route-pulse-client:first-child::before,
-    .route-pulse-client:first-child .route-pulse-spine-flow {
-      top: -17px;
-    }
-
-    .route-pulse-spine-flow.is-end {
-      bottom: calc(50% - 2px);
-    }
-
-    .route-pulse-client.is-active::after {
-      background: linear-gradient(90deg, var(--route-flow-fill) 14px, var(--route-flow-track) 14px) 0 0 / 36px 100% repeat-x;
-      animation: synaroute-route-branch-flow 750ms linear infinite;
-    }
-
-    .route-pulse-metrics {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-  }
-
-  .route-pulse-skeleton {
-    position: relative;
-    overflow: hidden;
-  }
-
-  .route-pulse-skeleton::after {
-    position: absolute;
-    inset: 0;
-    content: "";
-    background: linear-gradient(100deg, transparent 20%, rgb(var(--surface) / 0.55) 45%, transparent 70%);
-    transform: translateX(-100%);
-    animation: synaroute-skeleton-sweep 1.8s ease-in-out infinite;
-  }
-
-  .route-card-skeleton {
-    position: relative;
-    overflow: hidden;
-  }
-
-  .route-card-skeleton::after {
-    position: absolute;
-    inset: 0;
-    content: "";
-    background: linear-gradient(100deg, transparent 20%, rgb(var(--surface) / 0.5) 45%, transparent 70%);
-    transform: translateX(-100%);
-    animation: synaroute-skeleton-sweep 1.8s ease-in-out infinite;
-  }
-
-  .route-empty__track {
-    fill: none;
-    stroke: rgb(var(--text-secondary) / 0.8);
-    stroke-linecap: round;
-    stroke-width: 1.5;
-  }
-
-  .route-empty__node {
-    fill: rgb(var(--surface-hover));
-    stroke: rgb(var(--text-secondary) / 0.8);
-    stroke-width: 1.5;
-  }
-
-  .route-empty__hub {
-    fill: rgb(var(--primary) / 0.06);
-    stroke: rgb(var(--primary) / 0.85);
-    stroke-width: 1.5;
   }
 }
 
 /**
  * ── 视图过渡（View Transitions）────────────────────────────────────────
  *
- * WebView2 内核实测 **Edge 153.0.4234.32**，原生支持，无需 polyfill。
  * 入口统一在 `src/lib/motion.ts` 的 `startViewTransition()`（有一条硬规则
  * 盯着「不许绕过它」，理由见那个文件）。
  *
- * 🔴 **root 组必须设成瞬时**。默认行为是整屏交叉淡化，而切页时侧栏、状态条、
- * 更新横幅都没变 —— 让它们跟着淡一遍是白花 GPU，且会出现「整个窗口闪一下」。
- * 把 root 关掉之后，只有显式命名的三组会动：主区内容、页头图标与标题、
- * 侧栏选中条。
+ * 只有两样东西会动：旧页面的快照淡出，侧栏的标记滑到新的一项。
+ *
+ * 🔴 **root 不参与过渡，过渡层不接鼠标**。默认是整屏交叉淡化、整层盖在窗口上，
+ * 动画期间点什么都没反应：连点两个导航，第二下直接丢掉。两条要一起写 ——
+ * 只写后一条，被截图的 root 仍然点不到。
  */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
 }
 
-/* 主区：旧内容淡出，新内容淡入 + 上移。
- *
- * 🔴 **两个时段要交叠成交叉淡化，出场曲线不能加速甩出去**（这是「切换生硬」的成因，
- * 2026-09-18 用户实报）。旧版出场是 `130ms cubic-bezier(0.4,0,1,1)` —— 那条曲线的第二个
- * 控制点在 (1,1)，意味着**到结尾还在加速**，于是旧页在 130ms 内被硬甩掉；而入场要 260ms
- * 才落位，中间那 130ms 是「旧的已经没了、新的还没到」的空档，整体读作「啪」地一顿。
- *
- * 仍然刻意不等长（出场略短），等长会在正中间糊成两层半透明叠影。 */
-::view-transition-old(page-main) {
-  animation: synaroute-vt-out 155ms cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-::view-transition-new(page-main) {
-  animation: synaroute-vt-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+/* 旧页面的快照盖在新页面上面淡出。新页面不做动画也不做快照：它从第一帧起就能点，
+ * 而且始终垫在下面，不会出现「旧的没了、新的还没到」的空档（2026-09-18 用户实报的「切换生硬」）。 */
+::view-transition-old(page-leaving) {
+  animation: synaroute-vt-out 160ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-/* 页头图标与标题是**共享元素**：不声明动画，让浏览器做默认的形变补间 ——
-   它们于是从旧位置连续移动到新位置，而不是闪一下重绘。
-   `nav-pill` 同理：侧栏那块选中背景会自己滑到新的导航项上，
-   不需要 JS 算坐标、不需要 FLIP 库。
-
-   🔴 时长必须与主区入场**一致**：共享元素若先于主区内容停下，会先「啪」地
-   定位、再等内容淡入，那一顿正是生硬感的另一半来源。同一条减速曲线让整场编排同步收尾。 */
-::view-transition-group(page-title),
-::view-transition-group(page-icon),
+/* 侧栏的标记是共享元素，浏览器自己把它从旧的一项移到新的一项。 */
 ::view-transition-group(nav-pill) {
-  animation-duration: 240ms;
+  animation-duration: 220ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 图标/标题在形变期间同时交叉淡化，遮住文字重排那一下的锯齿 */
-::view-transition-old(page-title),
-::view-transition-new(page-title),
-::view-transition-old(page-icon),
-::view-transition-new(page-icon) {
-  animation-duration: 240ms;
-}
-
 /**
- * 尊重系统「减少动态效果」。
- *
- * 无限循环的脉冲对前庭敏感 / 注意力障碍用户是实际的可访问性障碍，属 WCAG 2.2
- * 动画相关准则关切的范畴，不是可选装饰。这里整段关掉循环动画（脉冲、流动线），
- * 一次性入场动效也压到极短而非留着。
+ * 尊重系统「减少动态效果」：循环动画整段关掉，正在走的请求改成停在岔道上的一辆车。
  *
  * 放在 @layer utilities **之外**：utilities 层内的媒体查询在某些 Tailwind
  * 版本下会被 layer 顺序影响优先级，放外面确保它一定能盖住上面的声明。
@@ -1248,43 +765,24 @@
 @media (prefers-reduced-motion: reduce) {
   .status-pulse::after,
   .status-shake,
-  .sr-flow::after,
-  .route-pulse__flow,
-  .route-pulse-spine-flow,
-  .route-pulse-client.is-active::after,
-  .route-pulse-skeleton::after,
-  .route-card-skeleton::after {
+  .sr-lit,
+  .sr-stopbar {
     animation: none;
   }
-  .route-pulse__flow {
-    stroke-dasharray: none;
-  }
-  .route-pulse-spine-flow,
-  .route-pulse-client.is-active::after {
-    background: var(--route-flow-fill);
-  }
-  .sr-category-hero,
-  .sr-step-content,
-  .sr-enter {
+  .sr-train {
+    display: none;
     animation: none;
+  }
+  .sr-train--resting {
+    display: block;
   }
   .animate-in {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
   .sr-sidebar,
-  .sr-nav-label,
-  .sr-nav-item,
-  .sr-key-card,
-  .route-pulse-client,
-  .route-pulse-link svg,
   .sr-dialog {
     transition: none;
-  }
-  .route-pulse-client:has(.route-pulse-link:is(:hover, :focus-visible)),
-  .sr-key-card:hover,
-  .route-pulse-link svg {
-    transform: none;
   }
   ::view-transition-group(*),
   ::view-transition-old(*),
@@ -1293,10 +791,30 @@
   }
 }
 
-@keyframes synaroute-content-in {
+/* 轨道从左到右接通。路径带 pathLength="1"，长短都是同一组数值。 */
+@keyframes synaroute-track-draw {
   from {
-    opacity: 0;
-    transform: translateY(5px);
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes synaroute-stop-drop {
+  from {
+    transform: scale(0.2);
+  }
+}
+
+@keyframes synaroute-train {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
   }
 }
 
@@ -1312,7 +830,7 @@
 @keyframes synaroute-fade-zoom-in {
   from {
     opacity: 0;
-    transform: scale(0.95);
+    transform: scale(0.97);
   }
   to {
     opacity: 1;
@@ -1331,58 +849,13 @@
   }
 }
 
-/* 视图过渡用的两支：位移只有 8px —— 切页是高频操作，幅度再大就成了负担。 */
 @keyframes synaroute-vt-out {
   to {
     opacity: 0;
-    transform: translateY(-8px);
   }
 }
 
-@keyframes synaroute-vt-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-/* 链路流动：光条（宽 38%）从左侧外面扫到右侧外面。动的是 ::after 自己的
-   transform，只动合成属性，不触发布局。 */
-@keyframes synaroute-flow {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(263%);
-  }
-}
-
-@keyframes synaroute-route-flow {
-  to {
-    stroke-dashoffset: -36;
-  }
-}
-
-@keyframes synaroute-route-spine-flow {
-  to {
-    background-position: 0 -36px;
-  }
-}
-
-@keyframes synaroute-route-branch-flow {
-  to {
-    background-position: -36px 0;
-  }
-}
-
-@keyframes synaroute-skeleton-sweep {
-  to {
-    transform: translateX(100%);
-  }
-}
-
-/* 检测中：光晕呼吸。只动伪元素的 opacity/transform，宿主与文字对比度不受影响。
-   currentColor 让它自动跟随徽标的语义色（info 蓝），不必为每种色写一遍。 */
+/* 检测中：光晕呼吸。currentColor 让它跟随文字的颜色。 */
 @keyframes synaroute-status-pulse {
   0%,
   100% {

@@ -1,23 +1,16 @@
-import { lazy, Suspense, useEffect } from "react";
-import {
-  BrowserRouter,
-  Outlet,
-  Route,
-  Routes,
-  useLocation,
-  useParams,
-} from "react-router-dom";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { Outlet, Route, Routes, useLocation, useNavigationType, useParams } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { BackToTop } from "@/components/layout/BackToTop";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { isLang } from "@/i18n";
 import { scrollToId } from "@/lib/motion";
 import { normalizeSitePath } from "@/lib/seoPath";
 import { useT } from "@/hooks/useLang";
 
-import HomePage from "@/pages/HomePage";
-
+// 加页面时同时改 scripts/routes.mjs（站点地图、预渲染和检查都读那份清单）。
+const HomePage = lazy(() => import("@/pages/HomePage"));
+const FeaturesPage = lazy(() => import("@/pages/FeaturesPage"));
 const DownloadPage = lazy(() => import("@/pages/DownloadPage"));
 const DocsIndexPage = lazy(() => import("@/pages/DocsIndexPage"));
 const DocPage = lazy(() => import("@/pages/DocPage"));
@@ -25,25 +18,46 @@ const ChangelogPage = lazy(() => import("@/pages/ChangelogPage"));
 const LegalPage = lazy(() => import("@/pages/LegalPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
 
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** 每条浏览记录停留的滚动位置，按「后退」时回到原处。 */
+const positions = new Map<string, number>();
+let currentKey: string | null = "default";
+if (typeof window !== "undefined") {
+  window.addEventListener("scroll", () => currentKey && positions.set(currentKey, window.scrollY), { passive: true });
+}
+
 /**
- * 路由切换后的滚动行为。
+ * 换页后的滚动位置：新页面回到顶部，带锚点的滚到锚点，前进和后退回到上次停留的位置，
+ * 切换语言时原地不动。
  *
- * 带 hash 的跳转要滚到对应锚点（从子页面点顶栏的「核心功能」会先跳回首页再滚），
- * 不带 hash 的换页回到顶部。锚点元素可能还没渲染，故用一次 rAF 等布局完成。
+ * 第一次加载不插手 —— 页面内容早就在 HTML 里，脚本接管时读者可能已经往下看了。
+ * 记录当前页必须在布局阶段：新页面较短时浏览器会自己调整滚动位置，那次滚动事件
+ * 要记到新页面名下，不能把上一页的位置冲掉。
+ *
+ * 目录里的 `#锚点` 是普通链接，由浏览器自己滚动和恢复；它产生的浏览记录没有 state，靠这一点认出来。
  */
 function ScrollManager() {
-  const { pathname, hash } = useLocation();
+  const { hash, key, pathname, state } = useLocation();
+  const navigationType = useNavigationType();
+  const loaded = useRef(false);
 
-  useEffect(() => {
-    if (hash) {
-      const id = hash.slice(1);
-      requestAnimationFrame(() => {
-        scrollToId(id);
-      });
-    } else {
-      window.scrollTo({ top: 0 });
+  useBrowserLayoutEffect(() => {
+    const byRouter = window.history.state !== null;
+    currentKey = byRouter ? key : null;
+    if (!loaded.current) {
+      loaded.current = true;
+      return;
     }
-  }, [pathname, hash]);
+    const saved = positions.get(key);
+    if (navigationType === "POP") {
+      if (byRouter && saved !== undefined) window.scrollTo(0, saved);
+    } else if (hash) {
+      scrollToId(decodeURIComponent(hash.slice(1)));
+    } else if (!(state as { keepScroll?: boolean } | null)?.keepScroll) {
+      window.scrollTo(0, 0);
+    }
+  }, [key, pathname]);
 
   return null;
 }
@@ -55,48 +69,31 @@ function LangLayout() {
 
   return (
     <>
-      {/* 跳过导航直达正文：键盘用户第一个 Tab 就能拿到 */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-control focus:bg-primary-solid focus:px-4 focus:py-2 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:bg-primary-solid focus:px-4 focus:py-2 focus:text-primary-foreground"
       >
         {t("common.skipToContent")}
       </a>
       <Header />
-      <main id="main">
+      <main id="main" tabIndex={-1} className="outline-none">
         {/*
-          ErrorBoundary 包在 `<Outlet />` 外、`<Header>`/`<Footer>` **内**：
-          这个位置是刻意选的 —— 内容页出错时顶栏、语言切换、页脚全部保留，
-          用户还能自己导航走。包在最外层会让整站一起消失，那正是要避免的
-          （实测过：文档页一个 TypeError 让 `#root` 变空，连首页都回不来）。
-
-          `key` 绑路径：出错后切换页面必须重新尝试渲染，否则用户会卡在错误页上
-          —— ErrorBoundary 的 state 不会自己因为路由变化而重置。
+          ErrorBoundary 在顶栏和页脚之内：某一页出错时导航都还在，读者能自己离开。
+          它按路径换 key，换页后会重新尝试渲染；Suspense 放在它外面、不随路径重建，
+          所以换页时旧页面留在屏幕上，直到新页面的脚本就绪，中间不会闪过「加载中」。
         */}
-        <ErrorBoundary key={location.pathname} label={location.pathname}>
-          <Suspense
-            fallback={
-              <div className="mx-auto flex min-h-[40vh] max-w-content items-center justify-center px-5 py-24 text-sm text-text-secondary sm:px-6 lg:px-8">
-                {t("common.loading")}
-              </div>
-            }
-          >
+        <Suspense
+          fallback={
+            <p className="wrap min-h-[60vh] py-32 text-text-secondary">{t("common.loading")}</p>
+          }
+        >
+          <ErrorBoundary key={location.pathname} label={location.pathname}>
             {isLang(lang) || location.pathname === "/" ? <Outlet /> : <NotFoundPage />}
-          </Suspense>
-        </ErrorBoundary>
+          </ErrorBoundary>
+        </Suspense>
       </main>
       <Footer />
-      <BackToTop />
     </>
-  );
-}
-
-export default function App() {
-  return (
-    <BrowserRouter>
-      <ScrollManager />
-      <SiteRoutes />
-    </BrowserRouter>
   );
 }
 
@@ -111,6 +108,7 @@ function SiteRoutes() {
 
       <Route path="/:lang" element={<LangLayout />}>
         <Route index element={<HomePage />} />
+        <Route path="features" element={<FeaturesPage />} />
         <Route path="download" element={<DownloadPage />} />
         <Route path="docs" element={<DocsIndexPage />} />
         <Route path="docs/:slug" element={<DocPage />} />
@@ -122,5 +120,15 @@ function SiteRoutes() {
 
       <Route path="*" element={<LangLayout />} />
     </Routes>
+  );
+}
+
+/** 路由器由入口提供：浏览器用 BrowserRouter，预渲染用 StaticRouter。 */
+export default function App() {
+  return (
+    <>
+      <ScrollManager />
+      <SiteRoutes />
+    </>
   );
 }

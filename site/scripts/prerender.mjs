@@ -1,350 +1,281 @@
-// 预渲染（SSG）：把每条客户端路由渲染成带完整正文的静态 HTML。
-//
-// 为什么要它：官网是纯客户端渲染（CSR），产物 index.html 的 <body> 只有
-// <div id="root">，正文全靠 JS 跑出来。Googlebot 虽然能执行 JS，但渲染是**第二阶段、
-// 单独排队**——它抓到空壳、判定"内容太薄"，就会落进「已抓取-尚未编入索引」，
-// 一个曾经排第一的页也会因此掉出索引。给每条路由预生成带正文的 HTML，
-// Google 一抓就是实打实的内容，不依赖跑 JS。SPA 仍在其上启动，用户拿到完整交互。
-//
-// 为什么走 CDP 连系统 Chrome、而不是 renderToString / vite-react-ssg / puppeteer：
-//   1) 零新增依赖、零 React 代码改动——本仓既定做法（见 capture-shots.mjs），
-//      renderToString 要把 BrowserRouter 换 StaticRouter、还要给 useTheme/
-//      matchMedia/localStorage 逐个补 Node 守卫，牵动全站、风险大；
-//   2) 真浏览器里 window/localStorage/DOMParser/useSeo 的 useEffect 全部照常执行——
-//      逐页的 title / description / canonical / hreflang 会被真实写进 <head>，
-//      而 renderToString **不跑 useEffect**，那些 meta 一个都不会出现。
-//
-// 用法：`npm run build` 会在 postbuild 之后自动跑；也可单独 `node scripts/prerender.mjs`。
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
-import {
-  existsSync,
-  readFileSync,
-  mkdirSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, extname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { tmpdir } from "node:os";
+/**
+ * 预渲染：构建时把每个页面写成带完整正文的 HTML，再用真实浏览器核对一遍。
+ *
+ * 为什么要有它：打开网页就能看到内容，不用等脚本；搜索引擎第一次抓取拿到的也是正文，
+ * 不是空壳（空壳曾让这个站掉出索引）。
+ *
+ * 页面用 React 的服务端渲染生成（src/entry-server.tsx），浏览器里的脚本直接接管这份 HTML，
+ * 不清空重画。旧做法是在 Chrome 里跑完再把页面存下来，脚本启动时只能整页重画，
+ * 读者会看到内容出现、消失、再出现。
+ *
+ * 核对在 Chrome 里做，每个网址都要满足：脚本接管后标题还是原来那个元素、正文和 <head>
+ * 一个字没变、没有报错、没有加载失败的文件，也没有连到本站和 GitHub 接口以外的地方。
+ *
+ * `npm run build` 会自动跑；构建过一次之后也可以单独运行 `node scripts/prerender.mjs`。
+ */
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { cpus } from "node:os";
+import { dirname, extname, join, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { launchChrome } from "./chrome.mjs";
+import { DEFAULT_LANG, LANGS, PAGES, SITE_URL, routeOf } from "./routes.mjs";
 
-const root = dirname(fileURLToPath(import.meta.url));
-const dist = join(root, "..", "dist");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+const read = (file) => readFileSync(join(root, file), "utf8");
 
-// 与 scripts/postbuild.mjs 的 LANGS / PATHS 保持一致；加页面时两处一起改。
-// （两份清单本可共享，但 postbuild 是纯产物处理、prerender 要起浏览器，
-//  合并会把「不需要浏览器的那步」也拖上这套重机制，故各留一份、靠这行注释钉住。）
-const LANGS = ["zh", "en"];
-const PATHS = [
-  "",
-  "download",
-  "docs",
-  "docs/cli",
-  "docs/brain",
-  "docs/mcp",
-  "docs/skills",
-  "changelog",
-  "privacy",
-  "terms",
-];
+// ---------------------------------------------------------------- 生成页面
 
-// 端口按 pid 派生，避免与 capture-shots(9222) 或另一个并行构建打架。
-const DEBUG_PORT = 9333 + (process.pid % 200);
-const SERVE_PORT = 9533 + (process.pid % 200);
-
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Windows
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  // Linux（GitHub ubuntu runner 预装 google-chrome-stable）
-  "/usr/bin/google-chrome",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/chromium",
-  // macOS
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].filter(Boolean);
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---------- 极简 CDP 客户端（与 capture-shots.mjs 同一份手法） ----------
-class CDP {
-  constructor(ws) {
-    this.ws = ws;
-    this.id = 0;
-    this.pending = new Map();
-    ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(ev.data);
-      const p = this.pending.get(msg.id);
-      if (!p) return;
-      this.pending.delete(msg.id);
-      msg.error ? p.reject(new Error(JSON.stringify(msg.error))) : p.resolve(msg.result);
-    });
-  }
-  send(method, params = {}) {
-    const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`CDP 超时: ${method}`));
-      }, 30000);
-    });
-  }
-  async evaluate(expression) {
-    const r = await this.send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text ?? "页面求值异常");
-    return r.result.value;
-  }
+/** 一个入口文件连同它引用的所有脚本块，去掉外壳里已经有的。 */
+function chunksFor(manifest, sources, shell) {
+  const files = new Set();
+  const visit = (key) => {
+    const chunk = manifest[key];
+    assert.ok(chunk, `构建清单里没有 ${key}，检查 routes.mjs 里的 module / content`);
+    if (files.has(chunk.file)) return;
+    files.add(chunk.file);
+    for (const imported of chunk.imports ?? []) visit(imported);
+  };
+  for (const source of sources) visit(source);
+  return [...files].filter((file) => !shell.includes(file));
 }
 
-// ---------- 本地静态服务器（带 SPA 兜底） ----------
-// Chrome 要访问 /zh、/zh/docs/cli 这类客户端路由，而 dist 里此刻还没有对应文件；
-// 命中不到文件就回落 index.html（原始外壳），让 SPA 启动、前端路由再渲染出正确页面。
-// 预渲染结果**全部收在内存里、Chrome 关掉后一次性写盘**——边渲染边写会让后一条路由的
-// 兜底请求命中前一条刚写的文件，而不是外壳。
-const MIME = {
+async function renderPages() {
+  const shell = read("dist/404.html");
+  assert.ok(shell.includes('<div id="root"></div>'), "dist/404.html 应当是没有正文的外壳，先重新运行 npm run build");
+  const manifest = JSON.parse(read("dist-ssr/client-manifest.json"));
+
+  // React 按这个变量选正式版还是开发版，必须在加载之前定好
+  process.env.NODE_ENV = "production";
+  const { render } = await import(pathToFileURL(join(root, "dist-ssr/entry-server.js")).href);
+
+  const pages = new Map();
+  for (const lang of LANGS) {
+    for (const { path, module, content } of PAGES) {
+      const route = routeOf(lang, path);
+      const { body, head, htmlLang } = await render(route);
+      assert.match(body, /<main[\s\S]*<h1/, `${route} 渲染出来没有正文`);
+      const scripts = chunksFor(manifest, [module, ...(content ? [`src/content/${lang}/${content}.md`] : [])], shell);
+      const fonts = ["barlow-800", ...(lang === "zh" ? ["han-900"] : [])];
+      const preloads = [
+        ...fonts.map((font) => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${font}.woff2" crossorigin>`),
+        ...scripts.map((file) => `<link rel="modulepreload" crossorigin href="/${file}">`),
+      ];
+      // 用函数返回替换内容：正文里的 `$&` 之类不会被当成替换记号
+      const html = shell
+        .replace(/<html lang="[^"]*"/, () => `<html lang="${htmlLang}"`)
+        .replace(/<!--page-head-->[\s\S]*?<!--\/page-head-->/, () => [head, ...preloads].join("\n    "))
+        .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
+      pages.set(route, html);
+    }
+  }
+  return pages;
+}
+
+/**
+ * 每个页面写两份：`zh/docs/cli.html` 和 `zh/docs/cli/index.html`。
+ * GitHub Pages 怎么解析不带扩展名的网址没有明确保证，两份都在就一定返回 200。
+ * 根网址直接放英文首页，不跳转。
+ */
+function writePages(pages) {
+  for (const [route, html] of pages) {
+    for (const file of [`${route}.html`, `${route}/index.html`]) {
+      mkdirSync(dirname(join(dist, file)), { recursive: true });
+      writeFileSync(join(dist, file), html, "utf8");
+    }
+  }
+  writeFileSync(join(dist, "index.html"), pages.get(routeOf(DEFAULT_LANG, "")), "utf8");
+}
+
+// ---------------------------------------------------------------- 在浏览器里核对
+
+const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
   ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
   ".webp": "image/webp",
-  ".gif": "image/gif",
   ".ico": "image/x-icon",
   ".xml": "application/xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".woff2": "font/woff2",
-  ".woff": "font/woff",
 };
 
-function startServer(shellHtml) {
-  const server = createServer((req, res) => {
-    try {
-      const urlPath = decodeURIComponent((req.url || "/").split("?")[0].split("#")[0]);
-      // 归一：去掉前导斜杠，防 `..` 逃出 dist
-      const rel = urlPath.replace(/^\/+/, "").replace(/\\/g, "/");
-      if (rel.includes("..")) {
-        res.writeHead(400).end("bad path");
-        return;
-      }
-      const filePath = rel ? join(dist, rel) : join(dist, "index.html");
-      // 真实存在、且带扩展名的路径直接服务（index.html / assets / sitemap.xml…）；
-      // 无扩展名的客户端路由（/zh、/zh/docs/cli）落到下面的 SPA 兜底。
-      if (rel && existsSync(filePath) && extname(filePath) !== "") {
-        const buf = readFileSync(filePath);
-        res.writeHead(200, { "Content-Type": MIME[extname(filePath)] ?? "application/octet-stream" });
-        res.end(buf);
-        return;
-      }
-      // 客户端路由（/zh、/zh/docs/cli…）无扩展名、无对应文件 → 回落 SPA 外壳
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(shellHtml);
-    } catch (e) {
-      res.writeHead(500).end(String(e?.message ?? e));
-    }
+/** 和 GitHub Pages 一样找文件：原路径、加 .html、目录里的 index.html，都没有就返回 404.html。 */
+function startServer() {
+  const isFile = (path) => existsSync(path) && statSync(path).isFile();
+  const server = createServer((request, response) => {
+    const base = join(dist, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
+    const file = base.startsWith(dist) && [base, `${base.replace(/[\\/]$/, "")}.html`, join(base, "index.html")].find(isFile);
+    const found = file || join(dist, "404.html");
+    response.writeHead(file ? 200 : 404, { "Content-Type": TYPES[extname(found)] ?? "application/octet-stream" });
+    response.end(readFileSync(found));
   });
-  return new Promise((resolve) => {
-    server.listen(SERVE_PORT, "127.0.0.1", () => resolve(server));
-  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-async function main() {
-  const shellPath = join(dist, "index.html");
-  if (!existsSync(shellPath)) {
-    console.error("[prerender] 找不到 dist/index.html —— 先跑 vite build");
-    process.exit(1);
-  }
-  // postbuild 保存的原始外壳；重复预渲染时 index.html 已是完整英文首页。
-  const shellHtml = readFileSync(join(dist, "404.html"), "utf8");
-  const siteOrigin = `https://${readFileSync(join(dist, "CNAME"), "utf8").trim()}`;
+/** 核对时 GitHub 接口由这里回答：结果不受网络影响，也不占每小时 60 次的额度。 */
+function githubAnswers() {
+  const cache = join(root, "node_modules/.cache/synaroute-site/releases.json");
+  const releases = (existsSync(cache) ? JSON.parse(readFileSync(cache, "utf8")) : []).map(({ version, publishedAt, ...rest }) => ({
+    ...rest,
+    tag_name: version,
+    published_at: publishedAt,
+  }));
+  const fallback = { tag_name: `v${JSON.parse(read("../package.json")).version}`, published_at: "", assets: [], body: "" };
+  return (url) => (url.includes("/releases/latest") ? (releases[0] ?? fallback) : releases);
+}
 
-  const chrome = CHROME_CANDIDATES.find(existsSync);
-  if (!chrome) {
-    // fail-loud：静默跳过等于把站点原样退回 CSR，正是本脚本要修的那个坑。
-    console.error("[prerender] 找不到 Chrome/Edge/Chromium。");
-    console.error("  探测过：" + CHROME_CANDIDATES.join(" , "));
-    console.error("  设 CHROME_PATH 指向浏览器可执行文件后重试。");
-    process.exit(1);
-  }
+/** 赶在页面脚本运行之前记下 HTML 里原有的内容，之后拿来比对。 */
+const RECORDER = `
+  window.__snapshot = () => ({
+    heading: document.querySelector("main h1"),
+    text: document.querySelector("main")?.textContent ?? "",
+    head: [document.title, document.documentElement.lang,
+      ...[...document.head.querySelectorAll("meta[name], meta[property], link[rel=canonical], link[rel=alternate]")].map((tag) => tag.outerHTML)].join("\\n"),
+  });
+  document.addEventListener("readystatechange", () => { window.__before = window.__snapshot(); }, { once: true });
+`;
 
-  const server = await startServer(shellHtml);
-  const profileDir = join(tmpdir(), `synaroute-prerender-${process.pid}`);
-  const proc = spawn(
-    chrome,
-    [
-      "--headless=new",
-      `--remote-debugging-port=${DEBUG_PORT}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--no-sandbox", // CI（Linux root）下必需；本机无害
-      "--disable-gpu",
-      `--user-data-dir=${profileDir}`,
-      "about:blank",
-    ],
-    { stdio: "ignore", detached: false }
+const TAKEN_OVER = `Object.keys(document.querySelector("main h1") ?? {}).some((key) => key.startsWith("__reactFiber$"))`;
+
+/** 取回比对结果；正文有变化时带上第一处不同，方便定位。 */
+const COMPARE = `(() => {
+  const before = window.__before, after = window.__snapshot();
+  const at = [...after.text].findIndex((char, index) => char !== before.text[index]);
+  const around = (text) => text.slice(Math.max(0, at - 20), at + 60);
+  return {
+    path: location.pathname,
+    title: document.title,
+    robots: document.querySelector('meta[name="robots"]')?.content,
+    canonical: document.querySelector('link[rel="canonical"]')?.href ?? null,
+    alternates: document.querySelectorAll('link[rel="alternate"][hreflang]').length,
+    sameHeading: before.heading === after.heading,
+    textChange: before.text === after.text ? "" : "「" + around(before.text) + "」变成「" + around(after.text) + "」",
+    headChange: before.head === after.head ? "" : before.head + "\\n变成\\n" + after.head,
+  };
+})()`;
+
+async function openCheckTab(chrome, origin, answer) {
+  const tab = await chrome.newTab();
+  let problems = [];
+  tab.on("Runtime.exceptionThrown", ({ exceptionDetails }) =>
+    problems.push(`脚本报错：${(exceptionDetails.exception?.description ?? exceptionDetails.text).split("\n")[0]}`),
   );
-
-  const rendered = new Map(); // route → html
-  try {
-    // 等调试端口就绪
-    let targets = null;
-    for (let i = 0; i < 60; i++) {
-      try {
-        targets = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json();
-        if (targets?.length) break;
-      } catch {
-        /* 还没起来 */
-      }
-      await sleep(250);
+  tab.on("Runtime.consoleAPICalled", ({ type, args }) => {
+    if (type === "error" || type === "warning") {
+      problems.push(`控制台 ${type}：${args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`);
     }
-    const page = targets?.find((t) => t.type === "page");
-    if (!page) throw new Error("拿不到 Chrome 调试目标");
+  });
+  tab.on("Network.requestWillBeSent", ({ request: { url } }) => {
+    if (!/^(data|blob):/.test(url) && ![origin, "https://api.github.com"].includes(new URL(url).origin)) {
+      problems.push(`连到了站外地址：${url}`);
+    }
+  });
+  tab.on("Network.responseReceived", ({ type, response: { status, url } }) => {
+    if (type !== "Document" && status >= 400) problems.push(`加载失败（${status}）：${url}`);
+  });
+  tab.on("Fetch.requestPaused", ({ requestId, request: { url } }) => {
+    tab
+      .send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: "Access-Control-Allow-Origin", value: "*" },
+          { name: "Content-Type", value: "application/json" },
+        ],
+        body: Buffer.from(JSON.stringify(answer(url))).toString("base64"),
+      })
+      .catch(() => {}); // 页面已经换走时请求会作废
+  });
+  await tab.send("Network.enable");
+  await tab.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.github.com/*" }] });
+  await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: RECORDER });
 
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((res, rej) => {
-      ws.addEventListener("open", res, { once: true });
-      ws.addEventListener("error", rej, { once: true });
+  /** 打开一个网址，等脚本接管，返回前后比对的结果。 */
+  return async (path) => {
+    problems = [];
+    await tab.goto(origin + path);
+    await tab.waitFor(TAKEN_OVER, `${path} 的脚本接管页面`).catch((error) => {
+      throw new Error([error.message, ...problems].join("\n    "));
     });
-    const cdp = new CDP(ws);
-    await cdp.send("Page.enable");
-    await cdp.send("Runtime.enable");
-
-    for (const lang of LANGS) {
-      for (const p of PATHS) {
-        const route = `/${lang}${p ? `/${p}` : ""}`;
-        const url = `http://127.0.0.1:${SERVE_PORT}${route}`;
-        await cdp.send("Page.navigate", { url });
-
-        let ok = false;
-        for (let i = 0; i < 80; i++) {
-          const ready = await cdp.evaluate(
-            `(() => {
-              const canonical = document.querySelector('link[rel="canonical"]');
-              return location.pathname === ${JSON.stringify(route)}
-                && !!document.querySelector('#root main h1')
-                && !document.querySelector('main [aria-busy="true"]')
-                && canonical?.href === ${JSON.stringify(`${siteOrigin}${route}`)}
-                && document.querySelector('meta[name="robots"]')?.content === 'index,follow';
-            })()`
-          );
-          if (ready) {
-            ok = true;
-            break;
-          }
-          await sleep(150);
-        }
-        if (!ok) throw new Error(`${route} 渲染超时：正文、canonical 或索引指令未就绪`);
-
-        // 强制显形：.reveal 初始 opacity:0，滚动进视口才淡入。预渲染不滚动，
-        // 首屏以下会停在透明态——内容在 DOM 里（Google 读得到），但索性显形，
-        // 避免任何"内容不可见"的判定风险。这正是 useReveal 在无 IO 时的兜底行为。
-        await cdp.evaluate(`(() => {
-          document.querySelectorAll('.reveal').forEach((el) => {
-            el.classList.remove('reveal');
-            el.classList.add('reveal-in');
-          });
-        })()`);
-
-        const html = await cdp.evaluate(
-          `'<!DOCTYPE html>\\n' + document.documentElement.outerHTML`
-        );
-
-        // 落地判据：渲染后的页面必须含 <main（LangLayout 渲染出的正文容器），
-        // 外壳里没有它——抓到空壳会在这里当场报错，而不是发布一个还是 CSR 的站。
-        if (typeof html !== "string" || !html.includes("<main")) {
-          throw new Error(`${route} 抓到的 HTML 里没有 <main，疑似只有外壳`);
-        }
-        rendered.set(route, html);
-        console.log(`  ✓ ${route} (${(html.length / 1024).toFixed(0)} KB)`);
-      }
-    }
-    const aliases = [
-      ["/", "/en"],
-      ["/index.html", "/en"],
-      ["/en/", "/en"],
-      ["/en.html", "/en"],
-      ["/en/index.html", "/en"],
-      ["/zh/docs/cli/", "/zh/docs/cli"],
-      ["/zh/docs/cli.html", "/zh/docs/cli"],
-      ["/zh/docs/cli/index.html", "/zh/docs/cli"],
-    ];
-    const missing = ["/missing", "/de/docs", "/en/docs/missing"];
-    for (const [route, canonicalPath] of [...aliases, ...missing.map((route) => [route, null])]) {
-      await cdp.send("Page.navigate", { url: `http://127.0.0.1:${SERVE_PORT}${route}` });
-      let state;
-      for (let attempt = 0; attempt < 80; attempt++) {
-        state = await cdp.evaluate(`({
-          pathname: location.pathname,
-          canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null,
-          alternates: document.querySelectorAll('link[rel="alternate"][hreflang]').length,
-          robots: document.querySelector('meta[name="robots"]')?.content,
-          heading: document.querySelector('main h1')?.textContent,
-        })`);
-        const expectedRobots = canonicalPath ? "index,follow" : "noindex,follow";
-        if (state.pathname === route && state.heading && state.robots === expectedRobots) break;
-        await sleep(150);
-      }
-      assert.equal(state.pathname, route, `${route} 不得触发客户端重定向`);
-      assert.ok(state.heading, `${route} 必须渲染完整页面`);
-      assert.equal(state.canonical, canonicalPath ? `${siteOrigin}${canonicalPath}` : null, `${route} 规范网址不一致`);
-      assert.equal(state.robots, canonicalPath ? "index,follow" : "noindex,follow", `${route} 索引指令不一致`);
-      if (!canonicalPath) assert.equal(state.alternates, 0, `${route} 错误页不得提供语言替代网址`);
-    }
-    console.log(`[prerender] ${aliases.length} 个网址别名与 ${missing.length} 个错误页的浏览器验证通过`);
-    ws.close();
-  } finally {
-    proc.kill();
-    await sleep(300);
-    server.close();
-  }
-
-  // Chrome 关掉后一次性写盘，**每条路由写两份**：扁平 `<route>.html` + 目录
-  // `<route>/index.html`。
-  //
-  // 为什么两份都写：sitemap 与 canonical / hreflang 全是**不带尾斜杠**的 URL
-  // （postbuild.mjs 与 useSeo.ts 生成的就是 /zh、/zh/docs/cli），要保证 Google 抓
-  // 那条 URL 时**直接 200、不 404、不 301**。而 GitHub Pages 对无扩展名请求
-  // `/zh/docs/cli` 的解析规则我们没有在这个环境实测过——只写一份就得赌它命中哪个。
-  // 两份都写则**无论它把 `/zh/docs/cli` 解析成 `.html` 还是 `/index.html`，都必命中
-  // 一个真实文件、返 200**，不再依赖那个未验证的解析行为。这是「不 404」从"很可能"
-  // 变成"确定"的关键——本轮要修的就是 404，不该在收尾处留一个赌注。
-  //
-  // 代价只是产物里多一份同名 HTML（纯文本，全站合计几百 KB），而 canonical 统一
-  // 指向不带斜杠的版本，两份指向同一规范网址、不构成重复内容。
-  //
-  // 404.html 保留 SPA 外壳；根 index.html 在内容页写完后复用英文首页。
-  for (const [route, html] of rendered) {
-    const rel = route.replace(/^\/+/, "");
-    // 扁平：dist/zh/docs/cli.html
-    const flat = join(dist, rel + ".html");
-    mkdirSync(dirname(flat), { recursive: true });
-    writeFileSync(flat, html, "utf8");
-    // 目录：dist/zh/docs/cli/index.html
-    const dir = join(dist, rel, "index.html");
-    mkdirSync(dirname(dir), { recursive: true });
-    writeFileSync(dir, html, "utf8");
-  }
-  const homeHtml = rendered.get("/en");
-  if (!homeHtml) throw new Error("缺少英文首页，无法生成根网址正文");
-  writeFileSync(shellPath, homeHtml, "utf8");
-  console.log(
-    `[prerender] 完成，共 ${rendered.size} 条路由 × 2 份（<route>.html + <route>/index.html），根网址直接展示英文首页`
-  );
+    // 接管之后还有一批更新 <head> 的代码要跑
+    await tab.evaluate("new Promise((resolve) => setTimeout(resolve, 60))");
+    return { ...(await tab.evaluate(COMPARE)), problems };
+  };
 }
 
-main().catch((e) => {
-  console.error("[prerender] 失败:", e.message);
+/** 列出一个网址不符合要求的地方；空数组表示通过。 */
+function faultsOf(path, canonicalPath, page) {
+  const { textChange, headChange, sameHeading, canonical, robots, alternates } = page;
+  const faults = canonicalPath
+    ? [
+        textChange && `脚本接管后正文变了：${textChange}`,
+        headChange && `脚本接管后 <head> 变了：${headChange}`,
+        !sameHeading && "标题被重画了，脚本没有接管已有的 HTML",
+        canonical !== SITE_URL + canonicalPath && `规范网址是 ${canonical}`,
+        robots !== "index,follow" && `索引指令是 ${robots}`,
+      ]
+    : [
+        robots !== "noindex,follow" && `错误页的索引指令是 ${robots}`,
+        canonical && `错误页不该有规范网址 ${canonical}`,
+        alternates && "错误页不该有语言替代链接",
+      ];
+  return [page.path !== path && `网址被改成了 ${page.path}`, ...faults, ...page.problems].filter(Boolean);
+}
+
+async function verify(routes) {
+  const home = routeOf(DEFAULT_LANG, "");
+  const doc = routeOf("zh", "docs/cli");
+  const queue = [
+    ...routes.map((route) => [route, route]),
+    // 同一页面的其它写法：内容一样，规范网址指向不带扩展名和结尾斜杠的那个
+    ...["/", "/index.html", `${home}/`, `${home}.html`, `${home}/index.html`].map((path) => [path, home]),
+    ...[`${doc}/`, `${doc}.html`, `${doc}/index.html`].map((path) => [path, doc]),
+    // 不存在的页面：网址不变，显示错误页，不许收录
+    ...["/missing", "/de/docs", "/en/docs/missing"].map((path) => [path, null]),
+  ];
+  const total = queue.length;
+  const failures = [];
+
+  const server = await startServer();
+  const chrome = await launchChrome();
+  try {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const answer = githubAnswers();
+    const tabs = Math.min(6, Math.max(2, cpus().length - 1));
+    await Promise.all(
+      Array.from({ length: tabs }, async () => {
+        const open = await openCheckTab(chrome, origin, answer);
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          const [path, canonicalPath] = next;
+          const faults = await open(path).then(
+            (page) => faultsOf(path, canonicalPath, page),
+            (error) => [error.message],
+          );
+          if (faults.length) failures.push([path, ...faults].join("\n    "));
+        }
+      }),
+    );
+  } finally {
+    await chrome.close();
+    server.close();
+    server.closeAllConnections();
+  }
+  if (failures.length) throw new Error(`${failures.length} 个网址没通过浏览器核对\n  ${failures.join("\n  ")}`);
+  return total;
+}
+
+try {
+  const pages = await renderPages();
+  writePages(pages);
+  const sizes = [...pages.values()].map((html) => Buffer.byteLength(html) / 1024);
+  console.log(`[prerender] 已生成 ${pages.size} 个页面，每页 ${Math.min(...sizes).toFixed(0)} 到 ${Math.max(...sizes).toFixed(0)} KB`);
+  const checked = await verify([...pages.keys()]);
+  console.log(`[prerender] ${checked} 个网址在浏览器里核对通过：脚本接管后内容不变，没有报错，没有连到站外`);
+} catch (error) {
+  console.error(`[prerender] 失败：${error.message}`);
   process.exit(1);
-});
+}

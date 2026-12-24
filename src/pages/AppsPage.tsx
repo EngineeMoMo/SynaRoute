@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpCircle, Download, ExternalLink, LayoutGrid, Loader2, RefreshCw, SquareTerminal, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppSection } from "@/components/AppList";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { Button, IconButton } from "@/components/ui/Button";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshButton } from "@/components/ui/RefreshButton";
@@ -29,14 +29,6 @@ function InstallDialog({
   const [busyMethod, setBusyMethod] = useState<string | null>(null);
   const [copiedMethod, setCopiedMethod] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busyMethod) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busyMethod, onClose]);
 
   async function install(method: AppInstallMethod) {
     if (busyMethod) return;
@@ -74,67 +66,54 @@ function InstallDialog({
     <DialogFrame
       size="lg"
       ariaLabelledBy="install-app-title"
-      onBackdropMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busyMethod) onClose();
-      }}
+      onClose={busyMethod ? undefined : onClose}
     >
       <DialogHeader>
         <div className="flex min-w-0 items-center gap-3">
           <AppIcon app={app.id} size={24} />
           <div className="min-w-0">
-            <h2 id="install-app-title" className="text-base font-semibold text-text-primary">
+            <h2 id="install-app-title" className={dialogTitle}>
               {t("apps.installDialogTitle", { name: app.name })}
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-text-secondary">{t("apps.installDialogDesc")}</p>
           </div>
         </div>
-        <Button type="button" variant="ghost" size="icon" aria-label={t("common.close")} onClick={onClose} disabled={!!busyMethod}>
-          <X size={16} aria-hidden="true" />
-        </Button>
+        <IconButton variant="ghost" label={t("common.close")} onClick={onClose} disabled={!!busyMethod} icon={<X size={16} aria-hidden="true" />} />
       </DialogHeader>
       <DialogBody className="space-y-3">
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
         {app.methods.length === 0 ? (
           <p className="text-sm leading-6 text-text-secondary">{t("apps.noCommand")}</p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="sr-rows">
             {app.methods.map((method) => (
-              <div key={method.id} className="rounded-control border border-border bg-surface p-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 basis-64">
-                    <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
-                      {method.label}
-                      {method.recommended && <Badge variant="primary">{t("apps.recommended")}</Badge>}
-                    </div>
-                    <code className="mt-2 block whitespace-pre-wrap break-all rounded-control bg-background px-2.5 py-2 text-[11px] leading-5 text-text-secondary">
-                      {method.command}
-                    </code>
+              <div key={method.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
+                <div className="min-w-0 flex-1 basis-64">
+                  <div className="flex items-baseline gap-3">
+                    <span className="font-bold">{method.label}</span>
+                    {method.recommended && <Badge variant="primary">{t("apps.recommended")}</Badge>}
                   </div>
-                  <div className="flex shrink-0 flex-col gap-1.5">
-                    <Button size="sm" onClick={() => void install(method)} disabled={busyMethod !== null}>
-                      {busyMethod === method.id ? (
-                        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                      ) : (
-                        <Download size={14} aria-hidden="true" />
-                      )}
-                      {busyMethod === method.id ? t("apps.installing") : t("apps.install")}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => void copy(method)} disabled={busyMethod !== null}>
-                      {copiedMethod === method.id ? t("apps.copied") : t("apps.copyCommand")}
-                    </Button>
-                  </div>
+                  <code className="mt-1 block whitespace-pre-wrap break-all text-xs leading-5 text-text-secondary">
+                    {method.command}
+                  </code>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => void copy(method)} disabled={busyMethod !== null}>
+                    {copiedMethod === method.id ? t("apps.copied") : t("apps.copyCommand")}
+                  </Button>
+                  <Button size="sm" variant={method.recommended ? "primary" : "outline"} onClick={() => void install(method)} disabled={busyMethod !== null}>
+                    {busyMethod === method.id && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                    {busyMethod === method.id ? t("apps.installing") : t("apps.install")}
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
         )}
         {app.guideUrl && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface-hover px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <p className="text-xs leading-5 text-text-secondary">{t("apps.recheckAfterInstall")}</p>
-            <Button size="sm" variant="outline" onClick={() => void openGuide()}>
-              <ExternalLink size={14} aria-hidden="true" />
-              {t("apps.openDownload")}
-            </Button>
+            <Button size="sm" variant="outline" onClick={() => void openGuide()}>{t("apps.openDownload")}</Button>
           </div>
         )}
       </DialogBody>
@@ -187,14 +166,6 @@ function WindowCommandDialog({
     };
   }, [app.id, path, t]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   async function copy() {
     if (!command) return;
     try {
@@ -209,15 +180,13 @@ function WindowCommandDialog({
     <DialogFrame
       size="md"
       ariaLabelledBy="window-command-title"
-      onBackdropMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      onClose={onClose}
     >
       <DialogHeader>
         <div className="flex min-w-0 items-center gap-3">
           <AppIcon app={app.id} size={24} />
           <div className="min-w-0">
-            <h2 id="window-command-title" className="text-base font-semibold text-text-primary">
+            <h2 id="window-command-title" className={dialogTitle}>
               {t("apps.windowCommandTitle")}
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-text-secondary">
@@ -225,9 +194,7 @@ function WindowCommandDialog({
             </p>
           </div>
         </div>
-        <Button type="button" variant="ghost" size="icon" aria-label={t("common.close")} onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </Button>
+        <IconButton variant="ghost" label={t("common.close")} onClick={onClose} icon={<X size={16} aria-hidden="true" />} />
       </DialogHeader>
       <DialogBody className="space-y-3">
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
@@ -237,7 +204,7 @@ function WindowCommandDialog({
             {t("common.loading")}
           </div>
         ) : command ? (
-          <code className="block whitespace-pre-wrap break-all rounded-control bg-background px-3 py-2.5 text-xs leading-6 text-text-primary">
+          <code className="block whitespace-pre-wrap break-all bg-background px-3 py-2.5 text-xs leading-6">
             {command}
           </code>
         ) : null}
@@ -250,7 +217,6 @@ function WindowCommandDialog({
           {copied ? t("apps.copied") : t("apps.copyCommand")}
         </Button>
         <Button size="sm" onClick={() => onOpenWindow(app, path)} disabled={loading || !command}>
-          <SquareTerminal size={14} aria-hidden="true" />
           {t("apps.openWindow")}
         </Button>
       </DialogFooter>
@@ -291,14 +257,6 @@ function UninstallDialog({
     };
   }, [app.id, path, t]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
-
   async function copy(command: string) {
     try {
       await navigator.clipboard.writeText(command);
@@ -326,30 +284,26 @@ function UninstallDialog({
     <DialogFrame
       size="lg"
       ariaLabelledBy="uninstall-app-title"
-      onBackdropMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
+      onClose={busy ? undefined : onClose}
     >
       <DialogHeader>
         <div className="flex min-w-0 items-center gap-3">
           <AppIcon app={app.id} size={24} />
           <div className="min-w-0">
-            <h2 id="uninstall-app-title" className="text-base font-semibold text-text-primary">
+            <h2 id="uninstall-app-title" className={dialogTitle}>
               {t("apps.uninstallTitle", { name: app.name })}
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-text-secondary">
               {t("apps.uninstallDesc", { name: app.name })}
             </p>
             {app.installations.length > 1 && (
-              <p className="mt-0.5 truncate font-mono text-[11px] text-text-secondary" title={path}>
+              <p className="mt-0.5 truncate font-mono text-xs text-text-secondary" title={path}>
                 {path}
               </p>
             )}
           </div>
         </div>
-        <Button type="button" variant="ghost" size="icon" aria-label={t("common.close")} onClick={onClose} disabled={busy}>
-          <X size={16} aria-hidden="true" />
-        </Button>
+        <IconButton variant="ghost" label={t("common.close")} onClick={onClose} disabled={busy} icon={<X size={16} aria-hidden="true" />} />
       </DialogHeader>
       <DialogBody className="space-y-3">
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
@@ -358,9 +312,9 @@ function UninstallDialog({
         ) : plan ? (
           <>
             {plan.command ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-text-secondary">{t("apps.uninstallWillRun")}</p>
-                <code className="block whitespace-pre-wrap break-all rounded-control bg-background px-3 py-2.5 text-xs leading-6 text-text-primary">
+              <div className="space-y-1.5">
+                <p className="text-xs text-text-secondary">{t("apps.uninstallWillRun")}</p>
+                <code className="block whitespace-pre-wrap break-all bg-background px-3 py-2.5 text-xs leading-6">
                   {plan.command}
                 </code>
               </div>
@@ -368,14 +322,14 @@ function UninstallDialog({
               <p className="text-sm leading-6 text-text-secondary">{t("apps.uninstallNoAuto")}</p>
             )}
             {plan.manual.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-xs font-medium text-text-secondary">{t("apps.uninstallManualTitle")}</h3>
-                {plan.manual.map((item) => (
-                  <div key={item.command} className="rounded-control border border-border bg-surface p-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold">{t("apps.uninstallManualTitle")}</h3>
+                <div className="sr-rows">
+                  {plan.manual.map((item) => (
+                    <div key={item.command} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
                       <div className="min-w-0 flex-1 basis-56">
-                        <div className="text-sm font-medium text-text-primary">{item.label}</div>
-                        <code className="mt-1 block whitespace-pre-wrap break-all text-[11px] leading-5 text-text-secondary">
+                        <div>{item.label}</div>
+                        <code className="block whitespace-pre-wrap break-all text-xs leading-5 text-text-secondary">
                           {item.command}
                         </code>
                       </div>
@@ -383,8 +337,8 @@ function UninstallDialog({
                         {copied === item.command ? t("apps.copied") : t("apps.copyCommand")}
                       </Button>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
           </>
@@ -702,12 +656,11 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        icon={LayoutGrid}
         title={t("apps.title")}
         description={
           <p>
             {t("apps.subtitle")}
-            {checkedAt ? ` · ${t("apps.lastChecked", { time: new Date(checkedAt).toLocaleTimeString() })}` : ""}
+            {checkedAt && <span className="ml-3 whitespace-nowrap tabular-nums">{t("apps.lastChecked", { time: new Date(checkedAt).toLocaleTimeString() })}</span>}
           </p>
         }
         actions={
@@ -719,7 +672,6 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
                 onClick={() => void handleUpdateAll()}
                 disabled={updatingId !== null || checkingUpdates}
               >
-                <ArrowUpCircle size={14} aria-hidden="true" />
                 {t("apps.updateAll", { count: updatableCount })}
               </Button>
             )}
@@ -729,11 +681,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
               onClick={() => void handleCheckUpdates()}
               disabled={checkingUpdates || updatingId !== null}
             >
-              {checkingUpdates ? (
-                <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              ) : (
-                <RefreshCw size={14} aria-hidden="true" />
-              )}
+              {checkingUpdates && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
               {checkingUpdates ? t("apps.checkingUpdates") : t("apps.checkUpdates")}
             </Button>
             <RefreshButton
@@ -744,13 +692,13 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
           </>
         }
       />
-      <div className="sr-page-body min-h-0 flex-1 space-y-4 overflow-y-auto">
-        {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
-        {notice && <InlineAlert tone="success" role="status">{notice}</InlineAlert>}
+      <div className="sr-page-body min-h-0 flex-1 overflow-y-auto">
+        {error && <InlineAlert tone="danger" role="alert" className="mb-4">{error}</InlineAlert>}
+        {notice && <InlineAlert tone="success" role="status" className="mb-4">{notice}</InlineAlert>}
         {!apps && !error ? (
-          <div className="py-16 text-center text-sm text-text-muted">{t("common.loading")}</div>
+          <p role="status" className="text-text-secondary">{t("common.loading")}</p>
         ) : apps ? (
-          <>
+          <div>
             <AppSection
               title={t("apps.installedSection", { count: groups.installed.length })}
               apps={groups.installed}
@@ -789,7 +737,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
               onSelectInstallation={handleSelectInstallation}
               onToggleSidebar={handleToggleSidebar}
             />
-          </>
+          </div>
         ) : null}
       </div>
       {resumeTarget && (

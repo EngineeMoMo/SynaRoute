@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 export interface StatusBarPickerOption {
@@ -19,10 +19,7 @@ export interface StatusBarPickerOption {
  * 用字符串匹配会选中另一条 Key。且状态条空间很窄，不需要输入过滤。
  * 三个下拉共用本组件是为了视觉统一 —— 它们并排出现，样式一旦不一致会很显眼。
  *
- * 交互约定（与本仓既有弹层一致）：
- * - **遮罩关闭必须用 `onMouseDown` 且判 `target === currentTarget`**，不能用 `onClick={onClose}`。
- *   否则在菜单内按下鼠标、拖到菜单外松手时会误关（本项目踩过并记录的坑）。
- * - Esc 关闭、↑↓ 移动、Enter 选中：状态条是高频操作区，纯鼠标不够用。
+ * 展开后的键盘与点外部关闭规则在 `PopoverPanel`。
  */
 export function StatusBarPicker({
   label,
@@ -53,9 +50,7 @@ export function StatusBarPicker({
   /** value 为空时显示的占位文本 */
   placeholder?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const boxRef = useRef<HTMLDivElement>(null);
+  const menu = usePopover();
 
   const current = options.find((o) => o.value === value);
   // 找不到当前值时**照常显示原始字符串**而不是回退成占位符：
@@ -63,90 +58,53 @@ export function StatusBarPicker({
   // 静默显示成「自动」会让他以为自己没配过。
   const display = current?.label ?? (value || placeholder || "—");
 
-  const optionSignature = options
-    .map((o) => JSON.stringify([o.value, o.label, o.hint ?? ""]))
-    .join("|");
-
-  useEffect(() => {
-    if (!open) return;
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
-  }, [open, optionSignature, value]);
-
   const pick = (v: string) => {
-    setOpen(false);
+    menu.close();
     if (v !== value) onChange(v);
   };
 
   return (
-    <div className="relative" ref={boxRef}>
+    <div className="relative">
       {/* 菜单展开时禁掉提示：否则提示框会浮在自己刚打开的选项列表上方挡住第一项。
           `content` 为空时 Tooltip 自身也不显示（见其 show()），故无 title 的调用方无副作用。 */}
-      <Tooltip content={title} side="bottom" disabled={open}>
+      <Tooltip content={title} side="bottom" disabled={menu.open}>
         <button
+          ref={menu.trigger}
           type="button"
           disabled={disabled}
-          onClick={() => setOpen((o) => !o)}
-          className="flex max-w-[220px] items-center gap-1 rounded-control border border-transparent px-2 py-1 text-xs text-text-secondary transition-all duration-150 hover:border-border hover:bg-surface-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          aria-haspopup="listbox"
+          aria-expanded={menu.open}
+          onClick={menu.toggle}
+          className="group flex max-w-[260px] items-center gap-1.5 py-1 text-xs text-text-secondary disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className="shrink-0 text-text-muted">{label}</span>
-          <span className="truncate font-medium text-text-primary">{display}</span>
-          <ChevronDown size={12} className="shrink-0 text-text-muted" />
+          <span className="shrink-0">{label}</span>
+          <span className="truncate font-bold text-text-primary underline-offset-4 group-hover:underline">{display}</span>
+          <ChevronDown size={13} className="shrink-0" aria-hidden />
         </button>
       </Tooltip>
 
-      {open && (
-        <>
-          {/* 遮罩：onMouseDown + target===currentTarget，禁用 onClick={close}——
-              菜单内按下、菜单外松手会误关（本仓既有约定）。 */}
-          <div
-            className="fixed inset-0 z-40"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
-            }}
-          />
-          <div
-            className="absolute left-0 top-full z-50 mt-1 max-h-72 min-w-[220px] overflow-auto rounded-control border border-border-strong/70 bg-surface-overlay py-1 shadow-elevated backdrop-blur-sm"
-            role="listbox"
-            tabIndex={-1}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setOpen(false);
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setActive((i) => Math.min(options.length - 1, i + 1));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setActive((i) => Math.max(0, i - 1));
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                const o = options[active];
-                if (o) pick(o.value);
-              }
-            }}
-            ref={(el) => el?.focus()}
-          >
-            {options.length === 0 && (
-              <div className="px-3 py-1.5 text-xs text-text-muted">{emptyHint}</div>
-            )}
-            {options.map((o, i) => (
-              <button
-                key={o.value}
-                type="button"
-                role="option"
-                aria-selected={o.value === value}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => pick(o.value)}
-                className={`block w-full px-3 py-1.5 text-left text-xs transition-colors focus-visible:bg-surface-hover focus-visible:outline-none ${
-                  i === active ? "bg-surface-hover" : ""
-                } ${o.value === value ? "font-medium text-route" : "text-text-primary"}`}
-              >
-                <div className="truncate font-medium">{o.label}</div>
-                {o.hint && <div className="truncate text-[11px] text-text-muted">{o.hint}</div>}
-              </button>
-            ))}
-          </div>
-        </>
+      {menu.open && (
+        <PopoverPanel popover={menu} role="listbox" label={label} className="left-0 max-h-72 min-w-[220px] overflow-auto py-1">
+          {options.length === 0 && (
+            <div className="px-3 py-1.5 text-xs text-text-secondary">{emptyHint}</div>
+          )}
+          {options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              onClick={() => pick(o.value)}
+              title={o.hint ? `${o.label}\n${o.hint}` : o.label}
+              className={`block w-full px-3 py-1.5 text-left text-xs transition-colors hover:bg-surface-hover focus:bg-surface-hover focus:outline-none ${
+                o.value === value ? "font-bold text-primary" : "text-text-primary"
+              }`}
+            >
+              <div className="truncate">{o.label}</div>
+              {o.hint && <div className="truncate font-normal text-text-secondary">{o.hint}</div>}
+            </button>
+          ))}
+        </PopoverPanel>
       )}
     </div>
   );

@@ -514,8 +514,7 @@ const pass = (name, detail) => console.log(`✅ ${name}${detail ? ` —— ${det
   /** 应用图标 src-tauri/icons/icon.png 的那支靛紫（靛紫圆角方块 + 白色路由节点连线）。 */
   const ICON_INDIGO = "109 94 247"; // #6D5EF7
 
-  // 必须三方同色的项。刻意**不比**：阴影（两边分层需求不同 —— 应用是信息密集型界面、
-  // 官网有大块留白）、官网独有的 --primary-solid、以及通用语义色 success/warning/danger/info。
+  // 必须三方同色的项。刻意**不比**阴影：两边浮层的种类不同。
   const SHARED = [
     "--background",
     "--surface",
@@ -526,8 +525,21 @@ const pass = (name, detail) => console.log(`✅ ${name}${detail ? ` —— ${det
     "--text-secondary",
     "--text-muted",
     "--primary",
+    "--primary-text",
     "--primary-deep",
+    "--primary-solid",
     "--primary-foreground",
+    "--rail",
+    "--go",
+    "--success",
+    "--success-text",
+    "--warning",
+    "--warning-text",
+    "--danger",
+    "--danger-text",
+    "--danger-foreground",
+    "--info",
+    "--info-text",
   ];
 
   // 取某个选择器块里的自定义属性表。必须**先剥注释** —— 两份文件的注释里都大量出现

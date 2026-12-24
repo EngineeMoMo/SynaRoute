@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Section } from "@/components/ui/Section";
 import { Button, IconButton } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useT } from "@/lib/useT";
 import { openExternalUrl } from "@/lib/openExternal";
 import { useStore } from "@/store";
-import { Github, Globe, Mail, Copy, Check, Heart, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 
 /** 作者的 GitHub 用户名 —— 头像、主页都由它派生，改人只需改这一处。 */
 const GH_USER = "EngineeMoMo";
@@ -44,13 +44,11 @@ async function openExternal(url: string, onError: (msg: string) => void) {
 
 /** 一行「可复制 + 可打开」的联系信息。值为空时渲染成「待补充」灰字，不给可点的假链接。 */
 function ContactRow({
-  icon: Icon,
   label,
   value,
   href,
   t,
 }: {
-  icon: typeof Github;
   label: string;
   value: string;
   href?: string;
@@ -61,10 +59,9 @@ function ContactRow({
 
   if (!value) {
     return (
-      <div className="flex items-center gap-2.5 py-1.5">
-        <Icon size={15} className="shrink-0 text-text-muted" />
-        <span className="w-20 shrink-0 text-xs text-text-muted">{label}</span>
-        <span className="text-xs italic text-text-muted">{t("about.tbd")}</span>
+      <div className="flex items-center gap-2.5 py-2">
+        <span className="w-24 shrink-0">{label}</span>
+        <span className="text-xs text-text-secondary">{t("about.tbd")}</span>
       </div>
     );
   }
@@ -77,15 +74,13 @@ function ContactRow({
   };
 
   return (
-    <div className="flex items-center gap-2.5 py-1.5">
-      <Icon size={15} className="shrink-0 text-text-secondary" />
-      <span className="w-20 shrink-0 text-xs text-text-muted">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary">{value}</span>
+    <div className="flex items-center gap-1 py-1">
+      <span className="mr-1.5 w-24 shrink-0">{label}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary" title={value}>{value}</span>
       <IconButton
         variant="ghost"
         label={t("about.copy")}
         onClick={copy}
-        className="h-8 w-8"
         icon={copied ? <Check size={13} className="text-success" /> : <Copy size={13} />}
       />
       {href && (
@@ -93,7 +88,6 @@ function ContactRow({
           variant="ghost"
           label={t("about.openInBrowser")}
           onClick={() => void openExternal(href, (m) => showToast("error", m))}
-          className="h-8 w-8"
           icon={<ExternalLink size={13} />}
         />
       )}
@@ -109,92 +103,70 @@ export function AboutPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <PageHeader icon={Heart} title={t("about.title")} description={t("about.subtitle")} />
+      <PageHeader title={t("about.title")} description={t("about.subtitle")} />
 
-      <div className="sr-page-body space-y-3">
-        <Card>
-          <CardContent>
-            <div className="flex items-start gap-4">
-              {/*
-                头像加载失败要有兜底：离线、公司网络屏蔽 github.com、或用户改了用户名时，
-                broken image 图标比首字母占位难看得多，且看不出是网络问题。
-              */}
-              {avatarFailed ? (
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/12 text-2xl font-semibold text-primary">
-                  {GH_USER.slice(0, 1).toUpperCase()}
-                </div>
-              ) : (
-                <img
-                  src={AVATAR_URL}
-                  alt={t("about.avatarAlt", { user: GH_USER })}
-                  className="h-20 w-20 shrink-0 rounded-full border border-border object-cover"
-                  onError={() => setAvatarFailed(true)}
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-base font-semibold text-text-primary">MoMo</div>
-                <div className="mt-0.5 font-mono text-xs text-text-muted">@{GH_USER}</div>
-                <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                  {t("about.authorBlurb")}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void openExternal(AUTHOR_URL, (m) => showToast("error", m))}
-                  >
-                    <Github size={14} /> {t("about.viewProfile")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void openExternal(REPO_URL, (m) => showToast("error", m))}
-                  >
-                    <Heart size={14} /> {t("about.starRepo")}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("about.contactTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="divide-y divide-border">
-              <ContactRow icon={Github} label={t("about.github")} value={AUTHOR_URL} href={AUTHOR_URL} t={t} />
-              <ContactRow icon={Github} label={t("about.repo")} value={REPO_URL} href={REPO_URL} t={t} />
-              <ContactRow
-                icon={Globe}
-                label={t("about.site")}
-                value={SITE_URL}
-                href={SITE_URL || undefined}
-                t={t}
+      <div className="sr-page-body">
+        <div className="sr-section">
+          {/* 首字母垫在头像下面：离线、公司网络屏蔽 github.com 或还没加载完时，这里不会空着。 */}
+          <div className="relative flex h-20 w-20 items-center justify-center bg-rail font-label text-3xl font-semibold">
+            <span aria-hidden>{GH_USER.slice(0, 1).toUpperCase()}</span>
+            {!avatarFailed && (
+              <img
+                src={AVATAR_URL}
+                alt={t("about.avatarAlt", { user: GH_USER })}
+                className="absolute inset-0 h-full w-full object-cover"
+                onError={() => setAvatarFailed(true)}
               />
-              <ContactRow
-                icon={Mail}
-                label={t("about.email")}
-                value={AUTHOR_EMAIL}
-                href={AUTHOR_EMAIL ? `mailto:${AUTHOR_EMAIL}` : undefined}
-                t={t}
-              />
+            )}
+          </div>
+          <div className="min-w-0 max-w-[46rem]">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 className="font-label text-xl font-semibold leading-tight">MoMo</h2>
+              <span className="text-xs text-text-secondary">@{GH_USER}</span>
             </div>
-            <div className="mt-3 rounded-control bg-info/8 px-3 py-2 text-[11px] leading-relaxed text-text-secondary">
-              {t("about.issueHint")}
+            <p className="mt-1.5 leading-relaxed text-text-secondary">{t("about.authorBlurb")}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openExternal(AUTHOR_URL, (m) => showToast("error", m))}
+              >
+                {t("about.viewProfile")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openExternal(REPO_URL, (m) => showToast("error", m))}
+              >
+                {t("about.starRepo")}
+              </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("about.thanksTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs leading-relaxed text-text-secondary">{t("about.thanksBody")}</p>
-          </CardContent>
-        </Card>
+        <Section title={t("about.contactTitle")}>
+          <div className="sr-rows">
+            <ContactRow label={t("about.github")} value={AUTHOR_URL} href={AUTHOR_URL} t={t} />
+            <ContactRow label={t("about.repo")} value={REPO_URL} href={REPO_URL} t={t} />
+            <ContactRow
+              label={t("about.site")}
+              value={SITE_URL}
+              href={SITE_URL || undefined}
+              t={t}
+            />
+            <ContactRow
+              label={t("about.email")}
+              value={AUTHOR_EMAIL}
+              href={AUTHOR_EMAIL ? `mailto:${AUTHOR_EMAIL}` : undefined}
+              t={t}
+            />
+          </div>
+          <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("about.issueHint")}</p>
+        </Section>
+
+        <Section title={t("about.thanksTitle")}>
+          <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("about.thanksBody")}</p>
+        </Section>
       </div>
     </div>
   );

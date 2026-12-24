@@ -1,8 +1,7 @@
 import { useStore } from "@/store";
 import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/Button";
-import { CheckCircle } from "lucide-react";
-import { DialogBody, DialogFooter, DialogFrame } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle } from "@/components/ui/DialogFrame";
 
 export function ConfigAppliedDialog() {
   const configAppliedCategory = useStore((s) => s.configAppliedCategory);
@@ -14,24 +13,15 @@ export function ConfigAppliedDialog() {
   const toolName = t(`nav.${configAppliedCategory}`);
 
   return (
-    <DialogFrame size="sm" onBackdropMouseDown={(e) => {
-      if (e.target === e.currentTarget) clearConfigApplied();
-    }}>
-      <DialogBody className="flex flex-col items-center gap-4 text-center py-7">
-        <span className="flex h-14 w-14 items-center justify-center rounded-full border border-success/25 bg-success/12 text-success">
-          <CheckCircle size={28} />
-        </span>
-        <div>
-          <h2 className="text-lg font-semibold text-text-primary">
-            {t("proxy.configAppliedTitle")}
-          </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
-            {t("proxy.configAppliedDesc", { tool: toolName })}
-          </p>
-        </div>
+    <DialogFrame size="sm" ariaLabelledBy="config-applied-title" ariaDescribedBy="config-applied-desc" onClose={clearConfigApplied}>
+      <DialogHeader>
+        <h2 id="config-applied-title" className={dialogTitle}>{t("proxy.configAppliedTitle")}</h2>
+      </DialogHeader>
+      <DialogBody>
+        <p id="config-applied-desc" className="leading-relaxed">{t("proxy.configAppliedDesc", { tool: toolName })}</p>
       </DialogBody>
       <DialogFooter>
-        <Button onClick={clearConfigApplied}>{t("common.confirm")}</Button>
+        <Button onClick={clearConfigApplied}>{t("common.ok")}</Button>
       </DialogFooter>
     </DialogFrame>
   );

@@ -75,3 +75,13 @@ Codex 对未知模型（也就是走 SynaRoute 路由的每一个非 GPT 模型�
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
   ```
+
+## 程序和官网的标题字体 —— Barlow 与 Noto Sans SC
+
+- **文件**：`public/fonts/`（桌面程序，打包时一起嵌入）和 `site/public/fonts/`（官网）下的 `barlow-500.woff2`、`barlow-600.woff2`、`barlow-800.woff2`、`han-900.woff2`
+- **来源**：Google Fonts 提供的子集。Barlow <https://github.com/jpt/barlow>，Noto Sans SC <https://github.com/notofonts/noto-cjk>
+- **取用时间**：2026-12-23
+- **许可**：SIL Open Font License 1.1（Barlow：Copyright 2017 The Barlow Project Authors；Noto Sans SC：Copyright 2014-2021 Adobe，保留字体名「Source」）
+- **改动**：只保留标题用到的字符。样式表里汉字子集的名字是「SynaRoute Han」，没有使用保留字体名
+- **许可全文**：两个目录各有一份 `LICENSE.txt`，随程序和网站一起发布
+- **更新**：改了程序或官网的中文标题后，在 `site/` 目录运行 `npm run fonts`，两处会一起更新

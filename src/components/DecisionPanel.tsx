@@ -27,7 +27,7 @@ export function DecisionPanel({ category, brain, keys }: { category: CategoryTyp
   }, [category]);
   const update = (patch: Partial<DecisionConfig>) => { setConfig(c => ({ ...c, ...patch })); setStatus(""); };
   const refs = [...new Set([...brain.members.map(m => `${m.keyId}::${m.modelName}`), brain.deciderRef, brain.summarizerRef].filter((r): r is string => !!r))];
-  const selectClass = "w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-text-primary focus-visible:ring-2 focus-visible:ring-ring";
+  const selectClass = "sr-control h-9 w-full px-2.5 text-sm";
   async function save() {
     setBusy(true); setStatus("");
     try {
@@ -45,16 +45,16 @@ export function DecisionPanel({ category, brain, keys }: { category: CategoryTyp
     let synced = "";
     try {
       const moved = await api.layaLocalSyncEndpoints(endpoint);
-      if (moved.length) synced = text(`另有 ${moved.length} 个分类原先指向本服务的旧端口，已一并改为新端口。`, ` ${moved.length} other categories that pointed at this service's previous port now use the new one.`);
-    } catch (e) { synced = text(`（其他分类未能改到新端口：${String(e)}）`, ` (Other categories could not be moved to the new port: ${String(e)})`); }
+      if (moved.length) synced = text(`另有 ${moved.length} 个客户端原先指向本服务的旧端口，已一并改为新端口。`, ` ${moved.length} other clients that pointed at this service's previous port now use the new one.`);
+    } catch (e) { synced = text(`（其他客户端未能改到新端口：${String(e)}）`, ` (Other clients could not be moved to the new port: ${String(e)})`); }
     setStatus(text("已保存本地服务配置；如需自动调整，请选择运行方式并授权模型。", "Local service saved. Choose a mode and authorize models to enable automatic adjustment.") + synced);
   }
   // Saving the local endpoint overwrites a remote service or a stored key; the panel confirms that first.
   const replacesRemote = (hasSecret && !clearSecret) || (!!config.endpoint.trim() && !isLoopbackEndpoint(config.endpoint));
-  return <details className="rounded-card border border-border bg-surface p-4">
-    <summary className="cursor-pointer text-sm font-medium text-text-primary">{text("动态思考 · 可选增强", "Dynamic reasoning · Optional")}</summary>
-    <p className="mt-3 text-xs leading-relaxed text-text-secondary">{text("不开启也能正常会诊。开启后，每轮会将问题文本发送给所选判断服务（云端可能收费），判断低／中／高思考强度；不会发送检索文件或图片。失败时保留原配置。", "Consultations work without this. When enabled, each task's text is sent to the selected service (cloud calls may cost money) to choose low, medium or high reasoning effort. Retrieved files and images are excluded. Failures preserve original settings.")}</p>
-    <fieldset disabled={!loaded || busy} className="mt-4 space-y-4">
+  return <details className="sr-fold">
+    <summary>{text("动态思考（可选）", "Dynamic reasoning (optional)")}</summary>
+    <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{text("不开启也能正常会诊。开启后，每轮会将问题文本发送给所选判断服务（云端可能收费），判断低／中／高思考强度；不会发送检索文件或图片。失败时保留原配置。", "Consultations work without this. When enabled, each task's text is sent to the selected service (cloud calls may cost money) to choose low, medium or high reasoning effort. Retrieved files and images are excluded. Failures preserve original settings.")}</p>
+    <fieldset disabled={!loaded || busy} className="space-y-4 pt-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-1 text-sm text-text-secondary"><span>{text("运行方式", "Mode")}</span><select aria-label={text("运行方式", "Mode")} className={selectClass} value={config.mode} onChange={e => update({ mode: e.target.value as DecisionConfig["mode"] })}>
           <option value="off">{text("关闭（默认）", "Off (default)")}</option><option value="suggest">{text("仅建议：记入运行日志", "Suggest: record in activity log")}</option><option value="auto">{text("自动调整已授权模型", "Adjust authorized models")}</option>
@@ -71,12 +71,12 @@ export function DecisionPanel({ category, brain, keys }: { category: CategoryTyp
       </div>
       {hasSecret && <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={clearSecret} onChange={e => setClearSecret(e.target.checked)} />{text("清除之前保存的判断服务密钥", "Clear the previously stored decision credential")}</label>}
       <div className="space-y-2">
-        <p className="text-sm font-medium text-text-primary">{text("模型逐个授权", "Authorize each model")}</p>
-        <p className="text-xs leading-relaxed text-text-secondary">{text("仅对确认支持 low / medium / high 的模型开启。Chat 模式发送 reasoning_effort；Claude adaptive 模式要求模型支持自适应思考。整轮工具调用保持同一强度。成员名单不变。", "Enable only for models confirmed to support low / medium / high. Chat sends reasoning_effort; Claude adaptive requires adaptive-thinking support. Effort stays fixed throughout tool turns. Team membership is unchanged.")}</p>
-        {refs.length === 0 && <p className="text-xs text-text-muted">{text("先配置会诊成员和最终决策者。", "Configure consultation members and a decider first.")}</p>}
+        <p className="font-bold">{text("模型逐个授权", "Authorize each model")}</p>
+        <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{text("仅对确认支持 low / medium / high 的模型开启。Chat 模式发送 reasoning_effort；Claude adaptive 模式要求模型支持自适应思考。整轮工具调用保持同一强度。成员名单不变。", "Enable only for models confirmed to support low / medium / high. Chat sends reasoning_effort; Claude adaptive requires adaptive-thinking support. Effort stays fixed throughout tool turns. Team membership is unchanged.")}</p>
+        {refs.length === 0 && <p className="text-xs text-text-secondary">{text("先配置会诊成员和最终决策者。", "Configure consultation members and a decider first.")}</p>}
         {refs.map(ref => {
           const split = ref.indexOf("::"); const key = keys.find(k => k.id === ref.slice(0, split));
-          return <label key={ref} className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-secondary"><span className="min-w-0 break-all">{key?.name && <span className="text-text-muted">{key.name} · </span>}{ref.slice(split + 2)}</span><select aria-label={`${key?.name ?? ""} ${ref.slice(split + 2)} ${text("思考参数", "reasoning parameter")}`} className={selectClass + " sm:w-auto"} value={config.targets[ref] ?? ""} onChange={e => {
+          return <label key={ref} className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-secondary"><span className="min-w-0 break-all">{key?.name && <span className="mr-3">{key.name}</span>}<span className="text-text-primary">{ref.slice(split + 2)}</span></span><select aria-label={`${key?.name ?? ""} ${ref.slice(split + 2)} ${text("思考参数", "reasoning parameter")}`} className={selectClass + " sm:w-auto"} value={config.targets[ref] ?? ""} onChange={e => {
             const targets = { ...config.targets }; if (e.target.value) targets[ref] = e.target.value as EffortApi; else delete targets[ref]; update({ targets });
           }}><option value="">{text("保持原样", "Unchanged")}</option>{key?.protocol === "anthropic" ? <option value="adaptive">Claude adaptive</option> : <option value="openai">Chat reasoning_effort</option>}</select></label>;
         })}

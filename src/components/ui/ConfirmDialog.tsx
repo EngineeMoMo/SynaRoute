@@ -1,8 +1,6 @@
-import { useEffect } from "react";
-import type { ReactNode } from "react";
-import { AlertTriangle, Info } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { DialogBody, DialogFooter, DialogFrame, DialogHeader } from "@/components/ui/DialogFrame";
+import { DialogBody, DialogFooter, DialogFrame, DialogHeader, dialogTitle, type DialogSize } from "@/components/ui/DialogFrame";
 
 export function ConfirmDialog({
   title,
@@ -13,6 +11,7 @@ export function ConfirmDialog({
   onCancel,
   busy = false,
   tone = "danger",
+  size = "sm",
 }: {
   title: string;
   description: ReactNode;
@@ -23,33 +22,25 @@ export function ConfirmDialog({
   busy?: boolean;
   /** "danger" for destructive or irreversible actions (the default); "primary" for an ordinary confirmation. */
   tone?: "danger" | "primary";
+  /** 说明里有表格时才需要放宽。 */
+  size?: DialogSize;
 }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onCancel();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [busy, onCancel]);
+  const titleId = useId();
+  const descriptionId = useId();
 
   return (
     <DialogFrame
-      size="sm"
+      size={size}
       role="alertdialog"
-      onBackdropMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onCancel();
-      }}
+      ariaLabelledBy={titleId}
+      ariaDescribedBy={descriptionId}
+      onClose={busy ? undefined : onCancel}
     >
       <DialogHeader>
-        <div className="flex items-center gap-2">
-          <span className={`flex h-8 w-8 items-center justify-center rounded-control ${tone === "danger" ? "bg-danger/12 text-danger" : "bg-primary/12 text-primary"}`}>
-            {tone === "danger" ? <AlertTriangle size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
-          </span>
-          <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
-        </div>
+        <h2 id={titleId} className={dialogTitle}>{title}</h2>
       </DialogHeader>
       <DialogBody>
-        <p className="text-sm leading-relaxed text-text-secondary">{description}</p>
+        <div id={descriptionId} className="leading-relaxed text-text-secondary">{description}</div>
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel} disabled={busy} autoFocus>

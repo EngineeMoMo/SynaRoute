@@ -1,23 +1,26 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { Sidebar, type NavKey } from "@/components/Sidebar";
-import { WorkspaceChrome } from "@/components/WorkspaceChrome";
 import { RoutingOverviewPage } from "@/pages/RoutingOverviewPage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toast } from "@/components/Toast";
 import { UpdateBanner } from "@/components/UpdateBanner";
+import { jumpToSetting } from "@/components/SettingsJumpMenu";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ConfigAppliedDialog } from "@/components/ConfigAppliedDialog";
 import { ImportConfirmDialog } from "@/components/ImportConfirmDialog";
 import { useStore, applyTheme } from "@/store";
 import { useBackendEvents, useBackendEvent } from "@/lib/useBackendEvents";
+import { useTrackClientsInUse } from "@/lib/clientsInUse";
 import { makeKeyCopy } from "@/lib/keyCopy";
 // 切页动效统一走这里，不许裸调 document.startViewTransition（有硬规则盯着，
 // 理由见 lib/motion.ts：那个 API 绕过 CSS 的 prefers-reduced-motion 兜底）。
 import { startViewTransition } from "@/lib/motion";
+import { hasModalLayer, recoverFocus } from "@/lib/useModalLayer";
 import { api } from "@/lib/bridge";
 import { requestNotificationPermission } from "@/lib/notifications";
 import { useT } from "@/lib/useT";
+import type { LeaveGuard } from "@/components/KeyEditor";
 import type { ProviderKey } from "@/types";
 
 import { isCategory } from "@/lib/clientCategories";
@@ -46,11 +49,13 @@ export default function App() {
   const loadVendors = useStore((s) => s.loadVendors);
   const refreshCategory = useStore((s) => s.refreshCategory);
   const onboarding = useStore((s) => s.onboarding);
+  const dismissOnboarding = useStore((s) => s.dismissOnboarding);
   const loadOnboarding = useStore((s) => s.loadOnboarding);
 
   // 后端状态推送（UX#5）：代理启停、配置落盘、健康态翻转、托盘快切模型等
   // 会由后端主动推过来，界面即时跟随；各页轮询退成 30s 兜底。
   useBackendEvents();
+  useTrackClientsInUse();
 
   // synaroute:// 深链接导入：后端收到链接后发信号，这里拉取不含密钥的预览 → 弹确认框。
   const setDeeplinkImport = useStore((s) => s.setDeeplinkImport);
@@ -60,6 +65,7 @@ export default function App() {
     });
   });
   const theme = useStore((s) => s.theme);
+  const lang = useStore((s) => s.lang);
   const t = useT();
   const [nav, setNav] = useState<NavKey>("overview");
   const [editorOpen, setEditorOpen] = useState(false);
@@ -71,12 +77,18 @@ export default function App() {
    * 会命中「同类型同位置的元素不重新挂载」，抽屉标题换了、表单里还是上一条的内容 ——
    * 与下面那段注释记的事故形态一模一样，只是触发者从「切换编辑对象」变成了「复制」。
    *
-   * ⚠️ 只在三个 `open*` 里递增，**不要**在 `onSaved` 里动它：那会让保存后整个抽屉重挂载，
+   * ⚠️ 只在 `openEditor` 里递增，**不要**在 `onSaved` 里动它：那会让保存后整个抽屉重挂载，
    * 把「测试查询」的结果与未提交草稿在同一帧清空（下面 onSaved 的注释记着这个坑）。
    */
   const [editorSeq, setEditorSeq] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  /** 编辑器里有没保存的修改时，切页、换一条 Key 都先交给它确认（见 KeyEditor 的 LeaveGuard）。 */
+  const leaveGuard: LeaveGuard = React.useRef(null);
+  const leaveEditor = React.useCallback((proceed: () => void) => {
+    if (leaveGuard.current) leaveGuard.current(proceed);
+    else proceed();
+  }, []);
 
   // 初次加载
   useEffect(() => {
@@ -96,7 +108,10 @@ export default function App() {
   }, []);
 
   /**
-   * 全局快捷键 Ctrl/Cmd+K 开关命令面板（UX#7）。
+   * 全局快捷键：Ctrl/Cmd+K 命令面板（UX#7）、B 收起侧栏、N 新增、F 搜索（docs/03 §10）。
+   *
+   * N 与 F 作用在**当前页**：各页给自己的主「新增」按钮标 `data-page-add`、搜索框标
+   * `data-page-search`。页面没有对应控件时不拦截按键 —— F 会落到 WebView 自带的页内查找。
    *
    * 三个判据，每个都对应一类真实故障：
    * - **`e.isComposing` 必须先挡**：中文输入法组字期间的 keydown 属于输入法，
@@ -112,18 +127,34 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || e.repeat) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const isB = e.code === "KeyB" || e.key?.toLowerCase() === "b";
-      if (isB && !e.shiftKey) {
+      const pressed = (letter: string) => e.code === `Key${letter}` || e.key?.toUpperCase() === letter;
+      if (pressed("B") && !e.shiftKey) {
         if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return;
-        if (document.querySelector('[aria-modal="true"], .sr-overlay')) return;
+        if (hasModalLayer()) return;
         e.preventDefault();
         setSidebarCollapsed((collapsed) => !collapsed);
         return;
       }
-      const isK = e.code === "KeyK" || e.key?.toLowerCase() === "k";
-      if (isK) {
+      if (pressed("K")) {
         e.preventDefault();
+        // 首启向导盖住整个主界面：此时切页、开编辑器都会落在它背后，看不见也关不掉。
+        if (useStore.getState().onboarding?.shouldShow) return;
         setPaletteOpen((v) => !v); // 再按一次关闭
+        return;
+      }
+      if (e.shiftKey || hasModalLayer()) return;
+      if (pressed("N")) {
+        const add = document.querySelector<HTMLButtonElement>("main [data-page-add]:not(:disabled)");
+        if (!add) return;
+        e.preventDefault();
+        add.focus(); // 关掉打开的编辑器后，焦点回到这个按钮
+        add.click();
+      } else if (pressed("F")) {
+        const search = document.querySelector<HTMLInputElement>("main [data-page-search]:not(:disabled)");
+        if (!search) return;
+        e.preventDefault();
+        search.focus();
+        search.select();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -162,9 +193,15 @@ export default function App() {
     return () => mq.removeEventListener("change", handler);
   }, [theme]);
 
+  // 读屏按这个属性选发音，浏览器按它选汉字的字形。
+  useEffect(() => {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  }, [lang]);
+
+  const mainRef = React.useRef<HTMLElement>(null);
   /**
-   * 切页。包在视图过渡里：主区内容交叉淡化 + 8px 位移，页头图标/标题与侧栏选中条
-   * 作为**共享元素**连续移动（编排见 styles.css 末尾的 ::view-transition-* 段）。
+   * 切页。包在视图过渡里：旧页面的快照盖在上面淡出，侧栏选中条滑到新的一项
+   *（编排见 styles.css 末尾的 ::view-transition-* 段）。
    *
    * 🔴 两个状态更新必须在**同一个** mutate 里：分开调会让过渡截到中间态
    *（页头已经换了、列表还是旧分类的），那比没有过渡更糟。
@@ -172,32 +209,39 @@ export default function App() {
    * 不支持 / 用户要求减少动态效果 / 已有过渡在跑时，`startViewTransition` 直接
    * 同步执行回调，导航照常生效 —— 动效是附加层，不是功能的前置条件。
    */
-  const handleNav = (key: NavKey, edit?: ProviderKey) => {
+  const handleNav = (key: NavKey, edit?: ProviderKey) => leaveEditor(() => {
     startViewTransition(() => {
       setEditorOpen(false);
       setNav(key);
       if (isCategory(key)) {
         setActiveCategory(key);
-        if (edit) openEdit(edit);
+        if (edit) openEditor(edit);
       }
-    }, { animate: key !== nav && !isCategory(key) });
-  };
+    }, { animate: key !== nav && !isCategory(key), leaving: mainRef.current });
+  });
+
+  // 切页后，若原来拿着焦点的控件随旧页面一起消失，把焦点接到新页面上。
+  const firstPage = React.useRef(true);
+  useEffect(() => {
+    if (firstPage.current) {
+      firstPage.current = false;
+      return;
+    }
+    recoverFocus();
+  }, [nav]);
 
   // useCallback 包住（PERF-2）：这两个回调会一路传到 KeyCard 的 props 上，
   // 而 KeyCard 是 memo 组件 —— 每次 App 重渲染都造新函数的话，memo 的浅比较在
   // onEdit 这一项上就失败，N 张卡片照样全量重渲染。App 订阅了多个 store 字段
   // （theme/onboarding/activeCategory…），它的重渲染并不罕见，所以这里必须稳。
   // setState 函数本身是稳定的，故依赖数组为空。
-  const openAdd = React.useCallback(() => {
-    setEditingKey(null);
-    setEditorSeq((s) => s + 1);
-    setEditorOpen(true);
-  }, []);
-  const openEdit = React.useCallback((k: ProviderKey) => {
+  const openEditor = React.useCallback((k: ProviderKey | null) => {
     setEditingKey(k);
     setEditorSeq((s) => s + 1);
     setEditorOpen(true);
   }, []);
+  const openAdd = React.useCallback(() => leaveEditor(() => openEditor(null)), [leaveEditor, openEditor]);
+  const openEdit = React.useCallback((k: ProviderKey) => leaveEditor(() => openEditor(k)), [leaveEditor, openEditor]);
   /**
    * 复制一条 Key：打开一个**预填好**的编辑器（密钥留空），用户填上新密钥即可保存。
    *
@@ -208,17 +252,13 @@ export default function App() {
    * 规则在 [`makeKeyCopy`]（哪些字段沿用、哪四项必须覆盖、以及为什么 priority 不动）。
    */
   const openDuplicate = React.useCallback(
-    (k: ProviderKey) => {
-      setEditingKey(makeKeyCopy(k, t("key.copySuffix")));
-      setEditorSeq((s) => s + 1);
-      setEditorOpen(true);
-    },
-    [t],
+    (k: ProviderKey) => leaveEditor(() => openEditor(makeKeyCopy(k, t("key.copySuffix")))),
+    [t, leaveEditor, openEditor],
   );
 
   const renderMain = () => {
     if (nav === "policies") return <RoutingPoliciesPage />;
-    if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} onOpenPolicies={() => handleNav("policies")} />;
+    if (nav === "overview") return <RoutingOverviewPage onManage={handleNav} onOpenLogs={() => handleNav("logs")} onOpenReliability={() => handleNav("resilience")} />;
     if (nav === "brain") return <BrainPage />;
     if (nav === "skills") return <SkillsPage />;
     if (nav === "sessions") return <SessionsPage />;
@@ -237,34 +277,27 @@ export default function App() {
   return (
     <div className="sr-app-frame relative flex h-screen w-screen flex-col overflow-hidden bg-background text-text-primary">
       {/* 更新横幅：整宽置顶、跨所有页面。原先只有侧栏 Logo 右上角一个小角标，不显眼。 */}
-      <UpdateBanner onOpenSettings={() => handleNav("settings")} />
+      <UpdateBanner onOpenSettings={() => { if (nav !== "settings" || !jumpToSetting("about")) handleNav("settings"); }} />
 
       <div className="flex min-h-0 flex-1">
-        <Sidebar active={nav} onSelect={handleNav} collapsed={sidebarCollapsed} />
-
-        <div className="sr-workspace-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-        <WorkspaceChrome
+        <Sidebar
           active={nav}
           onSelect={handleNav}
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed((collapsed) => !collapsed)}
           onOpenPalette={() => setPaletteOpen(true)}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={() => setSidebarCollapsed((collapsed) => !collapsed)}
         />
         {/* 页面级错误边界：任何一个页面 render 抛异常时，此前会**整窗口白屏**
             （React 卸载整棵树，连侧栏都没了）—— 真机反馈的「用量统计整页空白」就是
-            这个形态。套上边界后异常收敛成一张可读的错误卡片，侧栏与导航照常可用，
+            这个形态。套上边界后异常收敛成一段可读的错误说明，侧栏与导航照常可用，
             用户能切走、也能把错误信息截图反馈。`resetKey={nav}` 使切页自动复位。 */}
-        {/* `view-transition-name` 挂在 <main> 上而不是各页根节点上：切页时新旧页面是
-            两个不同的组件，只有这个**始终存在的容器**才能被浏览器认成「同一个元素的
-            前后两态」。名字全局唯一（同一时刻只渲染一个 main），重名会让整场过渡被中止。 */}
-        <main className="min-h-0 flex-1 overflow-hidden" style={{ viewTransitionName: "page-main" }}>
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-hidden outline-none">
           <ErrorBoundary resetKey={nav} label={t(`nav.${nav}`)}>
-            <React.Suspense fallback={<div role="status" className="p-6 text-sm text-text-muted">{t("common.loading")}</div>}>
+            <React.Suspense fallback={<div role="status" className="px-[var(--workspace-inset)] py-5 text-text-secondary">{t("common.loading")}</div>}>
               {renderMain()}
             </React.Suspense>
           </ErrorBoundary>
         </main>
-        </div>
       </div>
 
       {editorOpen && (
@@ -272,13 +305,14 @@ export default function App() {
         // React 18 会把 setEditorOpen(false) 与 openEdit(k) 批处理成 editorOpen 恒为 true，
         // 同类型同位置的元素不会重新挂载，而 KeyEditor 的字段全是 useState(initial?.x)
         // 只在挂载时取一次 —— 结果是抽屉标题换了、表单里还是上一条 Key 的 baseUrl 与密钥态。
-        <ErrorBoundary resetKey={String(editorSeq)} label={t(editingKey ? "editor.titleEdit" : "editor.titleNew")}>
+        <ErrorBoundary resetKey={String(editorSeq)} label={t(editingKey ? "editor.titleEdit" : "editor.titleNew")} onClose={() => setEditorOpen(false)}>
         <React.Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/80">{t("common.loading")}</div>}>
         <KeyEditor
           key={`${editingKey?.id ?? "new"}-${editorSeq}`}
           category={activeCategory}
           initial={editingKey}
           onClose={() => setEditorOpen(false)}
+          leaveGuard={leaveGuard}
         />
         </React.Suspense>
         </ErrorBoundary>
@@ -313,7 +347,7 @@ export default function App() {
           必须传 handleNav 本体——它同时做 setNav 与 setActiveCategory，
           只传 setActiveCategory 会让侧栏高亮与向导选的客户端对不上。 */}
       {onboarding?.shouldShow && (
-        <ErrorBoundary label={t("onboarding.title")}>
+        <ErrorBoundary label={t("onboarding.title")} onClose={() => void dismissOnboarding()}>
         <React.Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/80">{t("common.loading")}</div>}>
         <OnboardingWizard
           onPickCategory={handleNav}

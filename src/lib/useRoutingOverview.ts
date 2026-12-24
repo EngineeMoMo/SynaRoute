@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/bridge";
+import { readRoutingOverview } from "@/lib/clientsInUse";
 import { useBackendEvent, FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
 import { usePolling } from "@/lib/usePolling";
 import { useRouteActivity } from "@/lib/useRouteActivity";
@@ -14,7 +14,7 @@ export function useRoutingOverview() {
 
   useEffect(() => {
     const current = createOverviewRefresher(
-      () => api.routingOverview(),
+      readRoutingOverview,
       (next, error) => {
         if (next !== null) setData(next);
         setFailed(error);

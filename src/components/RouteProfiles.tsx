@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 import type { ResilienceOverview } from "@/lib/resilience";
+import { formatLatency } from "@/lib/utils";
 import { profileHint, summarizeProfiles } from "@/lib/routeProfiles";
 import { useT } from "@/lib/useT";
 import { InlineAlert } from "./ui/InlineAlert";
+import { Section } from "./ui/Section";
 
+/** 每条线路在真实请求里的历史表现：成功率、耗时、是否常被限流。 */
 export function RouteProfiles({ data }: { data: ResilienceOverview }) {
   const t = useT();
   const [days, setDays] = useState(7);
@@ -14,43 +17,52 @@ export function RouteProfiles({ data }: { data: ResilienceOverview }) {
   const rows = useMemo(() => summarizeProfiles(snapshot, days), [snapshot, days]);
   const visible = rows.filter(r => (mode === "all" || r.streaming === (mode === "stream")) &&
     [names.get(r.keyId) ?? r.keyId, r.requestedModel, r.realModel, t(`nav.${r.categoryId}`)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
-  return <section className="sr-panel p-4" aria-labelledby="route-profile-title">
-    <h2 id="route-profile-title" className="text-base font-semibold text-text-primary">{t("profiles.title")}</h2>
-    <p className="mt-1 max-w-3xl text-xs leading-relaxed text-text-secondary">{t("profiles.description")}</p>
-    <p className="mt-1 text-xs text-text-muted">{t("profiles.since", { date: new Date(snapshot.since).toLocaleString() })}</p>
-    {(snapshot.readOnly || snapshot.dropped > 0) && <InlineAlert tone="warning" className="mt-3">{snapshot.readOnly ? t("profiles.readOnly") : t("profiles.dropped", { n: snapshot.dropped })}</InlineAlert>}
-    <div className="my-4 flex flex-wrap items-center gap-3">
-      <label className="flex items-center gap-2 text-xs text-text-secondary">{t("profiles.window")}
-        <select className="rounded-control border border-border bg-surface px-2 py-1.5 text-text-primary" value={days} onChange={e => setDays(Number(e.target.value))}>
-          {[1, 7, 30].map(n => <option key={n} value={n}>{t("profiles.days", { n })}</option>)}
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-xs text-text-secondary">{t("profiles.mode")}
-        <select className="rounded-control border border-border bg-surface px-2 py-1.5 text-text-primary" value={mode} onChange={e => setMode(e.target.value)}>
-          <option value="all">{t("profiles.all")}</option><option value="stream">{t("profiles.stream")}</option><option value="buffered">{t("profiles.buffered")}</option>
-        </select>
-      </label>
-      <input aria-label={t("profiles.search")} placeholder={t("profiles.search")} value={search} onChange={e => setSearch(e.target.value)} className="min-w-0 flex-1 rounded-control border border-border bg-surface px-3 py-1.5 text-sm text-text-primary" />
+  const recent = data.recent;
+  return <Section wide title={t("profiles.title")}>
+    <div className="max-w-[46rem] space-y-1 text-xs leading-relaxed text-text-secondary">
+      {recent.totalEvents > 0 && <p>{t("resilience.recent", {
+        n: recent.totalEvents, routes: recent.routes, failovers: recent.failovers, errors: recent.errors, warnings: recent.warnings,
+      })}</p>}
+      <p>{t("profiles.description", { date: new Date(snapshot.since).toLocaleDateString() })}</p>
     </div>
-    {visible.length === 0 ? <p className="py-6 text-sm text-text-secondary">{t(rows.length ? "profiles.noMatch" : "profiles.empty")}</p> : <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] text-left text-xs">
-        <thead className="border-b border-border text-text-secondary"><tr>
-          {["route", "model", "mode", "attempts", "success", "latency", "limits", "hint"].map(k => <th key={k} scope="col" className="whitespace-nowrap px-2 py-2 font-medium">{t(`profiles.${k}`)}</th>)}
+    {(snapshot.readOnly || snapshot.dropped > 0) && <InlineAlert tone="warning">{snapshot.readOnly ? t("profiles.readOnly") : t("profiles.dropped", { n: snapshot.dropped })}</InlineAlert>}
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={t("profiles.window")} className="sr-control h-9 px-2 text-xs" value={days} onChange={e => setDays(Number(e.target.value))}>
+        {[1, 7, 30].map(n => <option key={n} value={n}>{t("profiles.days", { n })}</option>)}
+      </select>
+      <select aria-label={t("profiles.mode")} className="sr-control h-9 px-2 text-xs" value={mode} onChange={e => setMode(e.target.value)}>
+        <option value="all">{t("profiles.all")}</option><option value="stream">{t("profiles.stream")}</option><option value="buffered">{t("profiles.buffered")}</option>
+      </select>
+      <input type="search" aria-label={t("profiles.search")} placeholder={t("profiles.search")} value={search} onChange={e => setSearch(e.target.value)} className="sr-control h-9 min-w-0 flex-1 basis-44 px-2.5 text-xs placeholder:text-text-muted" />
+    </div>
+    {visible.length === 0 ? <p className="text-text-secondary">{t(rows.length ? "profiles.noMatch" : "profiles.empty")}</p> : (
+      <table className="sr-table">
+        <thead className="sticky top-0 z-[1] bg-background"><tr>
+          {["route", "model", "success", "latency", "hint"].map(k => <th key={k} scope="col" className="pt-2">{t(`profiles.${k}`)}</th>)}
         </tr></thead>
-        <tbody className="divide-y divide-border">
-          {visible.map(r => <tr key={JSON.stringify([r.categoryId, r.keyId, r.requestedModel, r.realModel, r.streaming])} className="text-text-primary hover:bg-surface-hover/40">
-            <td className="max-w-48 break-words px-2 py-3">{names.get(r.keyId) ?? t("profiles.deleted")}<div className="mt-1 text-text-muted">{t(`nav.${r.categoryId}`)}</div></td>
-            <td className="max-w-56 break-all px-2 py-3">{r.requestedModel || "—"}<div className="mt-1 text-text-muted">→ {r.realModel || "—"}</div></td>
-            <td className="whitespace-nowrap px-2 py-3">{t(r.streaming ? "profiles.stream" : "profiles.buffered")}</td>
-            <td className="px-2 py-3 tabular-nums">{r.attempts}</td>
-            <td className="whitespace-nowrap px-2 py-3 tabular-nums">{r.attempts ? `${(100 * r.successes / r.attempts).toFixed(1)}%` : "—"}<div className="mt-1 text-text-muted">{r.successes}/{r.attempts}</div></td>
-            <td className="whitespace-nowrap px-2 py-3 tabular-nums">{r.successes ? `${Math.round(r.successLatencyMs / r.successes)} ms` : "—"}</td>
-            <td className="px-2 py-3 tabular-nums">{r.rateLimits}</td>
-            <td className="min-w-36 max-w-56 px-2 py-3 leading-relaxed text-text-secondary">{t(`profiles.hint.${profileHint(r)}`)}</td>
+        <tbody>
+          {visible.map(r => <tr key={JSON.stringify([r.categoryId, r.keyId, r.requestedModel, r.realModel, r.streaming])}>
+            <th scope="row" className="break-words">
+              {names.get(r.keyId) ?? t("profiles.deleted")}
+              <span className="block text-xs text-text-secondary">{t(`nav.${r.categoryId}`)}</span>
+            </th>
+            <td className="break-all">
+              {r.requestedModel || "—"}
+              {/* 名字一样就不重复；不一样时写明实际用的是哪个。 */}
+              {r.realModel && r.realModel !== r.requestedModel && <span className="block text-xs text-text-secondary">{t("profiles.actual", { model: r.realModel })}</span>}
+              <span className="block text-xs text-text-secondary">{t(r.streaming ? "profiles.stream" : "profiles.buffered")}</span>
+            </td>
+            <td className="whitespace-nowrap">
+              {r.attempts ? `${(100 * r.successes / r.attempts).toFixed(1)}%` : "—"}
+              <span className="block text-xs text-text-secondary">{t("profiles.count", { ok: r.successes, all: r.attempts })}</span>
+              {r.rateLimits > 0 && <span className="block text-xs text-text-secondary">{t("profiles.limited", { n: r.rateLimits })}</span>}
+            </td>
+            <td className="whitespace-nowrap">{r.successes ? formatLatency(r.successLatencyMs / r.successes) : "—"}</td>
+            <td className="text-text-secondary">{t(`profiles.hint.${profileHint(r)}`)}</td>
           </tr>)}
         </tbody>
       </table>
-    </div>}
-    <p className="mt-3 max-w-3xl text-xs leading-relaxed text-text-secondary">{t("profiles.metricNote")}</p>
-  </section>;
+    )}
+    <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("profiles.metricNote")}</p>
+  </Section>;
 }

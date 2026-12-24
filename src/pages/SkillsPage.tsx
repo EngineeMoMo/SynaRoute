@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Download, FolderOpen, PackageOpen, RefreshCw, Search, Settings2, Sparkles, Stethoscope, Trash2 } from "lucide-react";
+import { Search, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { Meta } from "@/components/ui/Meta";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Tabs, tabPanelProps } from "@/components/ui/Tabs";
 import { SkillActionButton, SkillActivity, SkillActivityContext, SkillDialog, SkillFailures, SkillTargetsPicker, SkillSwitch as Switch } from "@/components/SkillControls";
 import { ManagedSkillCard } from "@/components/ManagedSkillCard";
 import { SkillDoctor } from "@/components/SkillDoctor";
@@ -13,6 +14,7 @@ import { SkillSyncPlan } from "@/components/SkillSyncPlan";
 import { api } from "@/lib/bridge";
 import { openExternalUrl } from "@/lib/openExternal";
 import { filterDiscoverableSkills, filterSkills, installationState, noTargets, remainingSelection, SKILL_TARGETS, skillRepoKey, targetAvailable, targetEnabled } from "@/lib/skills";
+import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 import { useStore } from "@/store";
 import type { SkillBackupList, SkillBatchResult, SkillCatalog, SkillDiscoveryResult, SkillDoctorReport, SkillFailure, SkillRepo, SkillStorageSettings, SkillSyncPreview, SkillTarget, SkillTargets, SkillUpdateInfo } from "@/types";
@@ -151,49 +153,46 @@ export function SkillsPage() {
   const feedback = <>{error && <InlineAlert tone="danger">{error}</InlineAlert>}<SkillFailures failures={failures} />{report && <InlineAlert tone="info">{report}</InlineAlert>}</>;
 
   return <SkillActivityContext.Provider value={activity}><div className="h-full overflow-y-auto">
-    <PageHeader icon={Sparkles} title={t("skills.title")} description={t("skills.subtitle")} actions={<div className="flex flex-wrap gap-2">
-      <SkillActionButton activity="refresh" variant="outline" size="sm" disabled={busy} onClick={() => void run(refresh, false, "refresh")}><RefreshCw size={14} />{t("common.refresh")}</SkillActionButton>
-      <SkillActionButton activity="import" variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickDirectory(); if (path) setCatalog(await api.importSkill(path, targets)); }, false, "import", t("skills.importing"))}><FolderOpen size={14} />{t("skills.import")}</SkillActionButton>
-      <SkillActionButton activity="zip" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickSkillZip(); if (path) await batchResult(await api.installSkillZip(path, targets)); }, false, "zip", t("skills.installing"))}><Download size={14} />{t("skills.zip")}</SkillActionButton>
-    </div>} />
+    <PageHeader title={t("skills.title")} description={t("skills.subtitle")} actions={<>
+      <SkillActionButton activity="refresh" variant="outline" size="sm" disabled={busy} onClick={() => void run(refresh, false, "refresh")}>{t("common.refresh")}</SkillActionButton>
+      <SkillActionButton activity="import" variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickDirectory(); if (path) setCatalog(await api.importSkill(path, targets)); }, false, "import", t("skills.importing"))}>{t("skills.import")}</SkillActionButton>
+      <SkillActionButton activity="zip" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickSkillZip(); if (path) await batchResult(await api.installSkillZip(path, targets)); }, false, "zip", t("skills.installing"))}>{t("skills.zip")}</SkillActionButton>
+    </>} tabs={<div className="flex flex-wrap items-end justify-between gap-x-4">
+        <Tabs id="skills" label={t("skills.title")} value={tab} disabled={busy} items={(["installed", "discover"] as const).map((value) => ({ value, label: t(`skills.${value}`) }))}
+          onChange={(value) => { setTab(value); setFailures([]); setReport(null); setError(null); if (value === "discover" && discoverySource === "repos" && !discovery) void run(() => findSkills(0, false), false, "search", t("skills.searching")); }} />
+        <div className="flex flex-wrap pb-1">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setModal("repos"); setError(null); setFailures([]); }}>{t("skills.repos")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { setBackups(await api.getSkillBackups()); setModal("backups"); })}>{t("skills.backups")}</Button>
+          <SkillActionButton activity="doctor" size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { setDoctor(await api.diagnoseSkills()); setModal("doctor"); }, false, "doctor", t("skills.checkingFolders"))}>{t("skills.doctor")}</SkillActionButton>
+          <Button size="sm" variant="ghost" disabled={busy || !catalog} onClick={() => { setSettings(catalog!.settings); setModal("settings"); setError(null); setFailures([]); }}>{t("skills.settings")}</Button>
+        </div>
+      </div>} />
     <div className="sr-page-body space-y-3">
       {!modal && <SkillActivity />}
       {feedback}
       {catalog?.warnings.map((warning) => <InlineAlert key={warning} tone="warning">{warning}</InlineAlert>)}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2" role="tablist" aria-label={t("skills.title")}>
-          {(["installed", "discover"] as const).map((value) => <Button size="sm" role="tab" aria-selected={tab === value} key={value} variant={tab === value ? "primary" : "outline"} disabled={busy} onClick={() => { setTab(value); setFailures([]); setReport(null); setError(null); if (value === "discover" && discoverySource === "repos" && !discovery) void run(() => findSkills(0, false), false, "search", t("skills.searching")); }}>{t(`skills.${value}`)}</Button>)}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => { setModal("repos"); setError(null); setFailures([]); }}>{t("skills.repos")}</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { setBackups(await api.getSkillBackups()); setModal("backups"); })}><ArchiveRestore size={14} />{t("skills.backups")}</Button>
-          <SkillActionButton activity="doctor" size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { setDoctor(await api.diagnoseSkills()); setModal("doctor"); }, false, "doctor", t("skills.checkingFolders"))}><Stethoscope size={14} />{t("skills.doctor")}</SkillActionButton>
-          <Button size="sm" variant="outline" disabled={busy || !catalog} onClick={() => { setSettings(catalog!.settings); setModal("settings"); setError(null); setFailures([]); }}><Settings2 size={14} />{t("skills.settings")}</Button>
-        </div>
-      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 basis-80"><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} roots={roots} /></div>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setModal("desktop")}>{t("skills.desktop")}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setModal("desktop")}>{t("skills.desktop")}</Button>
         {tab === "installed" && !!catalog?.unmanaged.length && <Button variant="outline" size="sm" disabled={busy} onClick={() => { setModal("unmanaged"); setError(null); setFailures([]); }}>{t("skills.unmanagedTitle", { n: catalog.unmanaged.length })}</Button>}
       </div>
-      <p className="text-xs leading-5 text-text-secondary">{t("skills.designNote")}</p>
+      <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("skills.designNote")}</p>
       {catalog?.settings.location === "agents" && <InlineAlert tone="warning">{t("skills.sharedWarning")}</InlineAlert>}
-      {tab === "installed" ? <>
-        <Card><CardHeader><div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle>{t("skills.installedTitle")} · {catalog?.skills.length ?? 0}</CardTitle>
+      <div {...tabPanelProps("skills", tab)} className="space-y-3 pt-3">{tab === "installed" ? <><div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="sr-section__title">{t("skills.installedTitle")} <span className="font-normal tabular-nums text-text-secondary">{catalog?.skills.length ?? 0}</span></h2>
           <div className="flex flex-wrap gap-2">
             <SkillActionButton activity="check" size="sm" variant="outline" disabled={busy || !catalog?.skills.some((skill) => skill.source)} onClick={() => void run(async () => { const result = await api.checkSkillUpdates(); setUpdates(result.updates); setFailures(result.failures); if (!result.failures.length && !result.updates.some((update) => update.available)) setReport(t("skills.upToDate")); }, false, "check", t("skills.checking"))}>{t("skills.checkUpdates")}</SkillActionButton>
             <SkillActionButton activity="update-all" size="sm" variant="outline" disabled={busy || !catalog?.skills.some((skill) => skill.source)} onClick={() => void run(() => updateSkills(null), false, "update-all", t("skills.updating"))}>{t("skills.updateAll")}</SkillActionButton>
           </div>
-        </div></CardHeader><CardContent className="space-y-3">
+        </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-48 flex-1"><Search size={14} className="absolute left-3 top-3 text-text-muted" /><input type="search" aria-label={t("skills.search")} placeholder={t("skills.search")} value={query} onChange={(event) => setQuery(event.target.value)} className="sr-control w-full py-2 pl-9 pr-3 text-sm" /></div>
+            <div className="relative min-w-48 flex-1"><Search size={14} className="absolute left-3 top-3 text-text-muted" /><input data-page-search type="search" title={withShortcut(t("skills.search"), "F")} aria-keyshortcuts="Control+f Meta+f" aria-label={t("skills.search")} placeholder={t("skills.search")} value={query} onChange={(event) => setQuery(event.target.value)} className="sr-control w-full py-2 pl-9 pr-3 text-sm" /></div>
             <select aria-label={t("skills.source")} value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value as typeof sourceFilter)} className="sr-control p-2 text-sm"><option value="all">{t("skills.allSources")}</option><option value="local">{t("skills.local")}</option><option value="remote">{t("skills.remote")}</option></select>
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={updatesOnly} onChange={(event) => setUpdatesOnly(event.target.checked)} />{t("skills.updatesOnly")}</label>
           </div>
-          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
+          <div className="flex min-h-9 flex-wrap items-center gap-2 border-b-2 border-text-primary pb-1">
             <label className="mr-2 flex items-center gap-2 text-xs"><input type="checkbox" disabled={busy || !filtered.length} checked={filtered.length > 0 && filtered.every((skill) => selected.includes(skill.id))} onChange={(event) => setSelected((previous) => event.target.checked ? [...new Set([...previous, ...filtered.map((skill) => skill.id)])] : previous.filter((id) => !filtered.some((skill) => skill.id === id)))} />{t("skills.selectVisible")}</label>
-            <span className="text-xs text-text-muted">{t("skills.selected", { n: selected.length })}</span>
+            <span className="text-xs text-text-secondary">{t("skills.selected", { n: selected.length })}</span>
             {selected.length > 0 && <>
             <select aria-label={t("skills.batchTarget")} value={batchTarget} disabled={busy} onChange={(event) => setBatchTarget(event.target.value as SkillTarget)} className="sr-control p-1.5 text-xs">{SKILL_TARGETS.map((target) => <option key={target} value={target} disabled={!targetAvailable(roots, target)}>{t(`skills.target.${target}`)}</option>)}</select>
             <SkillActionButton activity="batch-enable" size="sm" variant="ghost" disabled={busy || !selected.length} onClick={() => void run(async () => batchResult(await api.batchSkills(selected, "enable", batchTarget)), false, "batch-enable", t("skills.syncing"))}>{t("skills.enable")}</SkillActionButton>
@@ -203,57 +202,57 @@ export function SkillsPage() {
             <Button size="sm" variant="danger-outline" disabled={busy || !selected.length} onClick={() => confirmUninstall(selected)}>{t("skills.uninstall")}</Button>
             </>}
           </div>
-          {!filtered.length && <div className="space-y-2 py-8 text-center text-text-muted"><PackageOpen size={32} className="mx-auto" /><p>{catalog?.skills.length ? t("skills.noMatch") : t("skills.empty")}</p><p className="text-xs">{t("skills.emptyHint")}</p></div>}
-          {filtered.map((skill) => <ManagedSkillCard key={skill.id} skill={skill} roots={roots} selected={selected.includes(skill.id)} busy={busy} updateAvailable={availableUpdates.has(skill.id)}
+          {!filtered.length && <div className="space-y-1 py-6"><p className="font-bold">{catalog?.skills.length ? t("skills.noMatch") : t("skills.empty")}</p><p className="text-text-secondary">{t("skills.emptyHint")}</p></div>}
+          <div className="sr-rows">{filtered.map((skill) => <ManagedSkillCard key={skill.id} skill={skill} roots={roots} selected={selected.includes(skill.id)} busy={busy} updateAvailable={availableUpdates.has(skill.id)}
             onSelect={(checked) => setSelected((previous) => checked ? [...previous, skill.id] : previous.filter((id) => id !== skill.id))}
             onTarget={(target, enabled) => void run(async () => { setCatalog(await api.setSkillTarget(skill.id, target, enabled)); }, false, `target:${skill.id}:${target}`, t("skills.syncing"))}
             onAdopt={(target) => confirmAdopt([skill.id], target)}
             onReadme={() => void run(() => openExternalUrl(skill.readmeUrl!))}
             onUpdate={() => void run(() => updateSkills([skill.id]), false, `update:${skill.id}`, t("skills.updating"))}
             onExport={() => void run(() => exportSkill(skill.id), false, `export:${skill.id}`, t("skills.exporting"))}
-            onUninstall={() => confirmUninstall([skill.id])} />)}
-        </CardContent></Card>
-      </> : <Card><CardHeader><CardTitle>{t("skills.discover")}</CardTitle></CardHeader><CardContent className="space-y-4">
+            onUninstall={() => confirmUninstall([skill.id])} />)}</div>
+        </>
+      : <>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label={t("skills.source")} className="sr-control p-2 text-sm" value={discoverySource} disabled={busy} onChange={(event) => { setDiscoverySource(event.target.value as typeof discoverySource); setDiscovery(null); setDiscoveryQuery(""); setOffset(0); setFailures([]); }}><option value="repos">{t("skills.repoSource")}</option><option value="search">{t("skills.searchSource")}</option></select>
           {discoverySource === "repos" && <select aria-label={t("skills.repos")} className="sr-control max-w-xs p-2 text-sm" value={repoFilter} disabled={busy} onChange={(event) => { setRepoFilter(event.target.value); setDiscovery(null); setFailures([]); }}><option value="">{t("skills.allRepos")}</option>{repos.filter((repo) => repo.enabled).map((repo) => <option key={skillRepoKey(repo)} value={skillRepoKey(repo)}>{repo.owner}/{repo.name}</option>)}</select>}
-          <input type="search" aria-label={t("skills.search")} placeholder={t("skills.search")} className="sr-control min-w-40 flex-1 p-2 text-sm" value={discoveryQuery} disabled={busy} onChange={(event) => { setDiscoveryQuery(event.target.value); if (discoverySource === "search") { setDiscovery(null); setOffset(0); } }} onKeyDown={(event) => { if (event.key === "Enter" && (discoverySource === "repos" || discoveryQuery.trim().length >= 2)) void run(() => findSkills(), false, "search", t("skills.searching")); }} />
+          <input data-page-search type="search" title={withShortcut(t("skills.search"), "F")} aria-keyshortcuts="Control+f Meta+f" aria-label={t("skills.search")} placeholder={t("skills.search")} className="sr-control min-w-40 flex-1 p-2 text-sm" value={discoveryQuery} disabled={busy} onChange={(event) => { setDiscoveryQuery(event.target.value); if (discoverySource === "search") { setDiscovery(null); setOffset(0); } }} onKeyDown={(event) => { if (event.key === "Enter" && (discoverySource === "repos" || discoveryQuery.trim().length >= 2)) void run(() => findSkills(), false, "search", t("skills.searching")); }} />
           <SkillActionButton activity="search" disabled={busy || (discoverySource === "search" && discoveryQuery.trim().length < 2)} onClick={() => void run(() => findSkills(), false, "search", t("skills.searching"))}>{t("skills.find")}</SkillActionButton>
         </div>
-        <p className="text-xs text-text-muted">{t(discoverySource === "repos" ? "skills.discoveryHint" : "skills.searchHint")}</p>
+        <p className="text-xs text-text-secondary">{t(discoverySource === "repos" ? "skills.discoveryHint" : "skills.searchHint")}</p>
         {discovery?.cached && <Badge variant="neutral">{t("skills.cached")}</Badge>}
-        {discovery && !discovered.length && <p className="py-6 text-center text-text-muted">{t("skills.noMatch")}</p>}
-        {discovered.map((skill) => { const state = installationState(skill, catalog?.skills ?? []); return <div key={skill.key} className="flex flex-wrap items-center gap-4 rounded-control border border-border p-4">
-          <div className="min-w-40 flex-1"><p className="font-medium">{skill.name}</p><p className="mt-1 text-xs text-text-secondary">{skill.description || t("skills.noDescription")}</p><p className="mt-2 break-all text-xs text-text-muted">{skill.source.repo.owner}/{skill.source.repo.name} · {skill.source.path || "/"} · {skill.source.repo.branch || t("skills.defaultBranch")}{skill.installs !== null && ` · ${t("skills.installs", { n: skill.installs })}`}</p></div>
+        {discovery && !discovered.length && <p className="py-6 font-bold">{t("skills.noMatch")}</p>}
+        <div className="sr-rows">{discovered.map((skill) => { const state = installationState(skill, catalog?.skills ?? []); return <div key={skill.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+          <div className="min-w-40 flex-1"><p className="font-bold">{skill.name}</p><p className="max-w-[46rem] text-xs leading-relaxed">{skill.description || t("skills.noDescription")}</p><Meta items={[`${skill.source.repo.owner}/${skill.source.repo.name}`, skill.source.path, skill.source.repo.branch || t("skills.defaultBranch"), skill.installs !== null && t("skills.installs", { n: skill.installs })]} /></div>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => openExternalUrl(skill.readmeUrl))}>{t("skills.readme")}</Button>
           <SkillActionButton activity={`install:${skill.key}`} size="sm" disabled={busy || state !== "available"} onClick={() => void run(async () => { setCatalog(await api.installRemoteSkill(skill, targets)); }, true, `install:${skill.key}`, t("skills.installing"))}>{t(state === "installed" ? "skills.installedBadge" : state === "conflict" ? "skills.conflict" : "skills.install")}</SkillActionButton>
-        </div>; })}
+        </div>; })}</div>
         {discoverySource === "search" && discovery && <div className="flex items-center justify-center gap-3"><SkillActionButton activity="previous" variant="outline" size="sm" disabled={busy || offset === 0} onClick={() => void run(() => findSkills(Math.max(0, offset - 20)), false, "previous", t("skills.searching"))}>{t("skills.previous")}</SkillActionButton><span className="text-xs">{t("skills.page", { n: offset / 20 + 1 })}</span><SkillActionButton activity="next" variant="outline" size="sm" disabled={busy || (discovery.skills.length < 20 && offset + discovery.skills.length >= discovery.totalCount)} onClick={() => void run(() => findSkills(offset + 20), false, "next", t("skills.searching"))}>{t("skills.next")}</SkillActionButton></div>}
-      </CardContent></Card>}
+      </>}</div>
     </div>
     {modal && <SkillDialog title={t(modal === "unmanaged" ? "skills.import" : `skills.${modal}`)} busy={busy || !!confirm} onClose={() => setModal(null)}>
       <SkillActivity />
       {feedback}
-      {modal === "desktop" && <div className="space-y-3 text-sm leading-relaxed text-text-secondary"><p>{t("skills.desktopHint")}</p><ol className="list-decimal space-y-2 pl-5"><li>{t("skills.desktopStep1")}</li><li>{t("skills.desktopStep2")}</li><li>{t("skills.desktopStep3")}</li></ol><p className="text-xs text-text-muted">{t("skills.desktopLimit")}</p></div>}
-      {modal === "unmanaged" && <><p className="text-xs text-text-muted">{t("skills.unmanagedHint")}</p><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} roots={roots} />
+      {modal === "desktop" && <div className="space-y-3 text-sm leading-relaxed text-text-secondary"><p>{t("skills.desktopHint")}</p><ol className="list-decimal space-y-2 pl-5"><li>{t("skills.desktopStep1")}</li><li>{t("skills.desktopStep2")}</li><li>{t("skills.desktopStep3")}</li></ol><p className="text-xs">{t("skills.desktopLimit")}</p></div>}
+      {modal === "unmanaged" && <><p className="text-xs leading-relaxed text-text-secondary">{t("skills.unmanagedHint")}</p><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} roots={roots} />
         <div className="flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={adoptOnImport} disabled={busy} onChange={(event) => setAdoptOnImport(event.target.checked)} />{t("skills.adoptOnImport")}</label>
           {(catalog?.unmanaged.length ?? 0) > 1 && <SkillActionButton activity="import-all" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => importAll(catalog!.unmanaged.map((skill) => skill.path)), false, "import-all", t("skills.importing"))}>{t("skills.importAll", { n: catalog!.unmanaged.length })}</SkillActionButton>}</div>
-        {catalog?.unmanaged.map((skill) => <div key={skill.path} className="flex items-center gap-3 rounded-control border border-border p-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{skill.name}</p><p className="break-all text-xs text-text-muted">{skill.foundIn.map((target) => t(`skills.target.${target}`)).join(", ")} · {skill.path}</p></div><SkillActionButton activity={`import:${skill.path}`} size="sm" disabled={busy} onClick={() => void run(async () => { setCatalog(await api.importSkill(skill.path, targets, adoptOnImport)); }, true, `import:${skill.path}`, t("skills.importing"))}>{t("skills.import")}</SkillActionButton></div>)}</>}
-      {modal === "repos" && <><p className="text-xs text-text-muted">{t("skills.repoHint")}</p>{repos.map((repo) => <div key={skillRepoKey(repo)} className="flex flex-wrap items-center gap-3 rounded-control border border-border p-3"><Switch checked={repo.enabled} label={`${repo.owner}/${repo.name}`} disabled={busy} onCheckedChange={(enabled) => void run(async () => { setRepos(await api.saveSkillRepo({ ...repo, enabled })); setDiscovery(null); })} /><p className="min-w-0 flex-1 break-all text-xs text-text-muted">{repo.host} · {repo.branch || t("skills.defaultBranch")}</p><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setRepoDraft(repo); setEditingRepo(skillRepoKey(repo)); }}>{t("skills.editRepo")}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { setRepos(await api.removeSkillRepo(skillRepoKey(repo))); setRepoFilter(""); setDiscovery(null); })}>{t("skills.removeRepo")}</Button></div>)}
+        <div className="sr-rows">{catalog?.unmanaged.map((skill) => <div key={skill.path} className="flex items-center gap-3 py-2.5"><div className="min-w-0 flex-1"><p>{skill.name}</p><Meta items={[skill.foundIn.map((target) => t(`skills.target.${target}`)).join(t("common.listSep")), skill.path]} /></div><SkillActionButton activity={`import:${skill.path}`} size="sm" disabled={busy} onClick={() => void run(async () => { setCatalog(await api.importSkill(skill.path, targets, adoptOnImport)); }, true, `import:${skill.path}`, t("skills.importing"))}>{t("skills.import")}</SkillActionButton></div>)}</div></>}
+      {modal === "repos" && <><p className="text-xs leading-relaxed text-text-secondary">{t("skills.repoHint")}</p><div className="sr-rows">{repos.map((repo) => <div key={skillRepoKey(repo)} className="flex flex-wrap items-center gap-3 py-2"><Switch checked={repo.enabled} label={`${repo.owner}/${repo.name}`} disabled={busy} onCheckedChange={(enabled) => void run(async () => { setRepos(await api.saveSkillRepo({ ...repo, enabled })); setDiscovery(null); })} /><Meta className="flex-1" items={[repo.host, repo.branch || t("skills.defaultBranch")]} /><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setRepoDraft(repo); setEditingRepo(skillRepoKey(repo)); }}>{t("skills.editRepo")}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { setRepos(await api.removeSkillRepo(skillRepoKey(repo))); setRepoFilter(""); setDiscovery(null); })}>{t("skills.removeRepo")}</Button></div>)}</div>
         <form className="space-y-3 border-t border-border pt-3" onSubmit={(event) => { event.preventDefault(); void run(async () => { const cleaned = { ...repoDraft, host: repoDraft.host.trim().toLowerCase(), owner: repoDraft.owner.trim(), name: repoDraft.name.trim(), branch: repoDraft.branch.trim() }; setRepos(await api.saveSkillRepo(cleaned, editingRepo)); setRepoDraft(newRepo()); setEditingRepo(null); setRepoFilter(""); setDiscovery(null); }, true); }}>
           <div className="grid gap-3 sm:grid-cols-2">{(["host", "owner", "name", "branch"] as const).map((field) => <label key={field} className="space-y-1 text-xs"><span>{t(`skills.repo${field[0].toUpperCase()}${field.slice(1)}`)}</span><input required={field !== "branch"} disabled={busy} value={repoDraft[field]} onChange={(event) => setRepoDraft({ ...repoDraft, [field]: event.target.value })} className="sr-control w-full p-2 text-sm" /></label>)}</div>
           <Switch checked={repoDraft.enabled} label={t("skills.repoEnabled")} disabled={busy} onCheckedChange={(enabled) => setRepoDraft({ ...repoDraft, enabled })} /><div className="flex gap-2"><Button type="submit" disabled={busy}>{t(editingRepo ? "common.save" : "skills.addRepo")}</Button>{editingRepo && <Button variant="ghost" disabled={busy} onClick={() => { setEditingRepo(null); setRepoDraft(newRepo()); }}>{t("common.cancel")}</Button>}</div>
         </form></>}
-      {modal === "settings" && <><p className="text-xs text-text-muted">{t("skills.settingsHint")}</p><p className="break-all text-xs">{t("skills.storagePath")}: {catalog?.storagePath}</p>
+      {modal === "settings" && <><p className="text-xs leading-relaxed text-text-secondary">{t("skills.settingsHint")}</p><p className="break-all text-xs">{t("skills.storagePath")}: {catalog?.storagePath}</p>
         <label className="block space-y-2 text-sm"><span>{t("skills.storage")}</span><select className="sr-control w-full p-2" value={settings.location} disabled={busy} onChange={(event) => setSettings({ ...settings, location: event.target.value as SkillStorageSettings["location"] })}><option value="app">{t("skills.storage.app")}</option><option value="agents">{t("skills.storage.agents")}</option></select></label>
         {settings.location === "agents" && <InlineAlert tone="warning">{t("skills.sharedWarning")}</InlineAlert>}
         <label className="block space-y-2 text-sm"><span>{t("skills.syncMethod")}</span><select className="sr-control w-full p-2" disabled={busy} value={settings.syncMethod} onChange={(event) => setSettings({ ...settings, syncMethod: event.target.value as SkillStorageSettings["syncMethod"] })}>{(["auto", "copy", "symlink"] as const).map((method) => <option key={method} value={method}>{t(`skills.sync.${method}`)}</option>)}</select></label>
-        {roots.map((root) => { const name = t(`skills.target.${root.target}`); return <div key={root.target} className="space-y-0.5 text-xs text-text-muted"><p className="break-all">{name}: {root.path}</p>
+        {roots.map((root) => { const name = t(`skills.target.${root.target}`); return <div key={root.target} className="space-y-0.5 text-xs text-text-secondary"><p className="break-all">{name}: {root.path}</p>
           {!root.available ? <p className="text-warning">{t(root.reason ? "skills.targetBlocked" : "skills.targetMissing", { name, reason: root.reason ?? "" })}</p> : root.copyOnly && <p>{t("skills.copyOnlyHint", { name })}</p>}</div>; })}
         <div className="flex flex-wrap gap-2"><SkillActionButton activity="settings" disabled={busy || (settings.location === catalog?.settings.location && settings.syncMethod === catalog?.settings.syncMethod)} onClick={() => void run(() => previewSync(settings), false, "settings", t("skills.previewing"))}>{t("skills.reviewSettings")}</SkillActionButton><SkillActionButton activity="resync" variant="outline" disabled={busy} onClick={() => void run(() => previewSync(null), false, "resync", t("skills.previewing"))}>{t("skills.resync")}</SkillActionButton></div></>}
       {modal === "preview" && plan && <SkillSyncPlan plan={plan.preview} settings={plan.settings} busy={busy} onBack={() => { setPlan(null); setModal("settings"); }} onApply={() => void run(applySync, false, "apply-sync", t("skills.syncing"))} />}
       {modal === "doctor" && doctor && <SkillDoctor report={doctor} busy={busy} onSync={() => void run(() => previewSync(null), false, "resync", t("skills.previewing"))} />}
-      {modal === "backups" && <><p className="text-xs text-text-muted">{t("skills.backupsHint")}</p><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} roots={roots} /><SkillFailures failures={backups.failures} />{!backups.backups.length && <p className="text-sm text-text-muted">{t("skills.noBackups")}</p>}{backups.backups.map((entry) => <div key={entry.backupId} className="flex flex-wrap items-center gap-3 rounded-control border border-border p-3"><div className="min-w-40 flex-1"><p className="text-sm font-medium">{entry.skill.name}</p><p className="text-xs text-text-muted">{new Date(entry.createdAt).toLocaleString()} · {t(`skills.reason.${entry.reason}`)}</p></div><SkillActionButton activity={`restore:${entry.backupId}`} size="sm" disabled={busy || !!catalog?.skills.some((skill) => skill.directory.toLowerCase() === entry.skill.directory.toLowerCase())} onClick={() => void run(async () => { setCatalog(await api.restoreSkillBackup(entry.backupId, targets)); }, true, `restore:${entry.backupId}`, t("skills.restoring"))}>{t("skills.restore")}</SkillActionButton><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ title: t("skills.deleteBackupTitle"), description: t("skills.deleteBackupBody", { name: entry.skill.name }), label: t("skills.deleteBackup"), action: async () => { await api.deleteSkillBackup(entry.backupId); setBackups(await api.getSkillBackups()); } })}><Trash2 size={14} />{t("skills.deleteBackup")}</Button></div>)}</>}
+      {modal === "backups" && <><p className="text-xs leading-relaxed text-text-secondary">{t("skills.backupsHint")}</p><SkillTargetsPicker value={targets} onChange={setTargets} disabled={busy} roots={roots} /><SkillFailures failures={backups.failures} />{!backups.backups.length && <p className="text-text-secondary">{t("skills.noBackups")}</p>}<div className="sr-rows">{backups.backups.map((entry) => <div key={entry.backupId} className="flex flex-wrap items-center gap-3 py-2.5"><div className="min-w-40 flex-1"><p>{entry.skill.name}</p><Meta items={[new Date(entry.createdAt).toLocaleString(), t(`skills.reason.${entry.reason}`)]} /></div><SkillActionButton activity={`restore:${entry.backupId}`} size="sm" disabled={busy || !!catalog?.skills.some((skill) => skill.directory.toLowerCase() === entry.skill.directory.toLowerCase())} onClick={() => void run(async () => { setCatalog(await api.restoreSkillBackup(entry.backupId, targets)); }, true, `restore:${entry.backupId}`, t("skills.restoring"))}>{t("skills.restore")}</SkillActionButton><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ title: t("skills.deleteBackupTitle"), description: t("skills.deleteBackupBody", { name: entry.skill.name }), label: t("skills.deleteBackup"), action: async () => { await api.deleteSkillBackup(entry.backupId); setBackups(await api.getSkillBackups()); } })}><Trash2 size={14} />{t("skills.deleteBackup")}</Button></div>)}</div></>}
     </SkillDialog>}
     {confirm && <ConfirmDialog title={confirm.title} description={confirm.description} confirmLabel={confirm.label} tone={confirm.tone} cancelLabel={t("common.cancel")} busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => { const action = confirm.action; void run(async () => { try { await action(); } finally { setConfirm(null); } }); }} />}
   </div></SkillActivityContext.Provider>;

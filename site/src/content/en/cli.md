@@ -1,187 +1,105 @@
-# Claude CLI setup guide
+# Setting up Claude CLI
 
-For users of the Claude Code command line (`claude`). SynaRoute runs a proxy on your machine that routes `claude`'s requests across the keys you've configured, with failover and model mapping — when one key stops working, the next one takes over.
+For Claude Code on the command line (`claude`). Install SynaRoute, enter one key and press Start. From then on, `claude` sends its requests through the keys you set up. If one key fails, the same request carries on with the next.
 
-## What it solves
+> **Before you start**: you need Claude Code 2.1.129 or later. Older versions don't show your models in `/model`. Check yours with `claude --version` and update with `npm install -g @anthropic-ai/claude-code@latest`.
 
-You have API keys from several AI services (different vendors, different relays), and you want the `claude` CLI to:
+## First-time setup
 
-- **switch automatically to the next key** when one is rate-limited or down, without editing config;
-- **map model names automatically** when the vendor doesn't use the names your client asks for (the client wants `claude-opus-*`, the upstream only knows something else);
-- keep your keys **encrypted locally** instead of scattered across plaintext config files.
+### 1. Install
 
-SynaRoute opens a local proxy port on `127.0.0.1`. `claude` sends requests there, and SynaRoute forwards them upstream according to your rules. **It listens on loopback only and is not exposed externally.**
+Get the installer from the [download page](/en/download). Windows doesn't need administrator rights, and WebView2 is installed for you if it's missing. macOS and Linux each need one extra step the first time; the download page explains it.
 
-## Routing overview and policies (available now)
+### 2. Add a key
 
-These five capabilities support Claude CLI, Claude Desktop and Codex categories. Add and enable keys first. Affinity, intent rules and sensitive-content checks are optional and off by default.
+Open SynaRoute, choose Claude CLI on the left and press Add provider key:
 
-### Routing overview
+| Field | What to enter |
+| --- | --- |
+| Vendor | Pick yours from the list and the address and protocol are filled in. If it isn't there, enter them yourself |
+| Base URL | The API address your vendor or relay gave you |
+| Key | Encrypted on this computer, never written to a client's config |
+| Models | Press Fetch to load the vendor's model list, or type names in |
 
-![Routing overview with Chinese UI and browser sample data](/screenshots/routing-overview.jpg)
+One key is enough to start. Add more if you want something to fall back on. They are tried from top to bottom, and you can drag them into a different order.
 
-Open Routing overview in the sidebar to compare proxy listeners, configured primary keys/models and recent route attempts across all three categories. Matching configuration does not prove a running client has reloaded it. A stream being established does not mean its answer has completed successfully.
+### 3. Press Start
 
-### Scenes
+SynaRoute starts listening on `127.0.0.1:47100` and points `~/.claude/settings.json` at that address. The original file is backed up first.
 
-![Scene draft, not yet applied; Chinese UI with sample data](/screenshots/routing-scenes.jpg)
+### 4. Open a new terminal and run `claude`
 
-Open Routing policies → Scenes → Create from current setup. Name the scene and select categories, primary keys, models and the Codex effort fallback, then save. Saving does not switch routes. Preview the current and target choices before confirming application. Scenes do not copy secrets, start proxies, change login state or old conversations, or disable privacy policies. Previews expire after ten minutes and must be renewed after state changes. If client sync fails, local choices remain saved; resolve file access problems and retry sync.
+Terminals that were already open don't pick up the new config. Send any message, then go to Logs in SynaRoute to see which key it used.
 
-### Session affinity
+## Everyday use
 
-![Affinity mode selector in the Chinese browser preview](/screenshots/routing-affinity.jpg)
+- **Close the window**: SynaRoute stays in the system tray and `claude` keeps working.
+- **Quit from the tray**: `claude` reports a refused connection. The next time you open SynaRoute, whatever was running starts again. To have it ready when you log in, turn on Auto-start and minimize to tray in Settings.
+- **Stop using it**: press Stop, and `~/.claude/settings.json` goes back to what it was.
+- **Port**: 47100 by default. If another program has taken it, SynaRoute uses the next free one and writes that to the config. Open a new terminal when that happens.
 
-Select a category and choose Off, This turn or Entire session, then save the category policy. Reliable session identity is required. Affinity cannot override circuit breakers, quotas, balance, budgets or model eligibility. Clear affinity records to select routes again. Cross-account cache and signature compatibility are not guaranteed.
+## What gets written
 
-### Intent routing
+Start changes only these entries in `~/.claude/settings.json`:
 
-![Auto group draft: select default and judge models before saving; sample data](/screenshots/routing-intent.jpg)
+| Field | Value | Why |
+| --- | --- | --- |
+| `env.ANTHROPIC_BASE_URL` | `http://127.0.0.1:47100` | Points `claude` at your computer |
+| `env.ANTHROPIC_AUTH_TOKEN` | A placeholder. An existing value is kept | The CLI needs something here; SynaRoute doesn't check it |
+| `env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1` | Lets `/model` list your models |
+| `env.ANTHROPIC_MODEL` and `model` | The first key's default model | The default in `/model` |
 
-Add a group, choose a default model and a judge key/real model, then add ordered intent descriptions and target models. Enable and save it. Explicitly select its Auto entry in the client menu or a scene; ordinary real-model requests are not intercepted by intent rules. The latest user text and rule descriptions may be sent to the judge and incur charges. Judgment waits up to four seconds within the request budget. Failures normally use the default; signed history whose original model cannot be established is rejected with guidance to select the original real model. Restart clients that need to reload a changed model catalog.
+It also removes `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `ANTHROPIC_DEFAULT_FABLE_MODEL` from `env`. These are usually left over from an earlier setup and add entries to `/model` that point at old models.
 
-### Sensitive content
+To see it before it happens, press Config preview. Keys aren't shown there.
 
-![Sensitive-content modes, detection types and local scan controls in Chinese](/screenshots/routing-privacy.jpg)
+## Which model answers
 
-Select Off, Warn only or Block and the detection types, then save. Warning mode still sends original text. Blocking rejects matches, rule-loading failures and scan-limit overruns before judge or business upstream calls. Custom terms are encrypted: one per line, up to 100, at least three characters and at most 256 bytes each. Check Replace to change them; saving an empty replacement clears them. Local test scans do not call a model and use current detection switches plus saved terms, not unsaved drafts.
+`claude` sends a model name. SynaRoute goes down this list and uses the first match:
 
-Checks can miss content or produce false positives. They do not inspect images, binary attachments or encrypted reasoning, nor independent brain consultations, native controlled clients or requests bypassing the proxy. Warning mode does not disable raw body logs. A failed refresh or stale snapshot does not mean protection is off; discard a stale draft and refresh before resolving a save conflict.
+1. **Mapping**: this key has a mapping for that name.
+2. **Tier**: the name contains `haiku`, `sonnet`, `opus` or `fable`, and you chose a model for that tier.
+3. **Same name**: the key's own model list has that exact name.
+4. **Fallback model**: the key has a Default fallback model.
+5. **First model**: the first model in the key's list.
+6. **As sent**: the key has no models at all, so the name goes to the upstream unchanged.
 
-## Installing
+> **Note**: tiers come before exact names. If you choose a model for the Opus tier, every request with `opus` in the name uses it, even when the key offers the model the client asked for. Leave the tier empty if you don't want that.
 
-1. Get the installer from the [download page](/en/download) and run it (per-user install, no administrator rights needed).
-2. If WebView2 is missing on first run, the installer downloads it automatically (Windows 11 usually ships with it).
-3. Launch **SynaRoute** from the Start menu.
+`claude` only lists models with `claude` or `anthropic` in the name. For anything else, such as `glm-5`, SynaRoute adds the prefix `claude-synaroute-` for the menu and removes it when forwarding. So names with that prefix are normal.
 
-Uninstalling works like any other app: Control Panel → Programs → Uninstall.
+## Switching and key health
 
-> **Requirement**: Claude Code CLI **v2.1.129 or newer**. On older versions the `/model` picker won't fetch the model list the proxy exposes. Check with:
->
-> ```bash
-> claude --version
-> ```
+What happens when a key is rejected, rate limited, unreachable or out of credit is described in [Key switching and routing policies](/en/docs/routing).
 
-## Three steps to get running
+The health mark next to a key comes from a background check, every 60 seconds by default. It is only a hint: real requests still try that key. A key is paused only after several real requests in a row have failed.
 
-### Step 1: Add a key
+## Common questions
 
-Open SynaRoute, go to the "Claude CLI" category, click "Add key" and fill in:
+### My models don't show up in `/model`
 
-| Field | What to put |
-|---|---|
-| Name | Anything you'll recognise, e.g. `primary`, `backup` |
-| Vendor / protocol | The upstream's type (native Anthropic / OpenAI-compatible / custom) |
-| Base URL | The upstream address, e.g. `https://api.your-provider.com` |
-| API key | Your upstream secret. Stored encrypted locally, never written to a plaintext config |
-| Models | Can be left empty (fetched automatically on save), or typed in manually |
+Check in this order: Claude Code is 2.1.129 or later; Claude CLI is started in SynaRoute; the key has models; you opened the terminal after pressing Start.
 
-For failover you want **more than one key**. Drag them up and down to set priority — higher in the list means used earlier.
+### Connection refused
 
-### Step 2: Hit Start
+SynaRoute isn't running, or Claude CLI isn't started in it. Open SynaRoute, press Start and open a new terminal.
 
-Click **Start** in the status bar at the top. Two things happen:
+### I keep getting 429, 502 or 503
 
-1. A proxy port opens on `127.0.0.1`;
-2. `~/.claude/settings.json` is **written automatically** (the original is backed up first) to point `claude` at that proxy.
+Those come from the upstream. Logs shows which key it was and what the upstream said. Adding a key from another vendor usually gets you past it.
 
-The status bar then shows the running state, the current address `http://127.0.0.1:<port>`, and the routing mode (direct for a single key, failover with a count for several). There's a copy button next to the address.
+### The answer came from a different model
 
-You do **not** need to edit any config file by hand — Start has already wired `claude` up.
+Expand the request in Logs to see how the model was chosen. Most often one of the key's tiers has a model set.
 
-### Step 3: Use claude as usual
+### Are my keys written to the config file?
 
-**Open a new terminal** so it picks up the config that was just written, then work normally:
+No. `settings.json` only contains a placeholder. The real keys are encrypted in SynaRoute's own store.
 
-```bash
-claude
-```
+### Do the logs contain my conversations?
 
-`claude` now goes through the SynaRoute proxy, and `/model` lists the models SynaRoute exposes.
+Not by default. They do if you turn on Log model calls in Settings. Turn it off again once you've found your problem.
 
-## About starting and stopping
+## Reporting a problem
 
-- **The proxy doesn't start with the app.** Click Start in SynaRoute each time you want to use it.
-- **Closing the window isn't quitting.** The close button hides the app to the system tray; the proxy keeps running in the background and `claude` keeps working. To stop it completely: right-click the tray icon → Quit.
-- **The port is dynamic.** It may change between starts, but starting writes the new port back into `~/.claude/settings.json`, so a fresh terminal is all you need.
-
-## What gets written to your config
-
-After you click Start, SynaRoute writes these fields into `~/.claude/settings.json` (**backing up the original first**):
-
-| Field | Value | Purpose |
-|---|---|---|
-| `env.ANTHROPIC_BASE_URL` | `http://127.0.0.1:<port>` | Points `claude` at the local proxy |
-| `env.ANTHROPIC_AUTH_TOKEN` | A placeholder | The proxy doesn't check it, but the CLI requires the field to exist |
-| `env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1` | Makes `/model` fetch the model list from the proxy |
-| `env.ANTHROPIC_MODEL` and top-level `model` | The primary key's default public model name | The default entry in `/model` |
-
-Any legacy `ANTHROPIC_DEFAULT_HAIKU/SONNET/OPUS_MODEL` entries are **removed** if present, so `/model` doesn't end up showing three identically named items. The three tiers (Haiku / Sonnet / Opus) are resolved inside the proxy instead of being hard-coded in the client.
-
-To see exactly what is currently written, use the "Config preview" button in the status bar (read-only, with the secret redacted).
-
-## How a model gets picked
-
-`claude` sends a model name (say `claude-opus-4-x`), and SynaRoute decides what to actually send upstream in this order, **highest priority first**:
-
-1. **Exact mapping** — you configured a "client name → real upstream name" mapping for that key. Your explicit intent always wins.
-2. **Tier match** — the requested name contains `haiku` / `sonnet` / `opus` and you set that tier for the key, so that tier's model is used.
-3. **Native same name** — the key's model list already contains exactly that name, so it's used as-is.
-4. **Default model** — falls back to the default model configured on that key.
-5. **First in the list** — if none of the above apply, the first model in the key's list.
-6. **Pass-through** — the key has no models configured at all, so the requested name goes upstream unchanged.
-
-> **A gotcha worth knowing**: tier matching ranks **above** "native same name". If you set "tier Opus = some model" on a key, then **every** request containing `opus` is rewritten to that model — even when the key natively supports the name the client asked for. If you don't want that rewrite, leave the tier empty.
-
-Model names that don't start with `claude` or `anthropic` (say `grok-4.5`) get silently filtered out by the CLI. SynaRoute automatically wraps them as `claude-synaroute-<original>` when exposing them to `/model` and strips the prefix again when forwarding. So seeing `claude-synaroute-xxx` in `/model` is expected.
-
-## Failover and health status
-
-- **Failover happens automatically with several keys.** When the primary returns rate limiting, busy or an error (HTTP 429 / 5xx and friends), the next candidate key is tried, transparently to `claude`. The request log shows the failover.
-- **Health checks** probe each key's reachability on an interval (60 seconds by default) and show status and latency in the list.
-- **Health status only affects what's displayed — it does not gate routing.** Keys showing as unreachable are still tried by real traffic; only repeated real failures trigger a short circuit-break window where the key is skipped. Occasional red status doesn't mean the key is unusable.
-
-Two more switches live in Settings → Debug:
-
-- **Log model calls** — records "what the client asked for → what was actually sent → the result" on every forward. Off by default, because turning it on makes logs contain full conversation text.
-- **Use a real request for health checks** — the probe sends a tiny real request, which is closer to actual traffic. The cost is that rate-limited or busy keys then show as unreachable, which looks alarming but doesn't affect forwarding. Turn it off for fewer red markers and a lightweight connectivity probe instead.
-
-## Common problems
-
-**`/model` doesn't show my models.**
-
-Check, in order: CLI version ≥ v2.1.129; you've clicked Start in SynaRoute; the key has models configured (or fetched successfully); and you're running `claude` in a terminal **opened after** you clicked Start.
-
-**`claude` says connection refused.**
-
-The proxy isn't running. Go back to SynaRoute, click Start, then open a new terminal. Note that closing the window only hides it to the tray — but if you chose Quit from the tray, you'll need to start it again.
-
-**A model keeps returning 502 / 503 / 429.**
-
-That comes from **upstream**, not from SynaRoute. Check whether that key's upstream is overloaded, rate-limiting you or has an account problem. Configuring more keys lets failover cover for it.
-
-**A request got rewritten to a model I didn't expect.**
-
-Most likely one of that key's tiers has a value set — see the gotcha under "How a model gets picked". Leave the tier you don't want empty.
-
-**I want to bypass SynaRoute and go direct for a while.**
-
-SynaRoute backed up your `~/.claude/settings.json` before changing it, so you can restore from that backup, or just delete the `ANTHROPIC_BASE_URL` and related fields by hand. Stopping the proxy also restores the original automatically.
-
-**Are my keys safe?**
-
-Keys are encrypted and stored locally in `secrets.enc`; they are never written into `settings.json`, which only holds a placeholder token. The config preview redacts them too.
-
-## Updating
-
-SynaRoute checks for updates itself: when a new version exists an indicator appears in the sidebar, and Settings has a one-click check-and-install. You can also download a new installer and install over the top.
-
-## Reporting problems
-
-When reporting an issue, please include:
-
-1. What you saw — the exact error text from `claude`, or a screenshot;
-2. The relevant lines from SynaRoute's request log, or just use "Export diagnostic report" in Settings;
-3. Which key (the name is enough) and which model name were involved.
-
-Please do **not** paste real API keys. Logs and the config preview are redacted, but take care when copying things manually.
+Open an issue on [GitHub](https://github.com/EngineeMoMo/SynaRoute/issues) with the exact error message and the file from Export diagnostics in Settings. It contains no keys. If you copy log lines yourself, check them for anything private first.

@@ -46,10 +46,15 @@ jobs:
 
       - name: Build
         working-directory: site
+        env:
+          # 构建时把版本号、下载链接和更新日志写进页面，要读一次 GitHub 发布数据。
+          # 匿名请求每小时只有 60 次，而运行器的出口地址是共用的，经常已经用完。
+          GITHUB_TOKEN: ${{ github.token }}
         run: npm run build
 
-      # 可证伪的构建判据：这几样缺任何一个都说明 postbuild / prerender 没跑对，
-      # 与其部署一个深链会 404、自定义域名会掉、或又退回 CSR 的站点，不如让 CI 红在这里。
+      # 构建里已经逐页检查过（prerender.mjs、check-seo.mjs）。这里再直接看一眼产物，
+      # 防的是有人改构建命令时把那几步漏掉：缺了它们站点照样能部署，
+      # 但深链会 404、自定义域名会掉、搜索引擎抓到的是空页面。
       - name: Verify build output
         working-directory: site
         run: |
@@ -57,13 +62,10 @@ jobs:
           test -f dist/CNAME         || { echo "缺 CNAME：自定义域名会失效"; exit 1; }
           test -f dist/sitemap.xml   || { echo "缺 sitemap.xml"; exit 1; }
           grep -q "synaroute.mofamilys.com" dist/CNAME || { echo "CNAME 内容不对"; exit 1; }
-          # 预渲染落地判据：中英首页与一个文档页必须是「带正文的静态 HTML」，不是空壳。
-          # <main 只有 React 渲染 LangLayout 后才有，原始外壳里没有 —— 若 Chrome 缺失或
-          # 预渲染没跑，这里当场红，而不是静默发布一个 Google 抓到空内容的 CSR 站
-          # （那正是「已抓取-尚未编入索引」的成因）。
-          # 每条路由两份都要在：扁平 `.html` 与目录 `/index.html`，无论 GitHub Pages
-          # 怎么解析无扩展名 URL 都命中真实文件、返 200（内容页此前全是 404 兜底）。
+          # 首页和一篇文档必须是带正文的 HTML。<main 只在渲染过的页面里有，空壳里没有。
+          # 每个页面两份都要在：`.html` 与 `/index.html`，GitHub Pages 怎么解析网址都返回 200。
           for f in \
+            dist/index.html \
             dist/zh.html dist/zh/index.html \
             dist/en.html dist/en/index.html \
             dist/zh/docs/cli.html dist/zh/docs/cli/index.html; do

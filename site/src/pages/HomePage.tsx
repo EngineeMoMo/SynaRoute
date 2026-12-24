@@ -1,30 +1,27 @@
-import { lazy, Suspense } from "react";
-import { Hero } from "@/components/sections/Hero";
-import { Benefits } from "@/components/sections/Benefits";
-import { useSeo } from "@/hooks/useSeo";
+import { ClientBoard } from "@/components/home/ClientBoard";
+import { DataPrivacy } from "@/components/home/DataPrivacy";
+import { Downloads } from "@/components/home/Downloads";
+import { Faq } from "@/components/home/Faq";
+import { Hero } from "@/components/home/Hero";
+import { MoreAbilities } from "@/components/home/MoreAbilities";
+import { RulesTable } from "@/components/home/RulesTable";
+import { Screens } from "@/components/home/Screens";
 import { useLang, useT } from "@/hooks/useLang";
-
-const HomeContinuation = lazy(() =>
-  import("@/components/sections/HomeContinuation").then(({ HomeContinuation: Component }) => ({ default: Component })),
-);
+import { useSeo } from "@/hooks/useSeo";
 
 export default function HomePage() {
   const t = useT();
-  const lang = useLang();
-
-  useSeo({
-    title: t("hero.pageTitle"),
-    description: t("hero.desc"),
-    lang,
-  });
-
+  useSeo({ title: t("home.seoTitle"), description: t("home.seoDesc"), lang: useLang() });
   return (
     <>
       <Hero />
-      <Benefits />
-      <Suspense fallback={<div aria-busy="true" className="min-h-px" />}>
-        <HomeContinuation />
-      </Suspense>
+      <ClientBoard />
+      <RulesTable />
+      <Screens />
+      <MoreAbilities />
+      <DataPrivacy />
+      <Faq />
+      <Downloads />
     </>
   );
 }

@@ -131,7 +131,8 @@ describe("Session management rendering", () => {
     data.rows = Array.from({ length: 123 }, (_, index) => session(`session-${index}`));
     const markup = renderToStaticMarkup(createElement(SessionBrowser, { data, picked: new Set<string>(), disabled: false,
       onSelect: noop, onDetails: noop, onExport: noop, onDelete: noop, onArchive: noop }));
-    expect(markup.match(/type="checkbox"/g)).toHaveLength(52);
+    // 每页 50 行 + 两个筛选 + 表头「选择当前页」+ 每组一个「选择此组」（这里只有一组）
+    expect(markup.match(/type="checkbox"/g)).toHaveLength(54);
     expect(markup).toContain('aria-controls="session-group-0"');
     expect(markup).toContain('aria-expanded="true"');
     expect(markup).toContain('aria-pressed="true"');

@@ -9,16 +9,14 @@ export default {
         background: "rgb(var(--background) / <alpha-value>)",
         surface: "rgb(var(--surface) / <alpha-value>)",
         "surface-hover": "rgb(var(--surface-hover) / <alpha-value>)",
-        // 「内嵌块」底色（代码块、路径展示、只读信息面板）。5 处代码在用它，
-        // 但 token 一直没注册 → 那 5 块**一条底色 CSS 都没生成**，看着是透明的，
-        // 与外层面板糊在一起（`bg-warning/8` 同一类静默失效，只是原因从「透明度不在标度」
-        // 换成「token 不存在」）。绑到 --surface-hover：它比 surface 略深一档，
-        // 正是「内嵌/下沉」想要的对比，且深浅主题都已定义、不必新增变量。
-        // 判据：`npm run build` 后 dist CSS 里能搜到 `.bg-surface-elevated`。
+        // 用到而没在这里注册的颜色不报错，只是一条 CSS 都不生成（scripts/check-tailwind-tokens.mjs 会查）。
         "surface-elevated": "rgb(var(--surface-elevated) / <alpha-value>)",
         "surface-overlay": "rgb(var(--surface-overlay) / <alpha-value>)",
         border: "rgb(var(--border) / <alpha-value>)",
         "border-strong": "rgb(var(--border-strong) / <alpha-value>)",
+        // 线路图：rail 是没有请求经过的轨道，go 只表示正在走的请求。
+        rail: "rgb(var(--rail) / <alpha-value>)",
+        go: "rgb(var(--go) / <alpha-value>)",
         input: "rgb(var(--border) / <alpha-value>)",
         ring: "rgb(var(--primary) / <alpha-value>)",
         scrim: "rgb(var(--scrim) / <alpha-value>)",
@@ -27,8 +25,9 @@ export default {
         "text-muted": "rgb(var(--text-muted) / <alpha-value>)",
         primary: {
           DEFAULT: "rgb(var(--primary) / <alpha-value>)",
-          // 品牌色深端，供图表和少量强调样式复用，并由 token parity 检查两端一致。
           deep: "rgb(var(--primary-deep) / <alpha-value>)",
+          // 实心按钮的底色。与 primary 分开：深色下 primary 提亮给线条用，按钮则是浅底深字。
+          solid: "rgb(var(--primary-solid) / <alpha-value>)",
           foreground: "rgb(var(--primary-foreground) / <alpha-value>)",
         },
         route: {
@@ -38,13 +37,31 @@ export default {
         },
         success: "rgb(var(--success) / <alpha-value>)",
         warning: "rgb(var(--warning) / <alpha-value>)",
-        danger: "rgb(var(--danger) / <alpha-value>)",
+        danger: {
+          DEFAULT: "rgb(var(--danger) / <alpha-value>)",
+          foreground: "rgb(var(--danger-foreground) / <alpha-value>)",
+        },
         info: "rgb(var(--info) / <alpha-value>)",
       },
+      // 文字用单独的一组值：同一个红（或紫、绿、橙、蓝）画线够清楚，写小字就不够。
+      // 所以 bg-danger / border-danger 取 --danger，text-danger 取 --danger-text。
+      // 对比度由 tests/colorContrast.test.ts 逐项计算。
+      textColor: {
+        primary: { DEFAULT: "rgb(var(--primary-text) / <alpha-value>)" },
+        route: { DEFAULT: "rgb(var(--route-text) / <alpha-value>)" },
+        success: "rgb(var(--success-text) / <alpha-value>)",
+        warning: "rgb(var(--warning-text) / <alpha-value>)",
+        danger: { DEFAULT: "rgb(var(--danger-text) / <alpha-value>)" },
+        info: "rgb(var(--info-text) / <alpha-value>)",
+      },
+      // 界面一律直角：控件、区块、弹窗都不倒圆。圆只留给线路图上的岔口和品牌图标。
       borderRadius: {
-        card: "12px",
-        control: "9px",
-        pill: "9999px",
+        card: "0",
+        control: "0",
+      },
+      // 默认的 12px 对汉字偏小，说明文字一律 13px。官网用自己的字号，不继承这一条。
+      fontSize: {
+        xs: ["13px", "1.5"],
       },
       // Tailwind 3.4 的 opacity 标度只有 5 的倍数，`bg-warning/8`、`bg-danger/12` 这类
       // 非 5 倍数的透明度修饰符**不会报错，只是一条 CSS 规则都不生成** —— 元素照常渲染，
@@ -57,6 +74,10 @@ export default {
         12: "0.12",
       },
       fontFamily: {
+        // 页面标题：拉丁字母用 Barlow，汉字用自带的特粗子集（见 styles.css 的 @font-face）
+        heading: ["Barlow", '"SynaRoute Han"', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', "sans-serif"],
+        // 站名、端口、数字：路牌字形，只配 font-semibold 或常规字重；成列的数字另加 tabular-nums
+        label: ["Bahnschrift", "Barlow", '"DIN Alternate"', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', "sans-serif"],
         sans: [
           "-apple-system",
           "BlinkMacSystemFont",
@@ -75,26 +96,14 @@ export default {
           "Menlo",
           '"Cascadia Code"',
           "Consolas",
+          // 汉字用正文的黑体；不写的话 Windows 会用宋体，字距也散
+          '"PingFang SC"',
+          '"Microsoft YaHei"',
           "monospace",
         ],
       },
-      /**
-       * 海拔三档，**读 CSS 变量而不是在这里算**。
-       *
-       * 🔴 原先写的是 `rgb(var(--shadow-rgb) / 0.06)` 这种「一个颜色变量 + 低透明度」
-       * 的公式。它在浅色下勉强可见，在深色下**等于一条 CSS 都没写** ——
-       * `--shadow-rgb: 0 0 0` @ 0.06 压在 #0E0E11 上算出来差不到 1/255。
-       * 官网踩过同一个坑，表现是深色模式下所有 `hover:shadow-card-hover` 毫无反馈。
-       *
-       * 公式驱动做不到「浅深两套不同 alpha」，所以改成值驱动：成品阴影定义在
-       * src/styles.css 的 :root / .dark 各一组。类名不变，全部调用点自动升级。
-       *
-       * 判据：`npm run build` 后 dist CSS 里 `.shadow-card` 的值应是 `var(--shadow-card)`，
-       * 且 styles.css 的 `:root` 与 `.dark` 里都能搜到该变量。
-       */
+      // 阴影只有两档，值在 styles.css 的 :root / .dark 各一组（浅色的低透明度在深色底上看不出来）。
       boxShadow: {
-        card: "var(--shadow-card)",
-        "card-hover": "var(--shadow-card-hover)",
         elevated: "var(--shadow-elevated)",
         dialog: "var(--shadow-dialog)",
       },

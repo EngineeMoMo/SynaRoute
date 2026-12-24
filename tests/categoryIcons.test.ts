@@ -10,7 +10,7 @@ import { CATEGORY_ICONS } from "@/lib/categoryIcons";
  * 真实成因不是选错图标，是这份映射此前散在四处、而分类**页头**压根没接任何一份 ——
  * `CategoryPage` 三页统一写死 `Waypoints`（SynaRoute 的 logo）。收进 `categoryIcons.ts`
  * 之后，判据要保证：① 三个分类都有图标且**两两不同**（相同就等于没区分）；
- * ② 四个入口都从这一份取，任何一处再抄一份私有映射就变红。
+ * ② 每个入口都从这一份取，任何一处再抄一份私有映射就变红。
  *
  * 🔴 尤其钉住页头：它是这次真正坏掉的那处。断言它按 `activeCategory` 取图标、
  * 且**不再**把 `Waypoints` 直接传给 PageHeader —— 后者正是缺陷本体。
@@ -45,10 +45,10 @@ describe("分类图标单一来源", () => {
     expect(page, "页头不该再把 logo 字形直接当分类图标").not.toContain("Waypoints");
   });
 
-  it("四个入口都从单一来源取，无人再抄私有映射", () => {
+  // 命令面板不在这里：它只有文字，没有图标。
+  it("三个入口都从单一来源取，无人再抄私有映射", () => {
     for (const f of [
       ["src", "components", "Sidebar.tsx"],
-      ["src", "components", "CommandPalette.tsx"],
       ["src", "components", "OnboardingWizard.tsx"],
       ["src", "pages", "CategoryPage.tsx"],
     ]) {

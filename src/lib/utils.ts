@@ -7,6 +7,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** 耗时：不到 1 秒写毫秒，超过写秒（保留一位小数）。 */
+export function formatLatency(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
 /** 掩码显示密钥：保留前后各若干位，中间用 • 替代 */
 export function maskSecret(secret: string, visible = 4): string {
   if (!secret) return "";
@@ -18,8 +23,7 @@ export function maskSecret(secret: string, visible = 4): string {
  * 相对时间格式化（用于「上次检查/拉取」展示）。
  *
  * `t` 是**必填**的，这是刻意的：这个函数原先直接返回中文串（`${min} 分钟前`），
- * 而调用方还把结果套进 `t("key.healthCheckLabel", { time })` —— 外层翻译了、内层没翻，
- * 英文界面下显示「Checked 3 分钟前」。做成必填参数后，漏改的调用点会在**编译期**报错，
+ * 而调用方是翻译过的整句 —— 外层翻译了、内层没翻，英文界面下显示「Checked 3 分钟前」。做成必填参数后，漏改的调用点会在**编译期**报错，
  * 而不是等到有人切到英文才发现。别为了省事加默认值。
  */
 export function formatRelativeTime(ts: number | null | undefined, t: TFunc): string {

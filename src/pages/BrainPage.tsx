@@ -3,11 +3,19 @@ import { FALLBACK_POLL_MS } from "@/lib/useBackendEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/bridge";
 import { useStore } from "@/store";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { RadioList } from "@/components/ui/RadioList";
+import { Section } from "@/components/ui/Section";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { Switch } from "@/components/ui/Switch";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Choices } from "@/components/ui/Choices";
+import { Field } from "@/components/ui/Field";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { ToggleRow } from "@/components/ToggleRow";
 import { HealthBadge } from "@/components/HealthBadge";
 import { BrandIcon } from "@/components/BrandIcon";
 import { DecisionPanel } from "@/components/DecisionPanel";
@@ -21,13 +29,9 @@ import { formatRelativeTime } from "@/lib/utils";
 import type { TFunc } from "@/lib/i18n";
 import type { AggregateMode, BrainConfig, CategoryType, ProviderKey } from "@/types";
 import type { RecentWorkdir } from "@/types";
-import { Brain, Save, Plus, X, FolderOpen, CheckCircle, History, Activity, ChevronDown, Wand2, Plug, AlertTriangle } from "lucide-react";
+import { Check, History, Plus, X } from "lucide-react";
 
-const CATEGORIES: { value: CategoryType; tKey: string }[] = [
-  { value: "claude-cli", tKey: "nav.claude-cli" },
-  { value: "claude-desktop", tKey: "nav.claude-desktop" },
-  { value: "codex", tKey: "nav.codex" },
-];
+const CATEGORIES = ["claude-cli", "claude-desktop", "codex"] as const satisfies readonly CategoryType[];
 
 /** 大脑聚合配置页（FR-013 ~ FR-017）——按端分类独立配置 */
 export function BrainPage() {
@@ -204,356 +208,284 @@ export function BrainPage() {
   if (!config || config.categoryId !== category) {
     return (
       <div className="h-full overflow-y-auto">
-        <BrainHeader category={category} setCategory={setCategory} enabled={false} />
-        {loadError ? (
-          /* 加载失败必须**可见且可重试**：原先无 catch，任一 IPC 失败就永久停在
-             「加载中…」——没有原因、没有出路，用户只能切页再切回来赌一次。 */
-          <div className="p-6">
-            <div className="sr-panel border-danger/40 bg-danger/8 p-4">
-              <div className="text-sm font-semibold text-danger">{t("brain.loadFailed")}</div>
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-control bg-background p-2.5 font-mono text-[11px] text-text-secondary">
-                {loadError}
-              </pre>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => void loadBrain(category)}
-              >
-                {t("common.retry")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="p-6 text-sm text-text-muted">{t("common.loading")}</div>
-        )}
+        <BrainHeader category={category} setCategory={setCategory} />
+        <div className="sr-page-body">
+          {loadError ? (
+            /* 加载失败必须**可见且可重试**：原先无 catch，任一 IPC 失败就永久停在
+               「加载中…」——没有原因、没有出路，用户只能切页再切回来赌一次。 */
+            <InlineAlert
+              tone="danger"
+              role="alert"
+              action={
+                <Button variant="outline" size="sm" onClick={() => void loadBrain(category)}>
+                  {t("common.retry")}
+                </Button>
+              }
+            >
+              <p className="font-bold">{t("brain.loadFailed")}</p>
+              <p className="max-h-40 overflow-auto whitespace-pre-wrap break-all">{loadError}</p>
+            </InlineAlert>
+          ) : (
+            <p role="status" className="text-text-secondary">{t("common.loading")}</p>
+          )}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="h-full scroll-pb-20 overflow-y-auto">
       <BrainHeader category={category} setCategory={setCategory} enabled={config.enabled} onToggle={(enabled) => update({ enabled })} />
 
-      <div className="sr-page-body space-y-3">
+      <div className="sr-page-body pb-0">
         <BrainRunPanel key={category} config={config} keys={keys} dirty={dirty} saving={saving} onSave={save} />
 
-        <Card id="brain-project" className="scroll-mt-3">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><FolderOpen size={16} />{t("brain.projectTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <WorkDirBlock t={t} config={config} update={update} />
-          </CardContent>
-        </Card>
+        <Section id="brain-project" title={t("brain.projectTitle")}>
+          <WorkDirBlock t={t} config={config} update={update} />
+        </Section>
 
         {/* 接入到客户端：配好聚合后一键把 synaroute MCP 写进对应客户端配置（本分类），
             免去绕到「配置预览」弹窗底部。这是「客户端能不能调 synaroute_ai」的关键一步。 */}
-        <Card>
-          <CardContent className="flex items-center justify-between pt-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
-                {t("brain.mcpConnectTitle")}
-                {mcpRegistered != null && (
-                  <Badge variant={mcpRegistered ? "success" : "neutral"}>
-                    {mcpRegistered ? t("brain.mcpConnected") : t("brain.mcpNotConnected")}
-                  </Badge>
-                )}
-              </div>
-              <div className="mt-0.5 text-xs text-text-muted">
-                {t("brain.mcpConnectDesc", { client: t(`nav.${category}`) })}
-              </div>
+        <Section title={t("brain.mcpConnectTitle")}>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className="min-w-0 max-w-[46rem] flex-1 basis-64 text-xs leading-relaxed text-text-secondary">
+              {t("brain.mcpConnectDesc", { client: t(`nav.${category}`) })}
+            </p>
+            <div className="flex items-center gap-3">
+              {mcpRegistered != null && (
+                <Badge variant={mcpRegistered ? "success" : "neutral"}>
+                  {mcpRegistered ? t("brain.mcpConnected") : t("brain.mcpNotConnected")}
+                </Badge>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={mcpBusy || mcpRegistered == null}
+                onClick={() => void toggleMcp()}
+              >
+                {mcpBusy
+                  ? t("common.loading")
+                  : mcpRegistered
+                    ? t("brain.mcpDisconnect")
+                    : t("brain.mcpConnect")}
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant={mcpRegistered ? "outline" : "primary"}
-              disabled={mcpBusy || mcpRegistered == null}
-              onClick={() => void toggleMcp()}
-            >
-              <Plug size={14} />
-              {mcpBusy
-                ? t("common.loading")
-                : mcpRegistered
-                  ? t("brain.mcpDisconnect")
-                  : t("brain.mcpConnect")}
-            </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </Section>
 
         {/* 成员选择（FR-014）——先选 Key 再二级选模型，不默认带入所有 Key */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle>{t("brain.membersTitle")}</CardTitle>
-            {/* 一键快速配置：新用户免去逐个手选，点一下自动填成员 + 决策者。
-                说明较长（要交代它会动哪些字段、还得点保存），原生 title 承载不住：
-                无换行控制、字号由系统定，长句会挤成一坨。 */}
-            <Tooltip content={t("brain.quickFillHint")} side="left">
-              <Button size="sm" variant="secondary" onClick={quickFill}>
-                <Wand2 size={14} /> {t("brain.quickFill")}
-              </Button>
+        <Section
+          title={t("brain.membersTitle")}
+          actions={
+            /* 一键快速配置：新用户免去逐个手选，点一下自动填成员 + 决策者。
+               说明较长（要交代它会动哪些字段、还得点保存），原生 title 承载不住：
+               无换行控制、字号由系统定，长句会挤成一坨。 */
+            <Tooltip content={t("brain.quickFillHint")} side="right">
+              <Button size="sm" variant="outline" onClick={quickFill}>{t("brain.quickFill")}</Button>
             </Tooltip>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {keys.length === 0 ? (
-              <div className="text-xs text-text-muted">{t("brain.noKeys", { category: t(`nav.${category}`) })}</div>
-            ) : (
-              <>
-                {/* 已选成员列表 */}
-                {config.members.length === 0 ? (
-                  <div className="text-xs text-text-muted">{t("brain.noMembers")}</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {config.members.map((m) => {
-                      const k = keys.find((x) => x.id === m.keyId);
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center gap-2 rounded-control border border-border bg-surface/70 px-2.5 py-2 transition-colors hover:border-border-strong"
-                        >
-                          <BrandIcon hint={k?.vendor ?? m.modelName} fallbackLabel={k?.name} iconUrl={k?.icon ?? vendorIcon(k?.vendor)} size={20} />
-                          <div className="min-w-0 flex-1">
-                            {/* 🔴 禁用标识：聚合会**静默跳过**禁用成员，而此前只有「添加时」的选择器带它（2026-08-29 真实踩坑：两个成员实际只有一个参与） */}
-                            <div className="truncate text-xs font-medium text-text-primary">{k && !k.enabled && !k.allowInAggregate ? `${k.name}${t("brain.keyDisabledSuffix")}` : (k?.name ?? m.keyId)}</div>
-                            {k && k.models.length > 0 ? (
-                              // 就地改模型：下拉选该 Key 的模型（含当前值，手动加的也保底可见）。
-                              // 提示要点明「改完要保存」——本页改动只进内存，不说清会有人改完就关页面。
-                              <Tooltip content={t("brain.memberModelTip")} side="right">
-                                <select
-                                  value={m.modelName}
-                                  onChange={(e) => updateMemberModel(m.id, e.target.value)}
-                                  className="mt-0.5 max-w-full rounded-control border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-secondary focus:outline-none focus:ring-1 focus:ring-ring"
-                                >
-                                  {!k.models.some((mm) => mm.realName === m.modelName) && (
-                                    <option value={m.modelName}>{m.modelName}</option>
-                                  )}
-                                  {k.models.map((mm) => (
-                                    <option key={mm.realName} value={mm.realName}>{mm.realName}</option>
-                                  ))}
-                                </select>
-                              </Tooltip>
-                            ) : (
-                              <div className="truncate font-mono text-[11px] text-text-muted">{m.modelName}</div>
-                            )}
-                          </div>
-                          {/* 成员上的健康徽标：本页最容易被误读的一处 ——
-                              「不可用」不会让整轮聚合失败，只是这个成员可能无结果。 */}
-                          {k && (
-                            <Tooltip content={t("brain.memberHealthTip")} side="top">
-                              <span className="shrink-0">
-                                <HealthBadge health={k.health} />
-                              </span>
+          }
+        >
+          {keys.length === 0 ? (
+            <p className="text-xs text-text-secondary">{t("brain.noKeys", { category: t(`nav.${category}`) })}</p>
+          ) : (
+            <>
+              {config.members.length === 0 ? (
+                <p className="text-xs text-text-secondary">{t("brain.noMembers")}</p>
+              ) : (
+                <div className="sr-rows">
+                  {config.members.map((m) => {
+                    const k = keys.find((x) => x.id === m.keyId);
+                    return (
+                      <div key={m.id} className="flex items-center gap-3 py-2 first:pt-0">
+                        <BrandIcon hint={k?.vendor ?? m.modelName} fallbackLabel={k?.name} iconUrl={k?.icon ?? vendorIcon(k?.vendor)} size={24} />
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+                          {/* 🔴 禁用标识：聚合会**静默跳过**禁用成员，而此前只有「添加时」的选择器带它（2026-08-29 真实踩坑：两个成员实际只有一个参与） */}
+                          <div className="min-w-0 flex-1 basis-32 truncate" title={k?.name ?? m.keyId}>{k && !k.enabled && !k.allowInAggregate ? `${k.name}${t("brain.keyDisabledSuffix")}` : (k?.name ?? m.keyId)}</div>
+                          {k && k.models.length > 0 ? (
+                            // 就地改模型：下拉选该 Key 的模型（含当前值，手动加的也保底可见）。
+                            // 提示要点明「改完要保存」——本页改动只进内存，不说清会有人改完就关页面。
+                            <Tooltip content={t("brain.memberModelTip")} side="top">
+                              <select
+                                aria-label={t("brain.memberModelOf", { name: k.name })}
+                                value={m.modelName}
+                                onChange={(e) => updateMemberModel(m.id, e.target.value)}
+                                className="sr-control h-8 w-64 max-w-full px-2 text-xs"
+                              >
+                                {!k.models.some((mm) => mm.realName === m.modelName) && (
+                                  <option value={m.modelName}>{m.modelName}</option>
+                                )}
+                                {k.models.map((mm) => (
+                                  <option key={mm.realName} value={mm.realName}>{mm.realName}</option>
+                                ))}
+                              </select>
                             </Tooltip>
+                          ) : (
+                            <div className="min-w-0 truncate text-xs text-text-secondary" title={m.modelName}>{m.modelName}</div>
                           )}
-                          <Tooltip content={t("brain.memberRemoveTip")} side="top">
-                            <button
-                              onClick={() => removeMember(m.keyId, m.modelName)}
-                              aria-label={t("common.remove")}
-                              className="shrink-0 rounded-control p-1 text-text-muted hover:text-danger"
-                            >
-                              <X size={14} />
-                            </button>
-                          </Tooltip>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {/* 添加成员：先选 Key 再选模型 */}
-                <MemberPicker
-                  t={t}
-                  keys={keys}
-                  onCheckHealth={checkKeyHealth}
-                  isChecked={memberChecked}
-                  onAdd={addMember}
-                />
-              </>
-            )}
-          </CardContent>
-        </Card>
+                        {/* 成员上的健康状态：本页最容易被误读的一处 ——
+                            「不可用」不会让整轮聚合失败，只是这个成员可能无结果。 */}
+                        {k && (
+                          <Tooltip content={t("brain.memberHealthTip")} side="top">
+                            {/* 固定宽度：状态文字长短不一，不能让左边的下拉框跟着左右错位。 */}
+                            <span className="w-24 shrink-0">
+                              <HealthBadge health={k.health} />
+                            </span>
+                          </Tooltip>
+                        )}
+                        <Tooltip content={t("brain.memberRemoveTip")} side="top">
+                          <IconButton variant="ghost" label={t("common.remove")} onClick={() => removeMember(m.keyId, m.modelName)} icon={<X size={15} />} />
+                        </Tooltip>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {/* 添加成员：先选 Key 再选模型 */}
+              <MemberPicker
+                t={t}
+                keys={keys}
+                onCheckHealth={checkKeyHealth}
+                isChecked={memberChecked}
+                onAdd={addMember}
+              />
+            </>
+          )}
+        </Section>
 
         {/* 决策者 + 汇总模型 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("brain.decisionTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <KeyModelSelect
-              label={t("brain.decider")}
-              hint={t("brain.deciderHint")}
-              t={t}
-              keys={keys}
-              value={config.deciderRef ?? ""}
-              onChange={(v) => update({ deciderRef: v || undefined })}
-            />
-            <KeyModelSelect
-              label={t("brain.summarizer")}
-              hint={t("brain.summarizerHint")}
-              t={t}
-              keys={keys}
-              value={config.summarizerRef ?? ""}
-              emptyLabel={t("brain.summarizerReuse")}
-              onChange={(v) => update({ summarizerRef: v || undefined })}
-            />
-          </CardContent>
-        </Card>
+        <Section title={t("brain.decisionTitle")}>
+          <KeyModelSelect
+            label={t("brain.decider")}
+            hint={t("brain.deciderHint")}
+            t={t}
+            keys={keys}
+            value={config.deciderRef ?? ""}
+            onChange={(v) => update({ deciderRef: v || undefined })}
+          />
+          <KeyModelSelect
+            label={t("brain.summarizer")}
+            hint={t("brain.summarizerHint")}
+            t={t}
+            keys={keys}
+            value={config.summarizerRef ?? ""}
+            emptyLabel={t("brain.summarizerReuse")}
+            onChange={(v) => update({ summarizerRef: v || undefined })}
+          />
+        </Section>
 
         {/* 聚合方式 + 并发 + 超时（FR-017 / CON-4） */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("brain.strategyTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div>
-              <div className="mb-1.5 text-xs font-medium text-text-secondary">{t("brain.aggregateMode")}</div>
-              <div className="flex gap-2">
-                <ModeOption
-                  active={config.aggregateMode === "compressed"}
-                  title={t("brain.modeCompressedTitle")}
-                  desc={t("brain.modeCompressedDesc")}
-                  onClick={() => update({ aggregateMode: "compressed" as AggregateMode })}
-                />
-                <ModeOption
-                  active={config.aggregateMode === "full"}
-                  title={t("brain.modeFullTitle")}
-                  desc={t("brain.modeFullDesc")}
-                  onClick={() => update({ aggregateMode: "full" as AggregateMode })}
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-4">
-              {/* 并发上限此前**完全没有说明**（下面那段 hint 只讲超时）：
-                  成员数超过上限时会怎样（排队分批，而不是被丢掉）是个真实疑问。 */}
-              <NumberField
-                label={t("brain.concurrency")}
-                hint={t("brain.concurrencyHint")}
-                value={config.concurrencyLimit}
-                min={1}
-                max={10}
-                onChange={(v) => update({ concurrencyLimit: v })}
-              />
-              <NumberField
-                label={t("brain.totalTimeout")}
-                value={config.totalTimeoutMs}
-                min={10000}
-                max={1800000}
-                step={5000}
-                onChange={(v) => update({ totalTimeoutMs: v })}
-              />
-            </div>
-            <p className="mt-2 text-xs text-text-secondary">{t("brain.totalTimeoutHint")}</p>
-          </CardContent>
-        </Card>
+        <Section title={t("brain.strategyTitle")}>
+          <div>
+            <p className="mb-1.5 text-xs text-text-secondary">{t("brain.aggregateMode")}</p>
+            <RadioList<AggregateMode>
+              label={t("brain.aggregateMode")}
+              value={config.aggregateMode}
+              onChange={(aggregateMode) => update({ aggregateMode })}
+              className="grid gap-x-8 gap-y-3 space-y-0 sm:grid-cols-2"
+              items={[
+                { value: "compressed", label: t("brain.modeCompressedTitle"), desc: t("brain.modeCompressedDesc") },
+                { value: "full", label: t("brain.modeFullTitle"), desc: t("brain.modeFullDesc") },
+              ]}
+            />
+          </div>
+          {/* 并发上限此前**完全没有说明**（下面那段 hint 只讲超时）：
+              成员数超过上限时会怎样（排队分批，而不是被丢掉）是个真实疑问。 */}
+          <NumberField
+            label={t("brain.concurrency")}
+            hint={t("brain.concurrencyHint")}
+            value={config.concurrencyLimit}
+            min={1}
+            max={10}
+            onChange={(v) => update({ concurrencyLimit: v })}
+          />
+          <NumberField
+            label={t("brain.totalTimeout")}
+            hint={t("brain.totalTimeoutHint")}
+            value={config.totalTimeoutMs}
+            min={10000}
+            max={1800000}
+            step={5000}
+            onChange={(v) => update({ totalTimeoutMs: v })}
+          />
+        </Section>
 
         {/* 文件检索配置 */}
-        <Card>
-          <CardContent className="space-y-3 pt-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm font-medium text-text-primary">{t("brain.retrievalTitle")}</div>
-                <div className="text-xs text-text-muted">{t("brain.retrievalDesc")}</div>
-              </div>
-              <Switch
-                checked={config.retrievalEnabled}
-                onCheckedChange={(v) => update({ retrievalEnabled: v })}
+        <Section title={t("brain.retrievalSection")}>
+          <ToggleRow
+            title={t("brain.retrievalTitle")}
+            desc={t("brain.retrievalDesc")}
+            checked={config.retrievalEnabled}
+            onChange={(v) => update({ retrievalEnabled: v })}
+          />
+          {config.retrievalEnabled && (
+            <>
+              <NumberField
+                label={t("brain.maxContextTokens")}
+                value={config.maxContextTokens ?? 50000}
+                min={5000}
+                max={500000}
+                step={5000}
+                onChange={(v) => update({ maxContextTokens: v })}
               />
-            </div>
-            {config.retrievalEnabled && (
-              <>
-                <NumberField
-                  label={t("brain.maxContextTokens")}
-                  value={config.maxContextTokens ?? 50000}
-                  min={5000}
-                  max={500000}
-                  step={5000}
-                  onChange={(v) => update({ maxContextTokens: v })}
-                />
-
-                <CodegraphPanel t={t} categoryId={category} workDir={config.workDir} autoFollow={config.autoFollowActive ?? false} />
-              </>
-            )}
-          </CardContent>
-        </Card>
+              <CodegraphPanel t={t} categoryId={category} workDir={config.workDir} autoFollow={config.autoFollowActive ?? false} />
+            </>
+          )}
+        </Section>
 
         {/*
-          工具调用：独立成卡，不塞进「文件检索」里 —— 两者互不依赖（工具可以在检索关闭时用，
+          工具调用：独立一块，不塞进「文件检索」里 —— 两者互不依赖（工具可以在检索关闭时用，
           工作目录由 MCP 的 cwd / 自动跟随 / 手工目录任一提供）。默认关，且开启后必须把
           「会增加额度消耗」摊在用户眼前：每一轮都要重发完整历史，成本不是线性的。
         */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("brain.toolsSection")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 pr-3">
-                <div className="text-sm font-medium text-text-primary">{t("brain.toolsTitle")}</div>
-                <div className="text-xs leading-relaxed text-text-muted">{t("brain.toolsDesc")}</div>
-              </div>
-              <Switch
-                checked={config.toolsEnabled ?? false}
-                onCheckedChange={(v) => update({ toolsEnabled: v })}
+        <Section title={t("brain.toolsSection")}>
+          <ToggleRow
+            title={t("brain.toolsTitle")}
+            desc={t("brain.toolsDesc")}
+            cost={t("brain.toolsCost")}
+            checked={config.toolsEnabled ?? false}
+            onChange={(v) => update({ toolsEnabled: v })}
+          />
+          {config.toolsEnabled && (
+            <>
+              <NumberField
+                label={t("brain.maxToolRounds")}
+                hint={t("brain.toolsRoundsHint")}
+                value={config.maxToolRounds ?? 6}
+                min={2}
+                max={12}
+                step={1}
+                onChange={(v) => update({ maxToolRounds: v })}
               />
-            </div>
-            {config.toolsEnabled && (
-              <>
-                <div className="flex items-start gap-1.5 rounded-control border border-warning/30 bg-warning/10 px-2.5 py-2">
-                  <AlertTriangle size={13} className="mt-0.5 shrink-0 text-warning" />
-                  <span className="text-[11px] leading-relaxed text-text-secondary">
-                    {t("brain.toolsCost")}
-                  </span>
-                </div>
-                <NumberField
-                  label={t("brain.maxToolRounds")}
-                  value={config.maxToolRounds ?? 6}
-                  min={2}
-                  max={12}
-                  step={1}
-                  onChange={(v) => update({ maxToolRounds: v })}
-                />
-                <div className="text-[11px] leading-relaxed text-text-muted">
-                  {t("brain.toolsRoundsHint")}
-                </div>
-                <NumberField
-                  label={t("brain.toolCtxBudget")}
-                  value={config.toolCtxBudgetChars ?? 60000}
-                  min={0}
-                  max={400000}
-                  step={1000}
-                  onChange={(v) => update({ toolCtxBudgetChars: v })}
-                />
-                <div className="text-[11px] leading-relaxed text-text-muted">
-                  {t("brain.toolCtxBudgetHint")}
-                </div>
-                <NumberField
-                  label={t("brain.toolResultCap")}
-                  value={config.toolResultCapChars ?? 8000}
-                  min={0}
-                  max={40000}
-                  step={500}
-                  onChange={(v) => update({ toolResultCapChars: v })}
-                />
-                <div className="text-[11px] leading-relaxed text-text-muted">
-                  {t("brain.toolResultCapHint")}
-                </div>
-                <div className="border-t border-border pt-2 text-[11px] leading-relaxed text-text-muted">
-                  {t("brain.toolsWorkDirHint")}
-                </div>
-                <div className="text-[11px] leading-relaxed text-text-muted">
-                  {t("brain.toolsSafetyHint")}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              <NumberField
+                label={t("brain.toolCtxBudget")}
+                hint={t("brain.toolCtxBudgetHint")}
+                value={config.toolCtxBudgetChars ?? 60000}
+                min={0}
+                max={400000}
+                step={1000}
+                onChange={(v) => update({ toolCtxBudgetChars: v })}
+              />
+              <NumberField
+                label={t("brain.toolResultCap")}
+                hint={t("brain.toolResultCapHint")}
+                value={config.toolResultCapChars ?? 8000}
+                min={0}
+                max={40000}
+                step={500}
+                onChange={(v) => update({ toolResultCapChars: v })}
+              />
+              <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("brain.toolsWorkDirHint")}</p>
+              <p className="max-w-[46rem] text-xs leading-relaxed text-text-secondary">{t("brain.toolsSafetyHint")}</p>
+            </>
+          )}
+        </Section>
 
         <DecisionPanel key={`decision-${category}`} category={category} brain={config} keys={keys} />
         <NativeEffortPanel key={`native-${category}`} category={category} workDir={config.workDir} autoFollowActive={config.autoFollowActive} />
 
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-border bg-background py-3">
-          <Button onClick={() => void save(config)} disabled={!dirty || saving}>
-            <Save size={16} /> {t("brain.saveConfig")}
-          </Button>
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-border-strong bg-background py-3">
+          <Button onClick={() => void save(config)} disabled={!dirty || saving}>{t("brain.saveConfig")}</Button>
           <span className="text-xs text-text-secondary">{t(dirty ? "brain.unsaved" : "common.saved")}</span>
           {config.enabled && !config.deciderRef && (
             <span className="text-xs text-warning">{t("brain.noDecider")}</span>
@@ -564,53 +496,60 @@ export function BrainPage() {
   );
 }
 
-/** 页头：标题 + 分类切换 */
+/** 页头：标题、总开关、客户端切换（各客户端的聚合配置互相独立）。没读到配置时不给开关。 */
 function BrainHeader({
   category,
   setCategory,
-  enabled,
+  enabled = false,
   onToggle,
 }: {
   category: CategoryType;
   setCategory: (c: CategoryType) => void;
-  enabled: boolean;
+  enabled?: boolean;
   onToggle?: (enabled: boolean) => void;
 }) {
   const t = useT();
   return (
-    <div className="sr-page-body border-b border-border/80">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Brain size={20} className="text-primary" />
-          <h1 className="text-lg font-semibold text-text-primary">{t("brain.title")}</h1>
-        </div>
-        {onToggle ? <label className="flex items-center gap-2 text-xs text-text-secondary" title={t("brain.enableDesc")}>
-          {t("brain.enableTitle")}<Switch aria-label={t("brain.enableTitle")} checked={enabled} onCheckedChange={onToggle} />
-        </label> : <Badge variant="neutral">{t("brain.disabled")}</Badge>}
-      </div>
-      <p className="mt-1 text-xs text-text-muted">{t("brain.subtitle")}</p>
-      {/* 端分类切换：三端聚合配置互相隔离 */}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.value}
-            aria-pressed={category === c.value}
-            onClick={() => setCategory(c.value)}
-            className={`rounded-control border px-3 py-1 text-xs transition-colors ${
-              category === c.value
-                ? "border-route/30 bg-route/12 text-route"
-                : "border-border text-text-secondary hover:border-border-strong hover:bg-surface-hover"
-            }`}
-          >
-            {t(c.tKey)}
-          </button>
-        ))}
-      </div>
-    </div>
+    <PageHeader
+      title={t("brain.title")}
+      description={t("brain.subtitle")}
+      actions={
+        onToggle && (
+          <label className="flex items-center gap-2.5" title={t("brain.enableDesc")}>
+            {t("brain.enableTitle")}
+            <Switch aria-label={t("brain.enableTitle")} checked={enabled} onCheckedChange={onToggle} />
+          </label>
+        )
+      }
+      tabs={
+        <Choices
+          label={t("routing.category")}
+          value={category}
+          items={CATEGORIES.map((value) => ({ value, label: t(`nav.${value}`) }))}
+          onChange={setCategory}
+        />
+      }
+    />
   );
 }
 
-/** 单个 Key 的成员选择行：已拉取模型作可选 chip + 手动输入模型名参与 */
+const selectClass = "sr-control h-9 w-full min-w-0 px-2.5 text-sm";
+
+/** 选 Key 的下拉项。禁用的 Key 必须带标识：聚合运行时会跳过禁用成员（gather_members），
+    决策者、汇总者用到它则直接报错（call_ref 的 enabled 检查）。长得和启用的一样的话，
+    用户会选进来一个「永远不参与」的成员，结果面板少一位专家还查不出原因。 */
+function KeyOptions({ keys, t }: { keys: ProviderKey[]; t: TFunc }) {
+  return (
+    <>
+      {keys.map((key) => (
+        <option key={key.id} value={key.id}>
+          {key.enabled || key.allowInAggregate ? key.name : `${key.name}${t("brain.keyDisabledSuffix")}`}
+        </option>
+      ))}
+    </>
+  );
+}
+
 /** 成员添加器：先选 Key（可就地健康检测），再选该 Key 下的模型加入聚合 */
 function MemberPicker({
   t,
@@ -631,76 +570,65 @@ function MemberPicker({
   const canJoin = !!k && !!manual.trim() && !isChecked(k.id, manual);
 
   return (
-    <div className="space-y-2 rounded-control border border-dashed border-border-strong/70 bg-surface/40 p-2.5">
-      <div className="text-xs font-medium text-text-secondary">{t("brain.addMember")}</div>
+    <div className="space-y-2.5">
       {/* 第一级：选 Key */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+      <Field label={t("brain.addMember")}>
+        <div className="flex flex-wrap items-center gap-3">
           <select
+            aria-label={t("brain.addMember")}
             value={selKey}
             onChange={(e) => { setSelKey(e.target.value); setManual(""); }}
-            className="h-9 w-full appearance-none rounded-control border border-border bg-surface pl-3 pr-8 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+            className={`${selectClass} flex-1 basis-56`}
           >
             <option value="">{t("brain.pickKeyPlaceholder")}</option>
-            {keys.map((key) => (
-              <option key={key.id} value={key.id}>
-                {/* 禁用的 Key 必须带标识：聚合运行时会跳过禁用成员（gather_members），
-                    选择器里若与启用的长得一样，用户会加进来一个「永远不参与」的成员，
-                    结果面板少一位专家还查不出原因。 */}
-                {key.enabled || key.allowInAggregate ? key.name : `${key.name}${t("brain.keyDisabledSuffix")}`}
-              </option>
-            ))}
+            <KeyOptions keys={keys} t={t} />
           </select>
-          <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+          {k && (
+            <>
+              <HealthBadge health={k.health} />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={k.health.status === "checking"}
+                onClick={() => onCheckHealth(k)}
+              >
+                {t("brain.checkKeyHealth")}
+              </Button>
+            </>
+          )}
         </div>
-        {k && (
-          <>
-            <HealthBadge health={k.health} />
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={k.health.status === "checking"}
-              onClick={() => onCheckHealth(k)}
-              title={t("brain.checkKeyHealth")}
-            >
-              <Activity size={13} className={k.health.status === "checking" ? "animate-pulse" : ""} />
-              {t("brain.checkKeyHealth")}
-            </Button>
-          </>
-        )}
-      </div>
+      </Field>
 
       {/* 第二级：选该 Key 下的模型 */}
       {k && (
         <>
           {k.models.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {k.models.map((m) => {
                 const added = isChecked(k.id, m.realName);
                 return (
-                  <button
+                  <Button
                     key={m.realName}
+                    size="sm"
+                    variant="outline"
                     disabled={added}
                     onClick={() => onAdd(k.id, m.realName)}
-                    className={`inline-flex items-center gap-1 rounded-control border px-2 py-1 text-xs transition-colors ${
-                      added
-                        ? "cursor-default border-border bg-surface-hover text-text-muted"
-                        : "border-border text-text-secondary hover:border-route hover:bg-route/8 hover:text-route"
-                    }`}
+                    className="gap-1.5 px-2"
                   >
-                    {added ? <CheckCircle size={11} /> : <Plus size={11} />}
-                    <span className="font-mono">{m.realName}</span>
-                  </button>
+                    {added ? <Check size={13} aria-hidden /> : <Plus size={13} aria-hidden />}
+                    {m.realName}
+                  </Button>
                 );
               })}
             </div>
           ) : (
-            <div className="text-[11px] text-text-muted">{t("brain.keyNoModels")}</div>
+            <p className="text-xs text-text-secondary">{t("brain.keyNoModels")}</p>
           )}
           {/* 手动输入模型名（该 Key 未拉取模型时也能加入聚合） */}
-          <div className="flex gap-1.5">
+          <div className="flex gap-2">
             <input
-              className="h-8 flex-1 rounded-control border border-border bg-surface px-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+              className="sr-control h-8 min-w-0 flex-1 px-2.5 text-xs"
+              aria-label={t("brain.memberManualPlaceholder")}
               placeholder={t("brain.memberManualPlaceholder")}
               value={manual}
               onChange={(e) => setManual(e.target.value)}
@@ -714,14 +642,14 @@ function MemberPicker({
             />
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               disabled={!canJoin}
               onClick={() => {
                 onAdd(k.id, manual);
                 setManual("");
               }}
             >
-              <Plus size={13} /> {t("brain.join")}
+              {t("brain.join")}
             </Button>
           </div>
         </>
@@ -764,49 +692,32 @@ function KeyModelSelect({
   };
 
   return (
-    <div>
-      <div className="mb-1 text-xs font-medium text-text-secondary">{label}</div>
+    <Field label={label} hint={hint}>
       <div className="flex gap-2">
-        <div className="relative flex-1">
+        <select aria-label={label} value={selKeyId} onChange={(e) => setKey(e.target.value)} className={selectClass}>
+          <option value="">{emptyLabel ?? t("brain.pickKeyPlaceholder")}</option>
+          <KeyOptions keys={keys} t={t} />
+        </select>
+        {k && (
           <select
-            value={selKeyId}
-            onChange={(e) => setKey(e.target.value)}
-            className="h-9 w-full appearance-none rounded-control border border-border bg-surface pl-3 pr-8 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+            aria-label={t("brain.modelOf", { name: label })}
+            value={selModel}
+            onChange={(e) => setModel(e.target.value)}
+            className={selectClass}
           >
-            <option value="">{emptyLabel ?? t("brain.pickKeyPlaceholder")}</option>
-            {keys.map((key) => (
-              <option key={key.id} value={key.id}>
-                {/* 同 MemberPicker：禁用 Key 带标识 —— 决策者/汇总者路径对禁用 Key 直接报错
-                    （call_ref 的 enabled 检查），选了它整轮聚合会失败。 */}
-                {key.enabled || key.allowInAggregate ? key.name : `${key.name}${t("brain.keyDisabledSuffix")}`}
+            {k.models.length === 0 && <option value="">{t("brain.keyNoModels")}</option>}
+            {selModel && !k.models.some((m) => m.realName === selModel) && (
+              <option value={selModel}>{selModel}</option>
+            )}
+            {k.models.map((m) => (
+              <option key={m.realName} value={m.realName}>
+                {m.realName}
               </option>
             ))}
           </select>
-          <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
-        </div>
-        {k && (
-          <div className="relative flex-1">
-            <select
-              value={selModel}
-              onChange={(e) => setModel(e.target.value)}
-              className="h-9 w-full appearance-none rounded-control border border-border bg-surface pl-3 pr-8 font-mono text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {k.models.length === 0 && <option value="">{t("brain.keyNoModels")}</option>}
-              {selModel && !k.models.some((m) => m.realName === selModel) && (
-                <option value={selModel}>{selModel}</option>
-              )}
-              {k.models.map((m) => (
-                <option key={m.realName} value={m.realName}>
-                  {m.realName}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
-          </div>
         )}
       </div>
-      {hint && <div className="mt-0.5 text-[11px] text-text-muted">{hint}</div>}
-    </div>
+    </Field>
   );
 }
 
@@ -817,37 +728,11 @@ function splitRef(ref: string): [string, string] {
   return [ref.slice(0, idx), ref.slice(idx + 2)];
 }
 
-function ModeOption({
-  active,
-  title,
-  desc,
-  onClick,
-}: {
-  active: boolean;
-  title: string;
-  desc: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex-1 rounded-control border p-3 text-left transition-colors ${
-        active ? "border-route/40 bg-route/8" : "border-border hover:border-border-strong hover:bg-surface-hover"
-      }`}
-    >
-      <div className={`text-sm font-medium ${active ? "text-route" : "text-text-primary"}`}>
-        {title}
-      </div>
-      <div className="mt-0.5 text-[11px] text-text-muted">{desc}</div>
-    </button>
-  );
-}
-
 /**
  * 工作目录选择块：自动跟随开关 + （手工目录输入 / 活跃项目显示）。
  *
  * 抽成组件是因为**文件检索**与**工具调用**都需要它：两者各自的开关都会用到工作目录，
- * 而它只能有一份（改的是同一个 config.workDir / autoFollowActive）。渲染在哪张卡里由调用方
+ * 而它只能有一份（改的是同一个 config.workDir / autoFollowActive）。渲染在哪一块由调用方
  * 决定，同一时刻只渲染一处，避免两个控件改同一字段。
  */
 function WorkDirBlock({
@@ -861,54 +746,45 @@ function WorkDirBlock({
 }) {
   return (
     <>
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="text-sm font-medium text-text-primary">{t("brain.autoFollowTitle")}</div>
-          <div className="text-xs text-text-muted">{t("brain.autoFollowDesc")}</div>
-        </div>
-        <Switch
-          aria-label={t("brain.autoFollowTitle")}
-          checked={config.autoFollowActive ?? false}
-          onCheckedChange={(v) => update({ autoFollowActive: v })}
-        />
-      </div>
-
+      <ToggleRow
+        title={t("brain.autoFollowTitle")}
+        desc={t("brain.autoFollowDesc")}
+        checked={config.autoFollowActive ?? false}
+        onChange={(v) => update({ autoFollowActive: v })}
+      />
       {config.autoFollowActive ? (
         <ActiveProjectDisplay t={t} />
       ) : (
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs font-medium text-text-secondary">{t("brain.workDir")}</span>
-            <RecentWorkdirsMenu t={t} onPick={(dir) => update({ workDir: dir })} />
-          </div>
+        <Field label={t("brain.workDir")}>
           <div className="flex gap-2">
             <input
               type="text"
               aria-label={t("brain.workDir")}
-              className="min-w-0 flex-1 rounded-control border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-muted"
+              className="sr-control h-9 min-w-0 flex-1 px-2.5 font-mono text-xs"
               value={config.workDir ?? ""}
               placeholder={t("brain.workDirPlaceholder")}
               onChange={(e) => update({ workDir: e.target.value || undefined })}
             />
+            <RecentWorkdirsMenu t={t} onPick={(dir) => update({ workDir: dir })} />
             <Button
-              size="sm"
-              variant="secondary"
+              variant="outline"
               onClick={async () => {
                 const dir = await api.pickDirectory();
                 if (dir) update({ workDir: dir });
               }}
             >
-              <FolderOpen size={13} /> {t("settings.logBrowse")}
+              {t("settings.logBrowse")}
             </Button>
           </div>
-        </div>
+        </Field>
       )}
     </>
   );
 }
 
-/** 显示当前检测到的活跃项目（每 5s 刷新）。auto_follow 模式下取代 workDir 字段。 */
-function ActiveProjectDisplay({ t }: { t: TFunc }) {  const [active, setActive] = useState<RecentWorkdir | null>(null);
+/** 显示当前检测到的活跃项目（每 30s 刷新）。auto_follow 模式下取代 workDir 字段。 */
+function ActiveProjectDisplay({ t }: { t: TFunc }) {
+  const [active, setActive] = useState<RecentWorkdir | null>(null);
 
   // 拉长到 30s（UX#5）。这条尤其值得——它每次都要起一次子进程级的工作目录探测，
   // 是全应用最贵的一个定时任务。**后端无从推送**：活跃项目的判据是外部文件系统状态
@@ -936,34 +812,21 @@ function ActiveProjectDisplay({ t }: { t: TFunc }) {  const [active, setActive] 
     return t("brain.activeDaysAgo", { n: Math.floor(diff / 86400_000) });
   };
 
+  if (!active) return <p className="text-xs text-text-secondary">{t("brain.noActiveProject")}</p>;
   return (
-    <div className="rounded-control border border-primary/30 bg-primary/8 p-2.5">
-      <div className="flex items-center gap-2">
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-        </span>
-        <span className="text-xs font-medium text-primary">{t("brain.activeProject")}</span>
+    <div className="text-xs">
+      <div className="flex flex-wrap gap-x-4 text-text-secondary">
+        <span>{t("brain.activeProject")}</span>
+        <span>{active.source}</span>
+        <span>{formatAge(active.lastUsed)}</span>
       </div>
-      {active ? (
-        <>
-          <div className="mt-1 truncate font-mono text-xs text-text-primary" title={active.path}>
-            {active.path}
-          </div>
-          <div className="mt-0.5 text-[11px] text-text-muted">
-            {active.source} · {formatAge(active.lastUsed)}
-          </div>
-        </>
-      ) : (
-        <div className="mt-1 text-xs text-text-muted">{t("brain.noActiveProject")}</div>
-      )}
+      <div className="truncate font-mono" title={active.path}>{active.path}</div>
     </div>
   );
 }
 
-
 function RecentWorkdirsMenu({ onPick, t }: { onPick: (path: string) => void; t: TFunc }) {
-  const [open, setOpen] = useState(false);
+  const menu = usePopover();
   const [items, setItems] = useState<RecentWorkdir[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -980,8 +843,8 @@ function RecentWorkdirsMenu({ onPick, t }: { onPick: (path: string) => void; t: 
   };
 
   const toggle = () => {
-    if (!open) void load();
-    setOpen(!open);
+    if (!menu.open) void load();
+    menu.toggle();
   };
 
   // 一周以内走共享的相对时间（走 i18n），更久则退回绝对日期 ——
@@ -995,44 +858,51 @@ function RecentWorkdirsMenu({ onPick, t }: { onPick: (path: string) => void; t: 
 
   return (
     <div className="relative">
-      <Button size="sm" variant="secondary" onClick={toggle} title={t("brain.recentWorkdirs")}>
-        <History size={13} />
+      <Button
+        ref={menu.trigger}
+        variant="outline"
+        onClick={toggle}
+        title={t("brain.recentWorkdirs")}
+        aria-label={t("brain.recentWorkdirs")}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        className="px-2.5"
+      >
+        <History size={15} aria-hidden />
       </Button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-1 max-h-80 w-[420px] overflow-y-auto rounded-control border border-border bg-surface shadow-lg">
-            <div className="border-b border-border px-3 py-2 text-xs font-medium text-text-secondary">
-              {t("brain.recentWorkdirs")}
-            </div>
-            {loading ? (
-              <div className="px-3 py-3 text-xs text-text-muted">{t("common.loading")}</div>
-            ) : items.length === 0 ? (
-              <div className="px-3 py-3 text-xs text-text-muted">{t("brain.noRecentWorkdirs")}</div>
-            ) : (
-              items.map((it, i) => (
+      {menu.open && (
+        <PopoverPanel popover={menu} role="menu" label={t("brain.recentWorkdirs")} className="right-0 max-h-80 w-[420px] overflow-y-auto">
+          <div className="border-b border-border px-3 py-2 text-xs text-text-secondary" aria-hidden="true">
+            {t("brain.recentWorkdirs")}
+          </div>
+          {loading ? (
+            <div className="px-3 py-3 text-xs text-text-secondary">{t("common.loading")}</div>
+          ) : items.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-text-secondary">{t("brain.noRecentWorkdirs")}</div>
+          ) : (
+            <div className="sr-rows">
+              {items.map((it, i) => (
                 <button
                   key={`${it.path}-${i}`}
+                  type="button"
+                  role="menuitem"
+                  title={it.path}
                   onClick={() => {
+                    menu.close();
                     onPick(it.path);
-                    setOpen(false);
                   }}
-                  className="flex w-full items-start gap-2 border-b border-border px-3 py-2 text-left hover:bg-surface-hover"
+                  className="block w-full px-3 py-2 text-left text-xs hover:bg-surface-hover focus:bg-surface-hover focus:outline-none"
                 >
-                  <span className="mt-0.5 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                    {it.source}
+                  <span className="block truncate font-mono">{it.path}</span>
+                  <span className="flex gap-3 text-text-secondary">
+                    <span>{it.source}</span>
+                    {it.lastUsed && <span>{formatTime(it.lastUsed)}</span>}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-xs text-text-primary">{it.path}</div>
-                    {it.lastUsed && (
-                      <div className="text-[11px] text-text-muted">{formatTime(it.lastUsed)}</div>
-                    )}
-                  </div>
                 </button>
-              ))
-            )}
-          </div>
-        </>
+              ))}
+            </div>
+          )}
+        </PopoverPanel>
       )}
     </div>
   );
@@ -1048,13 +918,6 @@ function NumberField({
   onChange,
 }: {
   label: string;
-  /**
-   * 悬停说明，挂在标签上。
-   *
-   * 本页多数字段的说明都是常驻可见文字（`KeyModelSelect` 的 hint、模式卡片的 desc），
-   * 唯独这几个数字框只有一个标签。本页已经很长，再给每个数字框加一行常驻说明会把
-   * 「保存」按钮推得更远，故这类「知道了就不用再看」的说明走悬停。
-   */
   hint?: string;
   value: number;
   min?: number;
@@ -1062,30 +925,20 @@ function NumberField({
   step?: number;
   onChange: (v: number) => void;
 }) {
-  const labelEl = (
-    <div className="mb-1 inline-block text-xs font-medium text-text-secondary">{label}</div>
-  );
   return (
-    <div className="flex-1">
-      {hint ? (
-        <Tooltip content={hint} side="top">
-          {/* cursor-help：数字框的标签看不出可悬停，给个明确的光标暗示 */}
-          <div className="mb-1 inline-block cursor-help text-xs font-medium text-text-secondary underline decoration-dotted decoration-from-font underline-offset-2">
-            {label}
-          </div>
-        </Tooltip>
-      ) : (
-        labelEl
+    <SettingRow title={label} desc={hint}>
+      {(control) => (
+        <input
+          {...control}
+          type="number"
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="sr-control h-8 w-28 shrink-0 px-2.5 text-xs tabular-nums"
+        />
       )}
-      <input
-        type="number"
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-9 w-full rounded-control border border-border bg-surface px-3 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-ring"
-      />
-    </div>
+    </SettingRow>
   );
 }

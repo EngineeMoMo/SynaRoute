@@ -1,96 +1,77 @@
-# Brain aggregation guide
+# Using Brain Aggregation
 
-Several models analyse the same request in parallel; their answers are merged and a "decider" produces the final result. It suits code review, design work and hard debugging — tasks where more than one perspective helps.
+Put one question to several models at once, then let a decider you choose read all the answers and give you one conclusion. It suits work where a single model tends to miss things: code review, comparing options, tracking down a stubborn bug.
 
-There are **two ways to use it**:
+Every extra model is an extra call, charged to its own key.
 
-| Channel | Entry point | Who triggers it | Does it touch files |
-|---|---|---|---|
-| Desktop panel | The app's "Brain aggregation" page | You type a request and hit run | Not while producing the plan; only after you confirm execution |
-| MCP tool | Codex / Claude Code calling `synaroute_ai` | A tool call inside your client | **Never touches files** — it returns advice and your client makes the edits |
+## Your first consultation
 
-This page covers the desktop panel. For the MCP channel see the [MCP setup guide](/en/docs/mcp).
+1. Choose Brain Aggregation on the left, then pick the client at the top of the page. Members, decider and folder are saved separately for each client.
+2. Write your question and, if you like, pick a focus: General, Debug, Compare or Code review.
+3. Check which models will be used. If nothing is set up yet, SynaRoute takes one model from each usable key and makes the first one the decider. Change them below if they aren't right.
+4. Press Start consultation, or `Ctrl+Enter` (`⌘+Enter` on a Mac).
 
-## Prerequisites
+Above the answer you can see how many members it draws on. To ask something else, edit the question and send it again; every round stands on its own.
 
-1. **At least two working keys in the same category**, each with a valid secret and healthy status. Both members and the decider are chosen from those keys, so set them up first.
-2. Open the "Brain aggregation" page in the left sidebar. Note it has **its own category switcher** at the top (Claude CLI / Claude desktop / Codex), and the three categories keep **independent** aggregation configs — make sure you're on the right one.
+You need at least one key with a secret and a model. With just one, the decider answers alone.
 
-## Configuration, top to bottom
+## Letting it change files
 
-### Enable brain aggregation
+By default you only get an answer and no file is touched. To have files changed:
 
-Turn on the switch at the top. Without it, the run panel below won't appear.
+1. Choose a folder under Project folder.
+2. Tick Include file preview, or read the answer first and then press Preview files. Either way it takes one more model call.
+3. Go through the list: which files are new, which are replaced and which were rejected. You can open each one and read all of it.
+4. When you're happy with it, press the Write button under the list.
 
-### Members
+Files are backed up in the same folder before they are replaced, with `.synaroute.bak` added to the name. SynaRoute never writes outside the folder, to files such as `.env` that hold secrets, or inside `.git`. It also won't overwrite a file you changed after the preview.
 
-These are the models that think in parallel; two to four is plenty.
+If you change the question, the members or the folder, the old preview no longer applies and you need a new consultation.
 
-- Click "Add member" → pick a **key** from the dropdown → then pick one of that key's **models** (the models you fetched or typed in earlier in the key editor).
-- Added members are listed with a brand icon and a health marker, and can be removed.
-- **Suggestion**: add two members from different vendors or model families — that's where the multi-perspective effect actually shows.
+## Members and the decider
 
-### Decider and summarisation
+- **Members** answer in parallel. Two or three are enough. Choose different vendors to get genuinely different views.
+- **Final decider** is required. It reads every answer before concluding, so use your strongest model.
+- **Summarizer** is used only with Compressed summary. Leave it empty to use the decider.
 
-- **Final decider** (required): the model that weighs all member answers and produces the final result. Pick a key plus a model. Aggregation can't be enabled without one. A more capable model is a good choice here.
-- **Summariser** (optional): only used when the strategy is "compressed summary"; leave it empty to reuse the decider.
+If you want to keep a key for consultations only, disable it and tick Allow in brain aggregation.
 
-### Aggregation strategy
+## Options
 
-- **Compressed summary**: a summariser condenses the member answers before the decider sees them. **Cheaper in tokens** — use it when you have many members or large context.
-- **Full context**: member answers go to the decider verbatim. **Most complete** — use it when you have few members. For a first try this is the clearer option.
-- **Concurrency limit**: how many members run at once, 3 by default.
-- **Timeout**: the timeout for a **single member's** call, 60000 ms by default. This is a per-member ceiling rather than a whole-round one, so one slow member won't drag down the ones that already finished.
+| Option | What it does |
+| --- | --- |
+| Compressed summary / Full context | Shorten the answers before the decider sees them, or pass them on unchanged. The first saves quota, the second keeps everything |
+| Concurrency limit | How many members are asked at once. The rest wait their turn; none are dropped |
+| Whole-round budget | The time limit for one round, covering members, summary and decision. When time runs out, it carries on with the answers it has |
+| Enable file retrieval | Finds relevant files in the project folder and sends them along. Max context tokens sets how much |
+| Let participants retrieve on demand | Members decide for themselves which files to read. They can only read, never write. Every extra step sends the conversation again, so **it uses noticeably more quota**. Off by default |
+| Auto-follow most recent active project | Uses the project you last opened in Claude CLI or Codex |
+| Code index (codegraph) | If codegraph is installed, sends individual functions instead of whole files |
 
-### File retrieval (optional)
+## Dynamic reasoning
 
-When enabled, relevant files from the working directory are retrieved and injected into context so the models can actually "see" your code.
+A judge model first looks at how hard the question is, and the reasoning effort of the members and the decider is adjusted to match. It's off by default, and you choose which models it may adjust.
 
-- **Follow the most recent project automatically**: on, it picks up the project directory you most recently opened in Claude CLI or Codex (the detected directory is shown); off, you fill in the working directory yourself or pick one from "recent".
-- **Retrieved content token limit**: the trim ceiling for injected context, 50000 by default.
+The judging can be done by an online service or by Laya on your own computer. An online service receives the text of your question. With Laya, your question never leaves the computer, and it only ever raises the effort for hard questions. On Windows it installs with one click, takes about 3.5 GB of disk space and uses about 1.6 GB of memory while running.
 
-> For a first try, turn the auto-follow off and point it at a **small project** — fewer files, faster retrieval, easier to observe what happens.
+## Using it from Codex or Claude Code
 
-### Tool calls (optional, off by default)
+On the Brain Aggregation page, press Connect next to Connect to client and restart the client. Then ask it to "use synaroute_ai to analyse …". Used this way, it only returns an answer and never changes your files. Details are in [Connecting through MCP](/en/docs/mcp).
 
-When enabled, members can decide for themselves which files to look at using a set of **read-only** tools: read a file (optionally a line range), regex search, list a directory, query a symbol index. That's more accurate than guessing at keywords up front.
+## Common questions
 
-**The cost is noticeably higher token usage** — every tool-call round resends the whole conversation history. That's why it ships off.
+### Only the decider answered
 
-The tools are always read-only: they never write files or run commands, they're confined to the working directory, and credential-like files are always refused.
+Every member call failed. Logs shows why; usually it's an expired key, a wrong model name or a timeout.
 
-### Save
+### It asks for a context window
 
-Click "Save aggregation config". A "saved" confirmation means it hit disk. A failed write raises a visible error rather than failing silently.
+Keys that use the Anthropic protocol have to say how long the answer may be, and SynaRoute doesn't know how large this model is. Edit the key and enter the context window next to the model.
 
-## Running it
+### Retrieval is on, but the model says it saw no files
 
-Once the switch is on and a decider is configured, a "Run aggregation" panel appears below the settings:
+Check the folder first. In a large project, installing ripgrep makes the search faster and more complete.
 
-1. Type a request, e.g. "review this project's error handling for robustness and point out the files that need changing".
-2. Click Start. Members run in parallel, results are merged, and the decider produces a plan. This **really consumes your key quota** and takes anywhere from seconds to tens of seconds depending on the models.
-3. The decider's plan appears in the "Plan" area below.
-4. If retrieval is on and the plan names files to change, you can click "Confirm execution": the decider writes out the full file contents per the plan into the working directory, and the results area lists what changed. Click Cancel if you don't want files touched.
+### It takes a long time
 
-As a safety measure, a decider that tries to write to `..` or an absolute path is refused — it can't escape the working directory.
-
-## Image input
-
-Images can be passed in through the MCP channel, for tasks like "what's wrong in this error screenshot". See the [MCP setup guide](/en/docs/mcp) for the limits.
-
-Member models must support image input. Text-only models get rejected upstream, and the failure reason says so.
-
-## Symptoms and fixes
-
-| What you see | Why | What to do |
-|---|---|---|
-| Nothing happens on run, or the panel never appears | Aggregation isn't enabled, or no decider is configured | Turn the switch on and configure a decider |
-| Stuck "thinking" for a long time | Slow member or decider models, or the timeout is set very high | Wait, or lower the timeout |
-| Only the decider's view comes back; members seem absent | Every member key failed or timed out, so it degraded to the decider answering alone | Check the member keys' health, secrets and model names |
-| An error mentioning the decider | The decider's key is unusable | Switch to a working decider key |
-| Retrieval is on but the model says it sees no files | Wrong working directory, or no relevant files there | Check the path; installing `ripgrep` makes retrieval faster |
-
-## About fault tolerance
-
-- **A failing member is skipped silently.** If one member's key is unusable, that member drops out and the rest still produce results.
-- **A failing decider is a hard error.** The decider is required, so if it's unavailable the whole run fails rather than pretending to succeed.
+A round is as slow as its slowest member. Find out which one it is in Logs and replace it, or lower Whole-round budget.

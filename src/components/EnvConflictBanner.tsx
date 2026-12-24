@@ -1,14 +1,16 @@
-// 「客户端环境变量顶掉了我们写的配置」这条常驻告警。
+// 「客户端环境变量顶掉了我们写的配置」这条常驻告警：取数的 hook 与详情。
+// 标题与收起展开由客户端页的 `CategoryNotices` 统一处理。
 //
-// 为什么是独立组件而不是塞进 CategoryPage：那个文件已经有三条常驻告警 + 两套轮询，
-// 而这一条自带取数、自带「移除」这个**会改用户系统设置**的动作（要确认框 + 结果回显）。
+// 为什么单独一个文件而不是塞进 CategoryPage：那个文件已经有三条常驻告警 + 两套轮询，
+// 而这一条自带取数、自带「移除」这个**会改用户系统设置**的动作（要确认 + 结果回显）。
 //
-// 🔴 **只 banner `conflict`，不 banner `notice`**：`OPENAI_*` 落在 notice 上，它对我们的
+// 🔴 **只报 `conflict`，不报 `notice`**：`OPENAI_*` 落在 notice 上，它对我们的
 // Codex 路径通常无害（取证见 Rust 侧模块头）。把它挂到每个装过 OpenAI SDK 的用户脸上，
 // 就是本仓最忌的那种假警 ——「指错方向的提示比没有提示更糟」。notice 只进诊断报告。
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { api } from "@/lib/bridge";
 import { useT } from "@/lib/useT";
 import type { CategoryType, EnvFinding } from "@/types";
@@ -34,16 +36,16 @@ function relevant(f: EnvFinding, category: CategoryType): boolean {
   return false;
 }
 
-export function EnvConflictBanner({ category }: { category: CategoryType }) {
+/** `category` 为 null 时什么都不查（用原生配置接入的客户端不读这些变量）。 */
+export function useEnvConflicts(category: CategoryType | null) {
   const t = useT();
   const [found, setFound] = useState<EnvFinding[]>([]);
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   /**
    * 当前分类的 ref。
    *
-   * 🔴 **`doRemove` 里不能拿 `category` 当「现在是哪个分类」** —— 那是**闭包捕获的值**，
+   * 🔴 **`remove` 里不能拿 `category` 当「现在是哪个分类」** —— 那是**闭包捕获的值**，
    * `await` 之后它仍是这一趟开始时的那个，于是 `started !== category` 恒为 false，
    * 那道守卫等于没写（我第一版就是这么写的）。ref 的 `.current` 才读得到最新值。
    */
@@ -65,8 +67,8 @@ export function EnvConflictBanner({ category }: { category: CategoryType }) {
     //    分类的 Key 写进新分类页」那条 P0 的形状，只是这里危害是误导而不是数据错乱）。
     setNote("");
     setFound([]);
-    setConfirming(false);
     setBusy(false);
+    if (!category) return;
     void api
       .detectEnvConflicts()
       .then((all) => {
@@ -80,16 +82,14 @@ export function EnvConflictBanner({ category }: { category: CategoryType }) {
     };
   }, [category]);
 
-  if (found.length === 0 && !note) return null;
-
   // 🔴 只有 `removable` 的才配得上一个「移除」按钮。目录变量（CODEX_HOME 等）报得出来、
   // 但**不该删** —— 那要对齐两侧。这一位来自后端，与它移除时用的白名单是同一个事实来源；
   // 各判一遍的表现是「按钮能点、点了返回『没有可移除的项』」。
   const removable = found.filter((f) => f.removable);
 
-  const doRemove = async () => {
+  const remove = async () => {
+    if (!category) return;
     setBusy(true);
-    setConfirming(false);
     // 这一趟开始时的分类。移除 + 重新探测要走两次 IPC（其中一次还读注册表），期间用户完全
     // 可能切走 —— 那时下面的 `setFound`/`setNote` 会把**这个**分类的结果写进另一个分类的页面。
     const started = category;
@@ -116,81 +116,56 @@ export function EnvConflictBanner({ category }: { category: CategoryType }) {
     }
   };
 
+  return { found, removable, busy, note, remove };
+}
+
+export function EnvConflictDetails({ env: { found, removable, busy, note, remove } }: { env: ReturnType<typeof useEnvConflicts> }) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
   return (
-    <div className="rounded-control border border-warning/30 bg-warning/8 px-3 py-2 text-xs text-text-primary [overflow-wrap:anywhere]">
-      {found.length > 0 && (
-        <details open className="group" onToggle={(event) => { if (!event.currentTarget.open) setConfirming(false); }}>
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm font-medium focus-visible:outline-primary">
-            <AlertTriangle size={14} className="shrink-0 text-warning" aria-hidden />
-            {t("env.title", { n: found.length })}
-            <ChevronDown size={15} className="ml-auto shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-          </summary>
-          <div className="mt-2 pl-5 leading-relaxed">
-            <ul className="mt-1 space-y-1">
-              {found.map((f) => (
-                <li key={`${f.source}:${f.name}`}>
-                  <span className="font-mono">{f.name}</span>
-                  {f.value ? `=${f.value}` : t("env.valueHidden")}
-                  <span className="opacity-70">
-                    {" "}
-                    ({f.source === "user" ? t("env.srcUser") : t("env.srcProcess")})
-                  </span>
-                  <br />
-                  {f.note}
-                </li>
-              ))}
-            </ul>
-            {/* 报了但不给删的那些必须解释清楚 —— 否则用户会找一个不存在的按钮。
-                🔴 **理由逐条来自后端的 `keepReason`，前端不许自己判「这是哪一类」**：
-                `removable: false` 有两个成因、处置完全相反（目录类是我们刻意不删，正确处置
-                是对齐两侧；process-only 是我们删不掉，正确处置是去 HKLM/父进程把它去掉）。
-                上一版用一句固定文案覆盖，内容只对目录类成立 —— 于是最常见的形态
-                （系统设置里设了 ANTHROPIC_API_KEY，我们启动时继承到）会被告知
-                「重启 SynaRoute 让它继承到」，而用户要的恰恰是让它消失。方向正好相反。
-                去重是因为多条同类只需要说一遍。 */}
-            {Array.from(new Set(found.filter((f) => f.keepReason).map((f) => f.keepReason))).map(
-              (reason) => (
-                <p key={reason} className="mt-1 opacity-80">
-                  {reason}
-                </p>
-              ),
-            )}
-            {!confirming && removable.length > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirming(true)}
-                className="mt-2 rounded-control border border-warning/50 px-2 py-1 disabled:opacity-50"
-              >
-                {t("env.remove", { n: removable.length })}
-              </button>
-            )}
-            {/* 改的是用户的**系统环境**，不是我们自己的配置 —— 必须确认，且说清备份与生效条件 */}
-            {confirming && (
-              <div className="mt-2">
-                <p>{t("env.confirmBody")}</p>
-                <div className="mt-1.5 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void doRemove()}
-                    className="rounded-control bg-warning/12 border border-warning px-2 py-1 font-medium"
-                  >
-                    {t("env.confirmOk")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirming(false)}
-                    className="rounded-control border border-warning/50 px-2 py-1"
-                  >
-                    {t("sessions.cancel")}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </details>
+    <>
+      <ul className="space-y-1">
+        {found.map((f) => (
+          <li key={`${f.source}:${f.name}`}>
+            <span className="font-mono">{f.name}</span>
+            {f.value ? `=${f.value}` : t("env.valueHidden")}
+            <span className="text-text-secondary"> ({f.source === "user" ? t("env.srcUser") : t("env.srcProcess")})</span>
+            <br />
+            {f.note}
+          </li>
+        ))}
+      </ul>
+      {/* 报了但不给删的那些必须解释清楚 —— 否则用户会找一个不存在的按钮。
+          🔴 **理由逐条来自后端的 `keepReason`，前端不许自己判「这是哪一类」**：
+          `removable: false` 有两个成因、处置完全相反（目录类是我们刻意不删，正确处置
+          是对齐两侧；process-only 是我们删不掉，正确处置是去 HKLM/父进程把它去掉）。
+          上一版用一句固定文案覆盖，内容只对目录类成立 —— 于是最常见的形态
+          （系统设置里设了 ANTHROPIC_API_KEY，我们启动时继承到）会被告知
+          「重启 SynaRoute 让它继承到」，而用户要的恰恰是让它消失。方向正好相反。
+          去重是因为多条同类只需要说一遍。 */}
+      {Array.from(new Set(found.filter((f) => f.keepReason).map((f) => f.keepReason))).map((reason) => (
+        <p key={reason} className="mt-1 text-text-secondary">{reason}</p>
+      ))}
+      {removable.length > 0 && (
+        <Button size="sm" variant="outline" className="mt-2" disabled={busy} onClick={() => setConfirming(true)}>
+          {t("env.remove", { n: removable.length })}
+        </Button>
       )}
-      {note && <p className="mt-1 leading-relaxed opacity-90">{note}</p>}
-    </div>
+      {note && <p role="status" className={found.length > 0 ? "mt-2" : undefined}>{note}</p>}
+      {/* 改的是用户的**系统环境**，不是我们自己的配置 —— 必须确认，且说清备份与生效条件 */}
+      {confirming && (
+        <ConfirmDialog
+          title={t("env.remove", { n: removable.length })}
+          description={t("env.confirmBody")}
+          confirmLabel={t("env.confirmOk")}
+          cancelLabel={t("common.cancel")}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void remove();
+          }}
+        />
+      )}
+    </>
   );
 }

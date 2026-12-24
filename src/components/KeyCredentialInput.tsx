@@ -3,6 +3,7 @@ import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { api } from "@/lib/bridge";
 import { ROUTING_CATEGORIES } from "@/lib/clientCategories";
 import { useT } from "@/lib/useT";
+import { IconButton } from "@/components/ui/Button";
 import type { ProviderKey } from "@/types";
 
 export interface CredentialDraft {
@@ -74,16 +75,17 @@ export function KeyCredentialInput({ initial, persistedId, value, className, onC
         <option value="">{translate("editor.credentialOwn")}</option>
         {credentialSources.map((source) => (
           <option key={source.id} value={source.id}>
-            {translate("editor.credentialReuse", { name: source.name, category: source.categoryId })}
+            {translate("editor.credentialReuse", { name: source.name, category: translate(`nav.${source.categoryId}`) })}
           </option>
         ))}
       </select>
       {credentialRef && (
-        <p className="mb-1.5 text-[11px] text-text-muted">{translate("editor.credentialReuseHint")}</p>
+        <p className="mb-1.5 text-xs leading-relaxed text-text-secondary">{translate("editor.credentialReuseHint")}</p>
       )}
       <div className="relative">
         <input
           type={showSecret ? "text" : "password"}
+          aria-label={translate("editor.apiKey")}
           className={`${className} font-mono pr-9`}
           value={secret}
           disabled={revealing}
@@ -93,15 +95,15 @@ export function KeyCredentialInput({ initial, persistedId, value, className, onC
           }}
           placeholder={initial?.hasSecret ? "••••••••" : "sk-..."}
         />
-        <button
-          type="button"
+        <IconButton
+          variant="ghost"
+          label={showSecret ? translate("editor.hideSecret") : translate("editor.showSecret")}
+          title={showSecret ? translate("editor.hideSecret") : translate("editor.showSecret")}
           onClick={toggleShowSecret}
           disabled={revealing}
-          title={showSecret ? translate("editor.hideSecret") : translate("editor.showSecret")}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted hover:text-text-secondary disabled:opacity-50"
-        >
-          {revealing ? <RefreshCw size={14} className="animate-spin" /> : showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
-        </button>
+          className="absolute inset-y-0 right-1 my-auto h-7 w-7"
+          icon={revealing ? <RefreshCw size={14} className="animate-spin" /> : showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
+        />
       </div>
     </>
   );

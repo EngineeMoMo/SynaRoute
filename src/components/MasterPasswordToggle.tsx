@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import { ToggleRow } from "@/components/ToggleRow";
 import { useT } from "@/lib/useT";
 import type { MasterPasswordState } from "@/types";
@@ -10,7 +9,6 @@ export function MasterPasswordToggle({ state, onChange }: {
   const t = useT();
   return (
     <ToggleRow
-      icon={ShieldCheck}
       title={t("settings.masterPwTitle")}
       desc={t(state?.required ? "settings.masterPwRequired" : "settings.masterPwDesc")}
       checked={state?.enabled ?? false}

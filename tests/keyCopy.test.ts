@@ -145,8 +145,12 @@ describe("复制功能的接线", () => {
     // → 抽屉标题换了、表单里还是上一条 Key 的 baseUrl。**静默给错内容。**
     const app = production("../src/App.tsx");
     expect(app).toMatch(/key=\{`\$\{editingKey\?\.id \?\? "new"\}-\$\{editorSeq\}`\}/);
-    // 三个入口都要递增，漏一个就是那一条路径不重挂载。
-    expect(app.split("setEditorSeq((s) => s + 1)").length - 1, "openAdd/openEdit/openDuplicate 各一次").toBe(3);
+    // 打开编辑器只能有一处，且那一处必须递增：另开一处就是一条不重挂载的路径。
+    expect(app.split("setEditorOpen(true)").length - 1, "打开编辑器的地方").toBe(1);
+    expect(app).toMatch(/setEditorSeq\(\(s\) => s \+ 1\);\s*setEditorOpen\(true\);/);
+    for (const entry of ["openAdd", "openEdit", "openDuplicate"]) {
+      expect(app, `${entry} 要走同一处打开`).toMatch(new RegExp(`const ${entry} = [\\s\\S]*?openEditor\\(`));
+    }
   });
 
   it("🔴 编辑器把「id 为空的草稿」当新建对待", () => {

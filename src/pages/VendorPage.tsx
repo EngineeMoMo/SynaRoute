@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/store";
 import { api } from "@/lib/bridge";
-import { Card, CardContent } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Field } from "@/components/ui/Field";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Badge } from "@/components/ui/Badge";
+import { Section } from "@/components/ui/Section";
 import { BrandIcon, BrandPresetPicker } from "@/components/BrandIcon";
+import { withShortcut } from "@/lib/shortcuts";
 import { useT } from "@/lib/useT";
 import { protocolLabel, type Protocol, type Vendor } from "@/types";
-import { Building2, Lock, Pencil, Plus, Trash2, ImagePlus, X } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 
-const inputCls =
-  "sr-control h-9 w-full px-3 text-sm focus-visible:outline-none";
+const inputCls = "sr-control h-9 w-full px-2.5 text-sm";
 
 /** 自定义图标大小上限（data-URL 存进 config.json，过大会撑胖配置）。约 200KB 原图。 */
 const MAX_ICON_BYTES = 256 * 1024;
@@ -128,123 +128,114 @@ export function VendorPage() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        icon={Building2}
         title={t("vendor.title")}
         description={t("vendor.desc")}
-        actions={!editing && <Button onClick={startAdd} disabled={busy}><Plus size={16} /> {t("vendor.add")}</Button>}
+        actions={!editing && <Button data-page-add onClick={startAdd} disabled={busy} title={withShortcut(t("vendor.add"), "N")} aria-keyshortcuts="Control+n Meta+n"><Plus size={16} aria-hidden /> {t("vendor.add")}</Button>}
       />
 
-      <div className="sr-page-body space-y-3">
+      <div className="sr-page-body">
         {editing && (
-          <Card>
-            <CardContent className="space-y-3 pt-5">
-              {/* 图标：自定义上传（可选）；不传走品牌图标启发式/首字母占位 */}
-              <div>
-                <label className="mb-1 block text-xs font-medium text-text-secondary">{t("vendor.icon")}</label>
-                <div className="flex items-center gap-3">
-                  <BrandIcon
-                    hint={editing.id || editing.name}
-                    fallbackLabel={editing.name || "?"}
-                    iconUrl={editing.icon}
-                    size={40}
-                  />
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/svg+xml,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      pickIcon(e.target.files?.[0]);
-                      e.target.value = ""; // 允许重复选同一文件
-                    }}
-                  />
-                  <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
-                    <ImagePlus size={14} /> {t("vendor.iconPick")}
+          <Section title={t(editing.id ? "vendor.edit" : "vendor.add")} className="space-y-3">
+            <Field label={t("vendor.name")}>
+              <input
+                className={inputCls}
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                placeholder={t("vendor.namePlaceholder")}
+                autoFocus
+              />
+            </Field>
+            <Field label={t("vendor.baseUrl")}>
+              <input
+                className={`${inputCls} font-mono`}
+                value={editing.defaultBaseUrl}
+                onChange={(e) => setEditing({ ...editing, defaultBaseUrl: e.target.value })}
+                placeholder="https://api.example.com"
+              />
+            </Field>
+            <Field label={t("vendor.protocol")}>
+              <select
+                className={inputCls}
+                value={editing.defaultProtocol}
+                onChange={(e) => setEditing({ ...editing, defaultProtocol: e.target.value as Protocol })}
+              >
+                <option value="anthropic">Anthropic</option>
+                <option value="openai_chat">OpenAI Chat</option>
+                <option value="openai_responses">OpenAI Responses</option>
+              </select>
+            </Field>
+
+            {/* 图标：自定义上传（可选）；不传走品牌图标启发式/首字母占位 */}
+            <Field label={t("vendor.icon")} hint={t("vendor.iconHint")}>
+              <div className="flex items-center gap-3">
+                <BrandIcon
+                  hint={editing.id || editing.name}
+                  fallbackLabel={editing.name || "?"}
+                  iconUrl={editing.icon}
+                  size={32}
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    pickIcon(e.target.files?.[0]);
+                    e.target.value = ""; // 允许重复选同一文件
+                  }}
+                />
+                <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+                  {t("vendor.iconPick")}
+                </Button>
+                {editing.icon && (
+                  <Button variant="ghost" size="sm" onClick={() => setEditing({ ...editing, icon: undefined })}>
+                    {t("vendor.iconClear")}
                   </Button>
-                  {editing.icon && (
-                    <Button variant="ghost" size="sm" onClick={() => setEditing({ ...editing, icon: undefined })}>
-                      <X size={14} /> {t("vendor.iconClear")}
-                    </Button>
-                  )}
-                </div>
+                )}
+              </div>
 
-                {/* 内置品牌预设：**显式挑选**入口（对齐 cc-switch）。
-                    为什么必需：自动匹配按 vendor id / 名称猜品牌，覆盖了大多数情况，但中转站
-                    的名字千奇百怪（「小明API」「林夕公益站」），猜不中时只能退化成首字母色块
-                    —— 用户明知这是个 Claude 中转，却没有任何地方能告诉程序。
-                    存的是**预设键字符串**（不是 data-URL），与 cc-switch 的 `icon` 列同一模型，
-                    故 `Vendor.icon` 字段无需改动。
-                    挑选器本体在 `BrandPresetPicker`，与 Key 编辑器共用一份实现 ——
-                    两处各写一遍必然漂移（一边加了新品牌另一边没加）。 */}
-                <div className="mt-2">
-                  <div className="mb-1.5 text-[11px] text-text-muted">{t("vendor.iconPresetLabel")}</div>
-                  <BrandPresetPicker
-                    value={editing.icon}
-                    onChange={(next) => setEditing({ ...editing, icon: next })}
-                  />
-                </div>
-                <p className="mt-1.5 text-[11px] text-text-muted">{t("vendor.iconHint")}</p>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-text-secondary">{t("vendor.name")}</label>
-                <input
-                  className={inputCls}
-                  value={editing.name}
-                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                  placeholder={t("vendor.namePlaceholder")}
-                  autoFocus
+              {/* 内置品牌预设：**显式挑选**入口（对齐 cc-switch）。
+                  为什么必需：自动匹配按 vendor id / 名称猜品牌，覆盖了大多数情况，但中转站
+                  的名字千奇百怪（「小明API」「林夕公益站」），猜不中时只能退化成首字母色块
+                  —— 用户明知这是个 Claude 中转，却没有任何地方能告诉程序。
+                  存的是**预设键字符串**（不是 data-URL），与 cc-switch 的 `icon` 列同一模型，
+                  故 `Vendor.icon` 字段无需改动。
+                  挑选器本体在 `BrandPresetPicker`，与 Key 编辑器共用一份实现 ——
+                  两处各写一遍必然漂移（一边加了新品牌另一边没加）。 */}
+              <div className="mt-3">
+                <div className="mb-1.5 text-xs text-text-secondary">{t("vendor.iconPresetLabel")}</div>
+                <BrandPresetPicker
+                  value={editing.icon}
+                  onChange={(next) => setEditing({ ...editing, icon: next })}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-text-secondary">{t("vendor.baseUrl")}</label>
-                <input
-                  className={`${inputCls} font-mono`}
-                  value={editing.defaultBaseUrl}
-                  onChange={(e) => setEditing({ ...editing, defaultBaseUrl: e.target.value })}
-                  placeholder="https://api.example.com"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-text-secondary">{t("vendor.protocol")}</label>
-                <select
-                  className={inputCls}
-                  value={editing.defaultProtocol}
-                  onChange={(e) => setEditing({ ...editing, defaultProtocol: e.target.value as Protocol })}
-                >
-                  <option value="anthropic">Anthropic</option>
-                  <option value="openai_chat">OpenAI Chat</option>
-                  <option value="openai_responses">OpenAI Responses</option>
-                </select>
-              </div>
-              {error && <p className="text-sm text-danger">{error}</p>}
-              <div className="flex justify-end gap-2 pt-1">
-                <Button variant="ghost" onClick={() => setEditing(null)} disabled={busy}>
-                  {t("vendor.cancel")}
-                </Button>
-                <Button onClick={save} disabled={busy}>
-                  {t("vendor.save")}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+            </Field>
+            {error && <p role="alert" className="text-danger">{error}</p>}
+            <div className="flex gap-2">
+              <Button onClick={save} disabled={busy}>{t("vendor.save")}</Button>
+              <Button variant="ghost" onClick={() => setEditing(null)} disabled={busy}>{t("vendor.cancel")}</Button>
+            </div>
+          </Section>
         )}
 
-        {/* 自定义厂商 */}
-        {custom.length === 0 && !editing ? (
-          <div className="flex flex-col items-center gap-2 py-10 text-text-secondary">
-            <Building2 size={28} className="opacity-50" />
-            <p className="text-sm">{t("vendor.empty")}</p>
+        <Section title={t("vendor.custom")}>
+          {custom.length === 0 ? (
+            <p className="text-text-secondary">{t("vendor.empty")}</p>
+          ) : (
+            <div className="sr-rows">
+              {custom.map((v) => (
+                <VendorRow key={v.id} vendor={v} onEdit={() => startEdit(v)} onDelete={() => requestRemove(v)} disabled={busy} t={t} />
+              ))}
+            </div>
+          )}
+        </Section>
+
+        <Section title={t("vendor.builtin")} className="space-y-2">
+          <p className="text-xs text-text-secondary">{t("vendor.builtinLocked")}</p>
+          <div className="sr-rows">
+            {builtin.map((v) => <VendorRow key={v.id} vendor={v} disabled={busy} t={t} />)}
           </div>
-        ) : (
-          custom.map((v) => (
-            <VendorRow key={v.id} vendor={v} onEdit={() => startEdit(v)} onDelete={() => requestRemove(v)} disabled={busy} t={t} />
-          ))
-        )}
-
-        {/* 内置厂商（只读） */}
-        {builtin.map((v) => (
-          <VendorRow key={v.id} vendor={v} disabled={busy} t={t} />
-        ))}
+        </Section>
       </div>
       {deleteTarget && (
         <ConfirmDialog
@@ -275,39 +266,21 @@ function VendorRow({
   t: (k: string, p?: Record<string, string | number>) => string;
 }) {
   return (
-    <Card>
-      <CardContent className="flex items-center gap-3 py-3">
-        <BrandIcon hint={vendor.id || vendor.name} fallbackLabel={vendor.name} iconUrl={vendor.icon} size={32} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium text-text-primary">{vendor.name}</span>
-            {vendor.builtin ? (
-              <Badge variant="neutral">
-                <Lock size={11} /> {t("vendor.builtin")}
-              </Badge>
-            ) : (
-              <Badge variant="info">{protocolLabel(vendor.defaultProtocol)}</Badge>
-            )}
-          </div>
-          <p className="mt-0.5 truncate font-mono text-xs text-text-secondary">
-            {vendor.defaultBaseUrl || "—"}
-          </p>
+    <div className="flex items-center gap-3 py-2">
+      <BrandIcon hint={vendor.id || vendor.name} fallbackLabel={vendor.name} iconUrl={vendor.icon} size={24} />
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4">
+        <span className="w-40 max-w-full truncate" title={vendor.name}>{vendor.name}</span>
+        <span className="min-w-0 flex-1 basis-56 truncate font-mono text-xs text-text-secondary" title={vendor.defaultBaseUrl || undefined}>
+          {vendor.defaultBaseUrl || "—"}
+        </span>
+      </div>
+      <span className="shrink-0 text-xs text-text-secondary">{protocolLabel(vendor.defaultProtocol)}</span>
+      {onEdit && onDelete && (
+        <div className="flex">
+          <IconButton variant="ghost" onClick={onEdit} disabled={disabled} title={t("vendor.edit")} label={t("vendor.edit")} icon={<Pencil size={15} />} />
+          <IconButton variant="ghost" onClick={onDelete} disabled={disabled} title={t("vendor.delete")} label={t("vendor.delete")} icon={<Trash2 size={15} />} />
         </div>
-        {vendor.builtin ? (
-          <span className="text-xs text-text-secondary" title={t("vendor.builtinLocked")}>
-            {protocolLabel(vendor.defaultProtocol)}
-          </span>
-        ) : (
-          <div className="flex gap-1">
-            <Button variant="ghost" size="icon" onClick={onEdit} disabled={disabled} title={t("vendor.edit")} aria-label={t("vendor.edit")}>
-              <Pencil size={16} />
-            </Button>
-            <Button variant="ghost" size="icon" onClick={onDelete} disabled={disabled} title={t("vendor.delete")} aria-label={t("vendor.delete")}>
-              <Trash2 size={16} />
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      )}
+    </div>
   );
 }
