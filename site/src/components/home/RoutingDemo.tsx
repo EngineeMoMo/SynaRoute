@@ -159,7 +159,7 @@ export function RoutingDemo() {
                   <div
                     className={cn(
                       "flex min-h-[4.75rem] items-center gap-3.5 rounded-[18px] bg-surface pl-[18px] pr-4 transition-shadow duration-200 lg:h-[88px] lg:gap-4 lg:pl-5 lg:pr-5",
-                      live ? "shadow-[0_0_0_2px_rgb(var(--primary)),0_10px_28px_-8px_rgb(var(--primary)/0.45)]" : "shadow-control",
+                      live ? "lit" : "shadow-control",
                     )}
                   >
                     <span

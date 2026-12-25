@@ -395,6 +395,11 @@
     background-color: rgb(var(--text-primary) / 0.22);
   }
 
+  /* 正在用的那一个：紫色描边 */
+  .lit {
+    @apply shadow-[0_0_0_2px_rgb(var(--primary)),0_10px_28px_-8px_rgb(var(--primary)/0.45)];
+  }
+
   /* 彩色方块上一个白色图形，颜色在 components/ui/PageIcon.tsx */
   .page-icon {
     display: inline-grid;
@@ -635,5 +640,81 @@
   }
   to {
     box-shadow: 0 0 0 11px rgb(var(--primary) / 0);
+  }
+}
+
+/*
+  Windows 的高对比度主题：系统换掉所有自定义颜色，去掉渐变和阴影，只保留用系统颜色名写的颜色。
+  文字和边线它会处理好；只靠底色或阴影画出来的东西会直接消失，在这里用系统颜色重画。
+  平时的外观不受影响。程序的 src/styles.css 最后也有这样一段。
+*/
+@media (forced-colors: active) {
+  /* 有底色的块、按钮和标签都描一圈线，画在里面，不占位置。写在 :where 里，焦点框才盖得过它。 */
+  :where([class^="bg-"]:not(:empty), [class*=" bg-"]:not(:empty), .tile, .quiet, .page-icon, .app-window, .prose-doc :is(pre, blockquote)) {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+  .lit {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  footer {
+    outline: none;
+    border-top: 1px solid;
+  }
+  /* 这个类是一圈透明的线，在这里会显出来，把整个正文框住 */
+  .outline-none {
+    outline: none;
+  }
+  /* 顶栏平时半透明，这里不让后面的字透出来 */
+  .site-header {
+    background-color: Canvas;
+  }
+
+  /* 没有内容、只有底色的元素就是图形：用量的柱子、策略和演示里的连线。黑色的单色图标在白底板上，不用换。 */
+  :is(span, div):empty[class*="bg-"]:where(:not(.bg-black)) {
+    background-color: CanvasText;
+    /* 过渡到一半的颜色不是系统颜色，会被换成背景色，闪一下 */
+    transition: none;
+  }
+  :is(span, div):empty.bg-primary {
+    background-color: Highlight;
+  }
+
+  /*
+    主按钮、选中的和当前的：换成系统的选中色。
+    不加 forced-color-adjust: none 的话，浏览器会给底上的字再垫一块背景色，字就看不见了。
+  */
+  .bg-primary-solid,
+  [role="tab"][aria-selected="true"],
+  [aria-current="page"],
+  :is([data-os="windows"] [data-platform="windows"], [data-os="macos"] [data-platform="macos"], [data-os="linux"] [data-platform="linux"]) .os-button {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+    outline-color: Highlight;
+  }
+
+  /* SVG 的颜色系统不会换：图标跟着旁边的字，演示里的线换成系统颜色，没走到的那条画细 */
+  svg[class*="text-"] {
+    color: inherit;
+  }
+  .stroke-primary {
+    stroke: Highlight;
+  }
+  .stroke-primary\/40 {
+    stroke: CanvasText;
+  }
+  .stroke-text-primary\/12 {
+    stroke: CanvasText;
+    stroke-width: 1.5;
+  }
+  .fill-tile {
+    fill: Canvas;
+  }
+  /* 手机上同样的线是两层底色：下面一层是没走到的，上面一层是走到的 */
+  :is(span, div)[class*="bg-text-primary/"]:not(:empty) {
+    outline: none;
+    background-color: CanvasText;
   }
 }

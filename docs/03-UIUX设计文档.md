@@ -489,7 +489,7 @@
 - 颜色不作唯一信号：健康状态除颜色外附图标/文字（🟢可用 / 🔴不可用），满足色盲可辨。
 - 对比度：正文与背景对比度满足 WCAG AA（≥4.5:1）为设计目标；最终需实测验证。
 - 焦点可见：所有可交互元素有清晰 focus ring（primary 色）。
-- 高对比度：系统会换掉所有自定义颜色，只靠底色画出来的图形会消失。这类图形要在 `src/styles.css` 的 `forced-colors` 段用系统颜色重画，按钮和标签要加 `forced-colors:border`；漏了的话 `tests/forcedColors.test.tsx` 会报错。
+- 高对比度：系统会换掉所有自定义颜色，只靠底色画出来的图形会消失。这类图形要在 `src/styles.css` 的 `forced-colors` 段用系统颜色重画，按钮和标签要加 `forced-colors:border`；漏了的话 `tests/forcedColors.test.tsx` 会报错。官网同样处理，写在 `site/src/styles.css` 的最后一段，同一个测试检查。
 - 文案国际化预留：文案集中管理，便于后续多语言（当前中文优先）。
 
 > 说明：完整无障碍达标需后续用辅助技术实测与专家评审，本节为设计目标而非合规结论。

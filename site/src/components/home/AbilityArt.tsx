@@ -80,7 +80,7 @@ export function BrainArt() {
         </span>
       ))}
       <span className="absolute inset-x-0 bottom-0 flex justify-center">
-        <span className="flex h-16 items-center gap-3 rounded-full bg-surface pl-2.5 pr-6 font-semibold shadow-[0_0_0_2px_rgb(var(--primary)),0_10px_28px_-8px_rgb(var(--primary)/0.45)]">
+        <span className="lit flex h-16 items-center gap-3 rounded-full bg-surface pl-2.5 pr-6 font-semibold">
           <AppIcon id="claude" size={44} className="rounded-full" />
           {t("art.decider")}
         </span>

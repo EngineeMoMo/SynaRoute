@@ -39,7 +39,10 @@ const ICONS: Record<string, { src: string; mono?: boolean; badge?: typeof Termin
   gemini: { src: gemini },
 };
 
-/** 带底板的图标。底板在两种主题里都是白的，和手机、电脑上的应用图标一样。旁边总有名字，所以对读屏软件隐藏。 */
+/**
+ * 带底板的图标。底板在两种主题里都是白的，和手机、电脑上的应用图标一样；高对比度主题里也保留原色，
+ * 有几个标志带黑色部分，换成黑底会缺一块。旁边总有名字，所以对读屏软件隐藏。
+ */
 export function AppIcon({ id, size = 44, className }: { id: string; size?: number; className?: string }) {
   const { src, mono, badge: Badge } = ICONS[id];
   const glyph = Math.round(size * 0.58);
@@ -48,7 +51,7 @@ export function AppIcon({ id, size = 44, className }: { id: string; size?: numbe
     <span
       aria-hidden="true"
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center rounded-[23.5%] bg-white shadow-icon",
+        "relative inline-flex shrink-0 items-center justify-center rounded-[23.5%] bg-white shadow-icon forced-color-adjust-none",
         className,
       )}
       style={{ width: size, height: size }}
