@@ -4,6 +4,7 @@ import {
   getBrand,
   isNearBlack,
   isPresetBrand,
+  pickableBrands,
   resolveBrand,
 } from "@/components/brandIcons";
 import { GENERATED_BRAND_ICONS } from "@/components/brandIcons.generated";
@@ -139,6 +140,24 @@ describe("品牌注册表", () => {
     expect(isPresetBrand("data:image/png;base64,AAAA")).toBe(false);
     expect(isPresetBrand("totally-unknown")).toBe(false);
     expect(isPresetBrand(undefined)).toBe(false);
+  });
+
+  /**
+   * 撤下的公司不再列出，但条目不能删：老用户的 Key 和厂商还在用它们。
+   * 哪些该列出由 tests/brandIdCollision.test.ts 对着内置厂商表核对，这里只管「不列 ≠ 认不出」。
+   */
+  it("不列出的品牌仍认得出图标；已经选了它的，挑选器里还看得到", () => {
+    const hidden = BRANDS.filter((b) => b.unlisted);
+    expect(hidden.length, "一个都没有的话，下面的循环就是空转").toBeGreaterThan(0);
+    const listed = pickableBrands();
+    for (const b of hidden) {
+      expect(listed, `${b.key} 不该出现在挑选器里`).not.toContain(b);
+      expect(resolveBrand(b.key)?.key, `${b.key} 的图标认不出来了`).toBe(b.key);
+      expect(isPresetBrand(b.key), `手动选过 ${b.key} 的会变成裂图`).toBe(true);
+      expect(pickableBrands(b.key), `已选中的 ${b.key} 要看得到，才能取消`).toEqual(
+        BRANDS.filter((x) => !x.unlisted || x === b),
+      );
+    }
   });
 
   it("每个品牌都有中英文名与合法主色", () => {

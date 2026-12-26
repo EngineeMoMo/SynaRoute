@@ -1458,6 +1458,58 @@ mod tests {
         std::fs::remove_dir_all(&dst_dir).ok();
     }
 
+    /// 旧版本的备份里带着已撤下的内置厂商。导入当场就要处理掉，否则用户会看到一批
+    /// 改不了也删不掉的「内置」项，要等下次启动才消失。
+    #[test]
+    fn importing_an_old_backup_does_not_bring_back_withdrawn_vendors() {
+        for mode in [ImportMode::Merge, ImportMode::Replace] {
+            let dir = temp_dir("withdrawn_vendors");
+            let store = store_at(&dir);
+            let before: Vec<String> = store.list_vendors().into_iter().map(|v| v.id).collect();
+            let mut used = key("relay", "旧机器上的 Key");
+            used.vendor = "openrouter".into();
+            let payload = ExportPayload {
+                routing: None, decision: None,
+                keys: vec![used],
+                brain: vec![],
+                vendors: serde_json::from_str(include_str!("testdata/vendors-v0.1.133.json")).unwrap(),
+                settings: store.get_settings(),
+            };
+            assert!(payload.vendors.len() > before.len(), "前置条件：备份里的内置厂商比现在多");
+            store.apply_imported_config(&payload, mode).unwrap();
+
+            let (builtin, custom): (Vec<_>, Vec<_>) = store.list_vendors().into_iter().partition(|v| v.builtin);
+            assert_eq!(builtin.into_iter().map(|v| v.id).collect::<Vec<_>>(), before, "{mode:?}");
+            assert_eq!(custom.into_iter().map(|v| v.id).collect::<Vec<_>>(), ["openrouter"], "{mode:?}：还有 Key 在用的要留下");
+            store.delete_vendor("openrouter").expect("留下的那条用户能自己删");
+            assert_eq!(store.get_key("relay").unwrap().vendor, "openrouter");
+            drop(store);
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    /// 用户自己加的、或升级后转为自定义的同名厂商，不能被旧备份里的内置项盖掉。
+    /// 盖掉之后它就成了「没改过的旧内置项」，会接着被当成没用过的删除。
+    #[test]
+    fn an_old_backup_never_replaces_the_users_own_vendor() {
+        let dir = temp_dir("own_vendor");
+        let store = store_at(&dir);
+        let own = vendor("openrouter", false);
+        store.upsert_vendor(own.clone()).unwrap();
+        let payload = ExportPayload {
+            routing: None, decision: None,
+            keys: vec![],
+            brain: vec![],
+            vendors: serde_json::from_str(include_str!("testdata/vendors-v0.1.133.json")).unwrap(),
+            settings: store.get_settings(),
+        };
+        store.apply_imported_config(&payload, ImportMode::Merge).unwrap();
+        let kept = store.list_vendors().into_iter().find(|v| v.id == own.id).expect("用户自己的厂商不见了");
+        assert_eq!(serde_json::to_value(kept).unwrap(), serde_json::to_value(own).unwrap());
+        drop(store);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// 文件里没有的 Key 对应的密钥不得被导入（避免留下无主密钥）。
     #[test]
     fn orphan_secrets_are_not_imported() {

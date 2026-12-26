@@ -29,7 +29,7 @@
 
 import { GENERATED_BRAND_ICONS } from "@/components/brandIcons.generated";
 
-/** 品牌分组，供挑选器分段展示（30+ 个平铺成一排是找不到东西的）。 */
+/** 品牌分组，供挑选器分段展示（二十多个平铺成一排是找不到东西的）。 */
 export type BrandGroup = "official" | "china" | "gateway" | "local";
 
 export interface Brand {
@@ -51,6 +51,12 @@ export interface Brand {
    * 逐个校验，加了会撞的词会直接变红。
    */
   keywords: string[];
+  /**
+   * 不在挑选器里列出，只用来认图标。厂商管理只收大公司，这些中转、托管平台和小厂商已经撤下；
+   * 条目还要留着，因为老用户的 Key 仍在用它们，删掉会退成一个随机颜色的字母块，
+   * 手动选过这个图标的还会变成裂图。
+   */
+  unlisted?: true;
 }
 
 const generated = new Map(GENERATED_BRAND_ICONS.map((g) => [g.key, g]));
@@ -243,6 +249,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "baichuan",
+    unlisted: true,
     label: "百川 Baichuan",
     labelEn: "Baichuan",
     group: "china",
@@ -251,6 +258,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "lingyiwanwu",
+    unlisted: true,
     label: "零一万物 Yi",
     labelEn: "01.AI / Yi",
     group: "china",
@@ -262,6 +270,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "infini",
+    unlisted: true,
     label: "无问芯穹",
     labelEn: "Infini-AI",
     group: "china",
@@ -272,6 +281,7 @@ export const BRANDS: Brand[] = [
   // ---------------- 聚合 / 中转 / 托管 ----------------
   {
     key: "openrouter",
+    unlisted: true,
     label: "OpenRouter",
     labelEn: "OpenRouter",
     group: "gateway",
@@ -281,6 +291,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "siliconflow",
+    unlisted: true,
     label: "硅基流动 SiliconFlow",
     labelEn: "SiliconFlow",
     group: "gateway",
@@ -289,6 +300,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "groq",
+    unlisted: true,
     label: "Groq",
     labelEn: "Groq",
     group: "gateway",
@@ -297,6 +309,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "together",
+    unlisted: true,
     label: "Together AI",
     labelEn: "Together AI",
     group: "gateway",
@@ -305,6 +318,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "fireworks",
+    unlisted: true,
     label: "Fireworks AI",
     labelEn: "Fireworks AI",
     group: "gateway",
@@ -313,6 +327,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "novita",
+    unlisted: true,
     label: "Novita AI",
     labelEn: "Novita AI",
     group: "gateway",
@@ -321,6 +336,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "deepinfra",
+    unlisted: true,
     label: "DeepInfra",
     labelEn: "DeepInfra",
     group: "gateway",
@@ -329,6 +345,7 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "huggingface",
+    unlisted: true,
     label: "Hugging Face",
     labelEn: "Hugging Face",
     group: "gateway",
@@ -338,13 +355,12 @@ export const BRANDS: Brand[] = [
   },
   {
     key: "aihubmix",
+    unlisted: true,
     label: "AiHubMix",
     labelEn: "AiHubMix",
     group: "gateway",
     color: "#006FFB",
-    // simple-icons 没有它 → 首字母色块。它是内置厂商之一，
-    // 少这条会让厂商列表里那一项显示成一个随机哈希色的字母块
-    // （Rust 侧 `every_vendor_id_appears_in_the_frontend_brand_keywords` 会红）。
+    // simple-icons 没有它 → 首字母色块。
     keywords: ["aihubmix", "inferera"],
   },
   {
@@ -357,7 +373,7 @@ export const BRANDS: Brand[] = [
     // `resolveBrand` 取**最长**命中，而 `openai`（6）比 `azure`（5）长 ——
     // 少了这一条，「Azure OpenAI」那一行会渲染成 **OpenAI 的绿色花瓣 logo**。
     // 内置厂商 `icon: None`，界面走的正是这条启发式，所以是用户直接看得见的错。
-    // 判据见 brandIcons.test.ts 里由 33 条厂商 id **自动生成**的那组用例。
+    // 判据见 tests/brandIdCollision.test.ts，用例由内置厂商 id **自动生成**。
     // `azure-openai` = 厂商 id；`azure openai` = 显示名里的写法（**空格**，不是连字符）。
     // 两种都要收：界面有些地方传 `vendor.id` 当 hint、有些地方传 `vendor.name`。
     keywords: [
@@ -417,6 +433,14 @@ export function isPresetBrand(v: string | undefined): boolean {
 
 export function getBrand(key: string | undefined): Brand | undefined {
   return key ? BY_KEY.get(key) : undefined;
+}
+
+/**
+ * 图标挑选器里列出的品牌。`current` 是当前已选中的那个：即使它已不再列出，也要显示出来，
+ * 否则用户看不到自己选过什么，也没法点一下取消。
+ */
+export function pickableBrands(current?: string): Brand[] {
+  return BRANDS.filter((b) => !b.unlisted || b.key === current);
 }
 
 /**

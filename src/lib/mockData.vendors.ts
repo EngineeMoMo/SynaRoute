@@ -103,58 +103,6 @@ export const MOCK_VENDORS: Vendor[] = [
     { realName: "4.0Ultra", displayName: "星火 4.0 Ultra" },
     { realName: "generalv3.5", displayName: "星火 V3.5" },
   ] },
-  { id: "lingyiwanwu", name: "零一万物 Yi", defaultBaseUrl: "https://api.lingyiwanwu.com/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "yi-lightning", displayName: "Yi Lightning" },
-    { realName: "yi-large", displayName: "Yi Large" },
-  ] },
-  { id: "baichuan", name: "百川智能", defaultBaseUrl: "https://api.baichuan-ai.com/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "Baichuan4-Turbo", displayName: "Baichuan4 Turbo" },
-    { realName: "Baichuan4-Air", displayName: "Baichuan4 Air" },
-  ] },
-  { id: "infini", name: "无问芯穹 Infini-AI", defaultBaseUrl: "https://cloud.infini-ai.com/maas/v1", defaultProtocol: "openai_chat", builtin: true },
-  { id: "openrouter", name: "OpenRouter", defaultBaseUrl: "https://openrouter.ai/api/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "anthropic/claude-opus-5", displayName: "Claude Opus 5", contextWindow: 1000000 },
-    { realName: "anthropic/claude-sonnet-5", displayName: "Claude Sonnet 5", contextWindow: 1000000 },
-    { realName: "moonshotai/kimi-k3", displayName: "Kimi K3", contextWindow: 1048576 },
-    { realName: "z-ai/glm-5.3", displayName: "GLM-5.3", contextWindow: 1048576 },
-    { realName: "deepseek/deepseek-v4-pro", displayName: "DeepSeek V4 Pro", contextWindow: 1048576 },
-  ] },
-  { id: "groq", name: "Groq", defaultBaseUrl: "https://api.groq.com/openai/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "openai/gpt-oss-120b", displayName: "GPT-OSS 120B", contextWindow: 131072 },
-    { realName: "openai/gpt-oss-20b", displayName: "GPT-OSS 20B", contextWindow: 131072 },
-    { realName: "minimaxai/minimax-m2.7", displayName: "MiniMax M2.7", contextWindow: 196608 },
-  ] },
-  { id: "together", name: "Together AI", defaultBaseUrl: "https://api.together.ai/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "moonshotai/Kimi-K3", displayName: "Kimi K3", contextWindow: 1048576 },
-    { realName: "zai-org/GLM-5.2", displayName: "GLM-5.2", contextWindow: 1000000 },
-    { realName: "deepseek-ai/DeepSeek-V4-Pro", displayName: "DeepSeek V4 Pro", contextWindow: 512000 },
-    { realName: "openai/gpt-oss-120b", displayName: "GPT-OSS 120B", contextWindow: 128000 },
-  ] },
-  { id: "fireworks", name: "Fireworks AI", defaultBaseUrl: "https://api.fireworks.ai/inference/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", contextWindow: 1048576 },
-    { realName: "accounts/fireworks/models/deepseek-v4-pro", displayName: "DeepSeek V4 Pro", contextWindow: 1048576 },
-    { realName: "accounts/fireworks/models/glm-5p2", displayName: "GLM-5.2", contextWindow: 1048576 },
-  ] },
-  { id: "deepinfra", name: "DeepInfra", defaultBaseUrl: "https://api.deepinfra.com/v1/openai", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "moonshotai/Kimi-K3", displayName: "Kimi K3", contextWindow: 1048576 },
-    { realName: "deepseek-ai/DeepSeek-V4-Pro-0813", displayName: "DeepSeek V4 Pro", contextWindow: 1048576 },
-    { realName: "zai-org/GLM-5.2", displayName: "GLM-5.2", contextWindow: 1048576 },
-  ] },
-  { id: "novita", name: "Novita AI", defaultBaseUrl: "https://api.novita.ai/openai/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "zai-org/glm-5.2", displayName: "GLM-5.2", contextWindow: 1000000 },
-    { realName: "deepseek/deepseek-v4-pro", displayName: "DeepSeek V4 Pro", contextWindow: 1000000 },
-    { realName: "minimax/minimax-m3", displayName: "MiniMax M3", contextWindow: 1000000 },
-  ] },
-  { id: "siliconflow", name: "硅基流动 SiliconFlow", defaultBaseUrl: "https://api.siliconflow.cn/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "deepseek-ai/DeepSeek-V4-Flash", displayName: "DeepSeek V4 Flash", contextWindow: 1048576 },
-    { realName: "moonshotai/Kimi-K2.7-Code", displayName: "Kimi K2.7 Code", contextWindow: 262144 },
-    { realName: "Pro/zai-org/GLM-5.2", displayName: "GLM-5.2 (Pro)", contextWindow: 1048576 },
-  ] },
-  { id: "aihubmix", name: "AiHubMix", defaultBaseUrl: "https://aihubmix.com/v1", defaultProtocol: "openai_chat", builtin: true, presetModels: [
-    { realName: "claude-sonnet-4-5", displayName: "Claude Sonnet 4.5", contextWindow: 200000 },
-    { realName: "claude-opus-4-5", displayName: "Claude Opus 4.5", contextWindow: 200000 },
-    { realName: "gemini-3.5-flash", displayName: "Gemini 3.5 Flash", contextWindow: 1048576 },
-  ] },
   { id: "azure-openai", name: "Azure OpenAI（需填自己的资源名）", defaultBaseUrl: "https://{RESOURCE_NAME}.openai.azure.com/openai/v1", defaultProtocol: "openai_chat", builtin: true },
   { id: "ollama", name: "Ollama（本机）", defaultBaseUrl: "http://localhost:11434/v1", defaultProtocol: "openai_chat", builtin: true },
   { id: "lmstudio", name: "LM Studio（本机）", defaultBaseUrl: "http://localhost:1234/v1", defaultProtocol: "openai_chat", builtin: true },

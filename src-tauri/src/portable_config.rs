@@ -134,6 +134,9 @@ pub(crate) fn apply(
     payload: &ExportPayload,
     mode: ImportMode,
 ) -> AppResult<()> {
+    // 调用方已经合并完 Key 与厂商。旧版本的备份里还带着撤下的内置厂商，不在这里处理，
+    // 它们就会以改不了也删不掉的「内置」项出现，直到下次启动。
+    crate::vendors::retired::migrate(config);
     if mode == ImportMode::Replace {
         config.routing = payload.routing.clone().unwrap_or_default();
         config.decision = payload.decision.clone().unwrap_or_default();

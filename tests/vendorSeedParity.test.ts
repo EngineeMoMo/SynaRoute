@@ -22,7 +22,7 @@ import { MOCK_VENDORS } from "../src/lib/mockData.vendors";
  * 演示数据，而演示数据的精度要求本就不同。一个部分为真的判据，边界必须显式。
  *
  * 顺序也纳入：`builtin_seed()` 的注释写明「顺序即界面顺序」（国际原厂 → 国内原厂 →
- * 聚合/中转 → 本机推理 → 自定义），演示模式若顺序不同，截出来的图与产品也不是一回事。
+ * 云平台 → 本机推理 → 自定义），演示模式若顺序不同，截出来的图与产品也不是一回事。
  */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -81,7 +81,7 @@ describe("内置厂商清单：Rust 与演示数据不得分叉", () => {
   it("解析器本身没空转", () => {
     // 反向判据：抠不出足够多条就说明解析坏了，别让一个恒绿的门悄悄放行
     // （同 `invoke-command-must-exist` 那条教训）。
-    expect(rust.length).toBeGreaterThan(25);
+    expect(rust.length).toBeGreaterThan(20);
     expect(rust.map((v) => v.id)).toContain("anthropic");
     expect(rust.map((v) => v.id)).toContain("custom");
   });

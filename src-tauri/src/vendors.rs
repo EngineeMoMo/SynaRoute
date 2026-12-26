@@ -7,18 +7,23 @@
 //!
 //! 每条 `base_url` 都做过**可证伪的探测**：拿一个 bogus key 打该路径，
 //! **401/403 = 路由存在**、**404 = 不存在**。这个手法能区分「地址对但没鉴权」与
-//! 「地址压根错了」，比读文档可靠 —— 好几家的文档自身就不自洽（Novita 的 SDK 示例
-//! 与 curl 示例 base 不一样；Cohere 的 chat 示例用 `.ai` 而 audio 示例用 `.com`）。
+//! 「地址压根错了」，比读文档可靠 —— 文档自身就可能不自洽（Cohere 的 chat 示例用 `.ai`
+//! 而 audio 示例用 `.com`）。
 //!
-//! # 几条会让「一键导入」直接失败的坑（都已按实测处置）
+//! # 收哪些
 //!
-//! - **路径段顺序**：Groq 是 `/openai/v1`，DeepInfra 是 `/v1/openai` —— 恰好相反，抄错即 404。
-//! - **Fireworks 的模型 id 把小数点写成字母 `p`**（GLM 5.2 → `glm-5p2`），
-//!   且必须带完整 `accounts/fireworks/models/` 三段前缀。写 `glm-5.2` 必 404。
-//! - **SiliconFlow 的 `Pro/` 前缀**：同一份权重有免费档与 `Pro/` 付费档两个 id，
-//!   多写或少写一个 `Pro/` 就 404，而它不会告诉你原因。
-//! - **Together 的模型 id 大小写敏感**，且与 Novita 同款权重的 id 大小写不同
-//!   （`zai-org/GLM-5.2` vs `zai-org/glm-5.2`）—— 跨平台照抄 id 是 404 的头号来源。
+//! 用户 2026-12-25 的要求：除了魔法家族，其他非大公司的全部移除。执行时的口径：
+//!
+//! - 留自己做模型的大公司（已上市，或估值在百亿美元以上），以及微软的 Azure；
+//! - 留 Ollama、LM Studio（用户同日确认保留）与「自定义」：它们是接入方式，不是哪家公司的服务；
+//! - 中转、聚合、托管平台和小模型厂商不收，要用的人在「厂商管理」里自己加。
+//!
+//! 增减名单要连同 `only_approved_vendors_are_built_in` 一起改；撤下的条目要登记进
+//! [`retired`]，否则老用户配置里那一份会变成既改不了也删不掉的「内置」项。
+//!
+//! # 会让「一键导入」直接失败的坑（已按实测处置）
+//!
+//! - **Perplexity 不能填裸的 `api.perplexity.ai`**，理由见它那一条。
 //! - **Azure 的鉴权头是 `api-key:` 而不是 `Authorization: Bearer`**，且请求体的 `model`
 //!   要填「你的部署名」。故它的 base_url 只能给模板（含 `{RESOURCE_NAME}` 占位），
 //!   不能当成开箱可用项。
@@ -75,7 +80,7 @@ fn pm_unknown(real: &str, disp: &str) -> PresetModel {
 
 /// 内置厂商种子。
 ///
-/// **顺序即界面顺序**：魔法家族 → 国际原厂 → 国内原厂 → 聚合/中转 → 本机推理 → 自定义。
+/// **顺序即界面顺序**：魔法家族 → 国际原厂 → 国内原厂 → 云平台 → 本机推理 → 自定义。
 /// `custom` 必须排最后（它是「以上都不是」的兜底项）。
 pub fn builtin_seed() -> Vec<Vendor> {
     use Protocol::{Anthropic, OpenaiChat, OpenaiResponses};
@@ -310,146 +315,7 @@ pub fn builtin_seed() -> Vec<Vendor> {
             OpenaiChat,
             vec![pm_unknown("4.0Ultra", "星火 4.0 Ultra"), pm_unknown("generalv3.5", "星火 V3.5")],
         ),
-        // 零一万物 Yi。实测 401 `Illegal ApiKey`。
-        mk(
-            "lingyiwanwu",
-            "零一万物 Yi",
-            "https://api.lingyiwanwu.com/v1",
-            OpenaiChat,
-            vec![pm_unknown("yi-lightning", "Yi Lightning"), pm_unknown("yi-large", "Yi Large")],
-        ),
-        // 百川。实测 401（错误体照抄 OpenAI，连 `platform.openai.com` 的指路都留着）。
-        mk(
-            "baichuan",
-            "百川智能",
-            "https://api.baichuan-ai.com/v1",
-            OpenaiChat,
-            vec![pm_unknown("Baichuan4-Turbo", "Baichuan4 Turbo"), pm_unknown("Baichuan4-Air", "Baichuan4 Air")],
-        ),
-        // 无问芯穹 Infini-AI（国内多模型托管）。实测 401 `请使用正确的api key进行请求`。
-        mk(
-            "infini",
-            "无问芯穹 Infini-AI",
-            "https://cloud.infini-ai.com/maas/v1",
-            OpenaiChat,
-            vec![],
-        ),
-        // ==================== 聚合 / 中转 / 托管 ====================
-        // 取证最强的一家：模型 id 与 context 直接来自它自己的公开接口
-        // https://openrouter.ai/api/v1/models（无需鉴权，实测返 417 个模型）。
-        mk(
-            "openrouter",
-            "OpenRouter",
-            "https://openrouter.ai/api/v1",
-            OpenaiChat,
-            vec![
-                pm("anthropic/claude-opus-5", "Claude Opus 5", 1_000_000),
-                pm("anthropic/claude-sonnet-5", "Claude Sonnet 5", 1_000_000),
-                pm("moonshotai/kimi-k3", "Kimi K3", 1_048_576),
-                pm("z-ai/glm-5.3", "GLM-5.3", 1_048_576),
-                pm("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro", 1_048_576),
-            ],
-        ),
-        // ⚠️ base 是 `/openai/v1`（openai 在前、v1 在后）—— 与 DeepInfra 恰好相反。
-        // 实测**没有** Anthropic 端点（/anthropic/v1/messages 与 /openai/v1/messages 都 404），
-        // 所以 Groq 只能走本代理做协议转换，不能给 Claude Code 直连。
-        mk(
-            "groq",
-            "Groq",
-            "https://api.groq.com/openai/v1",
-            OpenaiChat,
-            vec![
-                pm("openai/gpt-oss-120b", "GPT-OSS 120B", 131_072),
-                pm("openai/gpt-oss-20b", "GPT-OSS 20B", 131_072),
-                pm("minimaxai/minimax-m2.7", "MiniMax M2.7", 196_608),
-            ],
-        ),
-        // ⚠️ 模型 id **大小写敏感**，且与 Novita 同款权重的写法不同
-        // （这里 `zai-org/GLM-5.2` 大写，Novita 是全小写）。跨平台照抄必 404。
-        mk(
-            "together",
-            "Together AI",
-            "https://api.together.ai/v1",
-            OpenaiChat,
-            vec![
-                pm("moonshotai/Kimi-K3", "Kimi K3", 1_048_576),
-                pm("zai-org/GLM-5.2", "GLM-5.2", 1_000_000),
-                pm("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", 512_000),
-                pm("openai/gpt-oss-120b", "GPT-OSS 120B", 128_000),
-            ],
-        ),
-        // ⚠️ 两个必踩的坑：① 必须带完整 `accounts/fireworks/models/` 三段前缀；
-        // ② slug 里的**小数点写成字母 p**（GLM 5.2 → `glm-5p2`）。写 `glm-5.2` 必 404。
-        mk(
-            "fireworks",
-            "Fireworks AI",
-            "https://api.fireworks.ai/inference/v1",
-            OpenaiChat,
-            vec![
-                pm("accounts/fireworks/models/kimi-k3", "Kimi K3", 1_048_576),
-                pm(
-                    "accounts/fireworks/models/deepseek-v4-pro",
-                    "DeepSeek V4 Pro",
-                    1_048_576,
-                ),
-                pm("accounts/fireworks/models/glm-5p2", "GLM-5.2", 1_048_576),
-            ],
-        ),
-        // ⚠️ base 是 `/v1/openai`（v1 在前、openai 在后）—— 与 Groq 恰好相反。
-        // 实测**没有** Responses API（/v1/openai/responses 返 404）。
-        mk(
-            "deepinfra",
-            "DeepInfra",
-            "https://api.deepinfra.com/v1/openai",
-            OpenaiChat,
-            vec![
-                pm("moonshotai/Kimi-K3", "Kimi K3", 1_048_576),
-                pm(
-                    "deepseek-ai/DeepSeek-V4-Pro-0813",
-                    "DeepSeek V4 Pro",
-                    1_048_576,
-                ),
-                pm("zai-org/GLM-5.2", "GLM-5.2", 1_048_576),
-            ],
-        ),
-        // 它自己文档不自洽（SDK 示例不带 v1、curl 带 v1），实测三种都能路由；
-        // 取文档 curl 那条最稳。
-        mk(
-            "novita",
-            "Novita AI",
-            "https://api.novita.ai/openai/v1",
-            OpenaiChat,
-            vec![
-                pm("zai-org/glm-5.2", "GLM-5.2", 1_000_000),
-                pm("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro", 1_000_000),
-                pm("minimax/minimax-m3", "MiniMax M3", 1_000_000),
-            ],
-        ),
-        // ⚠️ `Pro/` 前缀是这家独有的 404 源：同一份权重有免费档与 `Pro/` 付费档两个 id，
-        // 多写或少写一个就 404，而它不会告诉你原因。
-        mk(
-            "siliconflow",
-            "硅基流动 SiliconFlow",
-            "https://api.siliconflow.cn/v1",
-            OpenaiChat,
-            vec![
-                pm("deepseek-ai/DeepSeek-V4-Flash", "DeepSeek V4 Flash", 1_048_576),
-                pm("moonshotai/Kimi-K2.7-Code", "Kimi K2.7 Code", 262_144),
-                pm("Pro/zai-org/GLM-5.2", "GLM-5.2 (Pro)", 1_048_576),
-            ],
-        ),
-        // 主机是裸 aihubmix.com（**没有** api. 前缀）。
-        mk(
-            "aihubmix",
-            "AiHubMix",
-            "https://aihubmix.com/v1",
-            OpenaiChat,
-            vec![
-                pm("claude-sonnet-4-5", "Claude Sonnet 4.5", 200_000),
-                pm("claude-opus-4-5", "Claude Opus 4.5", 200_000),
-                pm("gemini-3.5-flash", "Gemini 3.5 Flash", 1_048_576),
-            ],
-        ),
+        // ==================== 云平台 ====================
         // 🔴 base_url 是**用户专属**的（`{RESOURCE_NAME}` 要换成自己的资源名），
         // 且两条差异会让「一键导入」直接失败，必须让用户知道：
         // ① 鉴权头是 `api-key:` 而不是 `Authorization: Bearer`；
@@ -532,6 +398,26 @@ mod tests {
         );
     }
 
+    /// 内置名单逐条钉住：增减或换位置都要先让用户确认，标准见模块头「收哪些」。
+    ///
+    /// 2026-12-10 加过五家，第二天又撤掉，图标、演示数据和测试都跟着改了两遍，
+    /// 还得为已经升级过的用户补一套迁移。
+    #[test]
+    fn only_approved_vendors_are_built_in() {
+        let ids: Vec<String> = builtin_seed().into_iter().map(|v| v.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "mofamilys", // 用户点名保留
+                "anthropic", "openai", "gemini", "xai", "mistral", "cohere", "perplexity", "meta-llama",
+                "deepseek", "zhipu", "moonshot", "qwen", "doubao", "minimax", "hunyuan", "ernie", "stepfun", "spark",
+                "azure-openai",
+                "ollama", "lmstudio",
+                "custom",
+            ]
+        );
+    }
+
     /// 预设模型的判据。
     ///
     /// `context_window: None` 的语义是「**未取证**」，不是「无限制」——
@@ -569,7 +455,7 @@ mod tests {
         }
     }
 
-    /// 那几家**已知会 404** 的 id 形态必须保持原样。
+    /// **已知会 404** 的地址形态必须保持原样。
     ///
     /// 这条不是洁癖：这些形态每一个都是实测踩出来的 404 源，而「顺手把它改成看起来
     /// 更整齐的样子」是极自然的举动 —— 改完之后用户一键导入的每个请求都 404，
@@ -579,61 +465,11 @@ mod tests {
         let seed = builtin_seed();
         let by = |id: &str| seed.iter().find(|v| v.id == id).expect(id).clone();
 
-        // Fireworks：小数点写成字母 p，且必须带三段前缀
-        let fw = by("fireworks");
-        assert!(
-            fw.preset_models
-                .iter()
-                .all(|m| m.real_name.starts_with("accounts/fireworks/models/")),
-            "Fireworks 的模型 id 必须带完整 accounts/fireworks/models/ 前缀，否则 404"
-        );
-        assert!(
-            fw.preset_models.iter().any(|m| m.real_name.ends_with("glm-5p2")),
-            "Fireworks 把小数点写成字母 p（glm-5p2）；写 glm-5.2 必 404"
-        );
-
-        // Groq 与 DeepInfra 的路径段顺序恰好相反 —— 抄错即 404
-        assert!(
-            by("groq").default_base_url.ends_with("/openai/v1"),
-            "Groq 是 /openai/v1（openai 在前）"
-        );
-        assert!(
-            by("deepinfra").default_base_url.ends_with("/v1/openai"),
-            "DeepInfra 是 /v1/openai（v1 在前）—— 与 Groq 相反"
-        );
-
-        // SiliconFlow 的 Pro/ 前缀：同一权重有免费档与付费档两个 id
-        assert!(
-            by("siliconflow")
-                .preset_models
-                .iter()
-                .any(|m| m.real_name.starts_with("Pro/")),
-            "SiliconFlow 的付费档必须带 Pro/ 前缀"
-        );
-
-        // Together 的 id 大小写敏感，且与 Novita 同款权重写法不同
-        let tg = by("together");
-        let nv = by("novita");
-        assert!(
-            tg.preset_models.iter().any(|m| m.real_name == "zai-org/GLM-5.2"),
-            "Together 是大写 GLM-5.2"
-        );
-        assert!(
-            nv.preset_models.iter().any(|m| m.real_name == "zai-org/glm-5.2"),
-            "Novita 是小写 glm-5.2 —— 与 Together 不同，跨平台照抄必 404"
-        );
-
         // Perplexity 不能用裸 api.perplexity.ai（与本项目的 base+path 拼法不兼容）
         assert_eq!(
             by("perplexity").default_base_url,
             "https://api.perplexity.ai/router/v1",
             "Perplexity 必须用 router 端点；裸 api.perplexity.ai 在本项目里必然 404"
-        );
-
-        // AiHubMix 的主机没有 api. 前缀
-        assert!(
-            by("aihubmix").default_base_url.starts_with("https://aihubmix.com/"),
-            "AiHubMix 的主机是裸 aihubmix.com（没有 api. 前缀）"
         );
 
         // Azure 的 base_url 是模板，必须留着占位符（否则用户会以为开箱可用）

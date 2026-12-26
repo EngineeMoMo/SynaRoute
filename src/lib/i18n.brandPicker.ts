@@ -11,7 +11,7 @@ type Dict = Record<string, string>;
 
 export const brandPickerZh: Dict = {
   "brandPicker.search": "搜索厂商（名称、GLM、bigmodel…）",
-  // 分组名。32 个品牌平铺成一排是找不到东西的，故按「这是哪一类供应商」分四段。
+  // 分组名。二十多个品牌平铺成一排是找不到东西的，故按「这是哪一类供应商」分四段。
   "brandPicker.group.official": "国际原厂",
   "brandPicker.group.china": "国内原厂",
   "brandPicker.group.gateway": "聚合 / 中转 / 托管",

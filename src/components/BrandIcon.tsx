@@ -7,6 +7,7 @@ import {
   getBrand,
   isNearBlack,
   isPresetBrand,
+  pickableBrands,
   resolveBrand,
   type Brand,
   type BrandGroup,
@@ -152,7 +153,7 @@ const GROUP_ORDER: BrandGroup[] = ["official", "china", "gateway", "local"];
  * # 为什么从「一排色块」改成「搜索 + 分组」
  *
  * 上一版是把全部预设平铺成一排 9×9 方块。8 个时还能扫一眼找到，
- * 现在是 32 个，平铺后在一个约 360px 宽的表单里要折成四五行、且只能靠 hover
+ * 现在有二十多个，平铺后在一个约 360px 宽的表单里要折成几行、且只能靠 hover
  * 看 title 才知道哪个是哪个 —— 等于逼用户逐个悬停。
  *
  * 现在：一个搜索框 + 按「国际原厂 / 国内原厂 / 聚合中转 / 本机」分四段，
@@ -190,9 +191,9 @@ export function BrandPresetPicker({
       b.keywords.some((k) => k.includes(needle));
     return GROUP_ORDER.map((g) => ({
       group: g,
-      items: BRANDS.filter((b) => b.group === g && match(b)),
+      items: pickableBrands(value).filter((b) => b.group === g && match(b)),
     })).filter((x) => x.items.length > 0);
-  }, [q]);
+  }, [q, value]);
 
   return (
     <div className="space-y-2">
@@ -224,7 +225,7 @@ export function BrandPresetPicker({
         )}
       </div>
 
-      {/* 限高 + 自己滚：内联形态嵌在表单里，32 个品牌全展开会把保存按钮顶到屏幕外。
+      {/* 限高 + 自己滚：内联形态嵌在表单里，品牌全展开会把保存按钮顶到屏幕外。
           弹窗形态传 listClassName 放开限高（那里没有「顶出屏幕」的问题）。 */}
       <div className={`space-y-2.5 overflow-y-auto pr-1 ${listClassName ?? "max-h-56"}`}>
         {groups.map(({ group, items }) => (

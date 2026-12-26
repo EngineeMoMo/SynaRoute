@@ -3078,6 +3078,10 @@ Tauri 2 桌面应用（Rust 后端 `src-tauri/` + React/TS 前端）。代理路
     `/v1/openai`（恰好相反）、Fireworks 把模型名的小数点写成字母 `p`、SiliconFlow 的 `Pro/` 前缀、
     Together 与 Novita 同款权重的 id **大小写不同**、Ark 的 `model` 很多账号要填「推理接入点 ID」、
     讯飞要填 APIPassword 而不是 APIKey:APISecret 那一对。
+    <br>🔴 **2026-12-25 起内置只剩 23 条**（用户要求：除了魔法家族，其他非大公司的全部移除）：撤下 11 家
+    中转、托管平台和小厂商，上面 Groq / DeepInfra / Fireworks / SiliconFlow / Together 那几条坑已随条目移出
+    模块头。名单由 `only_approved_vendors_are_built_in` 钉住，别为了「齐全」再加回去；老配置里的由
+    `vendors_retired.rs` 处理（没用过的移除，在用的转为自定义），启动时和导入备份后各跑一次。
     <br>拿不到权威来源的一律 `context_window: None`（语义是「未取证」，不是「无限制」）。
     <br>🔴 **`builtin_seed()` 只在 `vendors.is_empty()` 时注入** —— 不补迁移的话
     「加了厂商但老用户看不到」，是个典型静默失效。已补「升级时补入新增内置项、

@@ -1266,8 +1266,7 @@ impl Store {
             if mode == ImportMode::Replace {
                 cfg.keys.clear();
                 cfg.brain.clear();
-                // vendors 不清空：内置厂商种子（builtin=true）是程序自带的，清掉会让
-                // 「一键导入预设模型」失效；导入的自定义厂商按 id 覆盖即可。
+                // 内置厂商是程序自带的，清掉会让「一键导入预设模型」失效；自定义的按 id 覆盖即可。
                 cfg.vendors.retain(|v| v.builtin);
             }
             for k in &payload.keys {
@@ -1286,6 +1285,7 @@ impl Store {
             }
             for v in &payload.vendors {
                 match cfg.vendors.iter_mut().find(|x| x.id == v.id) {
+                    Some(own) if v.builtin && !own.builtin => {} // 备份里的内置项不覆盖用户自己的同名厂商
                     Some(slot) => *slot = v.clone(),
                     None => cfg.vendors.push(v.clone()),
                 }

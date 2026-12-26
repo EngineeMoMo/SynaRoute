@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveBrand } from "../src/components/brandIcons";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BrandPresetPicker } from "../src/components/BrandIcon";
+import { getBrand, resolveBrand } from "../src/components/brandIcons";
 
 /**
  * **每个内置厂商 id 都必须解析回自己的品牌** —— 用例从 Rust 侧的厂商清单**自动生成**。
@@ -70,7 +73,7 @@ describe("内置厂商 id 不得解析到别家品牌", () => {
 
   it("解析器没空转", () => {
     // 反向判据：抠不出足够多 id 就说明上面的解析坏了，别让一个恒绿的门悄悄放行。
-    expect(ids.length).toBeGreaterThan(25);
+    expect(ids.length).toBeGreaterThan(20);
     expect(ids).toContain("azure-openai");
     expect(ids).toContain("custom");
   });
@@ -91,5 +94,15 @@ describe("内置厂商 id 不得解析到别家品牌", () => {
     // 两条路都得对。Azure 那条的显示名是「Azure OpenAI（需填自己的资源名）」，
     // 同样会命中 `openai` 而不是 `azure`。
     expect(resolveBrand("Azure OpenAI（需填自己的资源名）")?.key).toBe("azure");
+  });
+
+  it("图标挑选器列的就是内置厂商，外加两个没有固定地址可预填的", () => {
+    // 挑选器也在厂商管理页里。只改厂商表、忘了给品牌标 `unlisted`，撤下的公司就还会出现在那儿。
+    // Bedrock 的地址随区域变，vLLM 是自建服务，所以它们只有图标、没有厂商条目。
+    const vendors = ids.filter((id) => !NO_BRAND.has(id)).map((id) => ID_TO_BRAND[id] ?? id);
+    const picker = renderToStaticMarkup(createElement(BrandPresetPicker, { onChange: () => {} }));
+    const listed = [...picker.matchAll(/<button[^>]* title="([^"]+)"/g)].map((m) => m[1]);
+    const want = [...vendors, "bedrock", "vllm"].map((key) => getBrand(key)?.label);
+    expect(listed.sort()).toEqual(want.sort());
   });
 });
