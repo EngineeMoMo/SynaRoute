@@ -633,55 +633,39 @@ pub(crate) async fn selected_tool_update_command(
         return Some((script_source(), update));
     }
 
+    // 认得出是哪个包管理器装的，就用它把新版本装回原处。不能先跑客户端自己的升级命令：它会用排在最前面的
+    // 那个 npm，装了两套 Node 时，选中的这一份没变，另一套里却多出一份或被换掉；还有的认不出自己是
+    // 怎么装的，什么都没做。这两种情况它们都照样报成功。
     let package_command =
         package_manager_update_command(app_id, launcher, real, target_version, local.broken).await;
-    // OpenClaw 认得出归属时只跑这一条。npm 装的就是它自己的升级，再接一遍等于失败了重跑；
-    // Yarn 装的它会跳过、照样报成功，排在前面就轮不到 Yarn 了。
-    if app_id == "openclaw" && package_command.is_some() {
+    if package_command.is_some() {
         return package_command;
     }
-    if prefers_official_update(app_id) {
-        let skip = matches!(infer_install_source(launcher), "pnpm" | "bun")
-            || pnpm_global_package(app_id, launcher, real).is_some()
-            || bun_global_package(app_id, launcher, real).is_some();
-        if !skip {
-            if let Some(update) = official_update_command(app_id, launcher) {
-                #[cfg(not(windows))]
-                let update = {
-                    let mut update = update;
-                    let real_lower = normalized_lower(real);
-                    let npm_scripts_package = match app_id {
-                        "claude" => Some("@anthropic-ai/claude-code".to_string()),
-                        "opencode" if !real_lower.contains("/.bun/") => {
-                            npm_package_for_version(app_id, local.version.as_deref()).map(str::to_string)
-                        }
-                        _ => None,
-                    };
-                    if let Some(package) = npm_scripts_package {
-                        if real_lower.contains(&format!("/node_modules/{package}/")) {
-                            update = format!("{}{update}", npm_scripts_env_prefix(&package));
-                        }
-                    }
-                    update
-                };
-                let command = match package_command {
-                    Some((_, fallback)) => {
-                        #[cfg(windows)]
-                        {
-                            format!("{update} || call {fallback}")
-                        }
-                        #[cfg(not(windows))]
-                        {
-                            format!("{update} || {fallback}")
-                        }
-                    }
-                    None => update,
-                };
-                return Some((script_source(), command));
-            }
-        }
+    let managed = matches!(infer_install_source(launcher), "pnpm" | "bun")
+        || pnpm_global_package(app_id, launcher, real).is_some()
+        || bun_global_package(app_id, launcher, real).is_some();
+    if managed || !prefers_official_update(app_id) {
+        return None;
     }
-    package_command
+    let update = official_update_command(app_id, launcher)?;
+    #[cfg(not(windows))]
+    let update = {
+        let real_lower = normalized_lower(real);
+        let npm_scripts_package = match app_id {
+            "claude" => Some("@anthropic-ai/claude-code".to_string()),
+            "opencode" if !real_lower.contains("/.bun/") => {
+                npm_package_for_version(app_id, local.version.as_deref()).map(str::to_string)
+            }
+            _ => None,
+        };
+        match npm_scripts_package {
+            Some(package) if real_lower.contains(&format!("/node_modules/{package}/")) => {
+                format!("{}{update}", npm_scripts_env_prefix(&package))
+            }
+            _ => update,
+        }
+    };
+    Some((script_source(), update))
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -878,10 +862,47 @@ pub(crate) mod tests {
         let stable = plan_update("copilot", &copilot, &runs("1.2.0-3"), Some("1.2.0")).await.unwrap_err();
         assert!(stable.contains("不会自动切换到稳定版"), "{stable}");
 
-        // Claude Code 先跑自己的升级程序，升到哪个版本由它定。
-        let claude = npm_copy(&tmp.path().join("claude"), "claude", "@anthropic-ai/claude-code", "3.0.0-beta.1");
-        let error = plan_update("claude", &claude, &runs("3.0.0-beta.1"), Some("3.0.0-beta.2")).await.unwrap_err();
+        // 认不出是怎么装的，只能跑 Claude Code 自己的升级命令，升到哪个版本由它定。
+        let claude = install_cli(tmp.path(), "claude", "3.0.0-beta.1");
+        let error = plan_update("claude", claude.to_str().unwrap(), &runs("3.0.0-beta.1"), Some("3.0.0-beta.2")).await.unwrap_err();
         assert!(error.contains("没法指定升到哪个版本"), "{error}");
+    }
+
+    /// 装了两套 Node 时，客户端自己的升级命令会用排在前面的那个 npm，升到另一份上去，还照样报成功；
+    /// 有的认不出自己是怎么装的，什么都没做。所以 npm 装的只交给 npm，装回原来的位置。
+    #[tokio::test]
+    async fn an_npm_copy_is_upgraded_in_place_and_not_by_its_own_command() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (app_id, command, package) in [
+            ("claude", "claude", "@anthropic-ai/claude-code"),
+            ("opencode", "opencode", "opencode-ai"),
+            ("kimi", "kimi", "@moonshot-ai/kimi-code"),
+            ("omp", "omp", "@oh-my-pi/pi-coding-agent"),
+            ("codebuddy", "codebuddy", "@tencent-ai/codebuddy-code"),
+        ] {
+            let prefix = tmp.path().join(app_id);
+            let copy = npm_copy(&prefix, command, package, "1.2.3");
+            let plan = plan_update(app_id, &copy, &runs("1.2.3"), None).await.unwrap();
+            let words: Vec<&str> = plan.command.split(' ').map(|word| word.trim_matches(['\'', '"'])).collect();
+            let into = words.iter().position(|word| *word == "--prefix").map(|at| Path::new(words[at + 1]));
+            assert_eq!((plan.source.as_str(), into), ("npm", Some(prefix.as_path())), "{}", plan.command);
+            assert_eq!(target_of(&plan.command, package), Some(&*format!("{package}@latest")), "{}", plan.command);
+            let own = words.iter().any(|word| ["update", "upgrade", "||", &copy].contains(word));
+            assert!(!own, "{}", plan.command);
+        }
+    }
+
+    /// 认不出是怎么装的，就只剩客户端自己的升级命令可用。
+    #[tokio::test]
+    async fn an_unrecognized_copy_is_upgraded_by_its_own_command() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (app_id, args) in [("claude", "update"), ("kimi", "upgrade --yes"), ("omp", "update"), ("codebuddy", "update")] {
+            let copy = install_cli(tmp.path(), app_id, "1.2.3");
+            let plan = plan_update(app_id, copy.to_str().unwrap(), &runs("1.2.3"), None).await.unwrap();
+            assert_eq!(plan.source, script_source(), "{}", plan.command);
+            assert!(plan.command.contains(copy.to_str().unwrap()), "{}", plan.command);
+            assert!(plan.command.ends_with(&format!(" {args}")), "{}", plan.command);
+        }
     }
 
     /// Volta 装的本来就升不了预发布版，查没查到版本都要这么说，不能让人去检查网络。
