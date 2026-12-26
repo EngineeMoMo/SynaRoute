@@ -328,7 +328,7 @@ export const zh: Dict = {
     "从 GitHub、ZIP 或本地文件夹安装 Skills，选好同步给 Claude CLI、Codex 还是 Antigravity。改动前先列清单，工具里原有的 Skills 可以备份后接管。Claude 桌面端可以导出 ZIP 再上传。",
   "features.manage.apps.name": "应用管理",
   "features.manage.apps.desc":
-    "看 19 个常用 AI 应用装没装、是什么版本，直接安装、更新或卸载。同一个应用装了几份，也能分开管。",
+    "看 19 个常用 AI 应用装没装、是什么版本，直接安装、更新或卸载。从应用商店、安装包、npm 或 Homebrew 装的都认得出；同一个应用装了几份，也能分开管。",
 
   "features.cost.heading": "用量和花费",
   "features.cost.usage.name": "用量统计",

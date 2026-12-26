@@ -339,7 +339,7 @@ export const en: Dict = {
     "Install Skills from GitHub, a ZIP file or a local folder, and choose whether they go to Claude CLI, Codex or Antigravity. Changes are listed before anything is written, and Skills a tool already had can be backed up and taken over. For Claude Desktop, export a ZIP and upload it.",
   "features.manage.apps.name": "Apps",
   "features.manage.apps.desc":
-    "See which of 19 common AI apps are installed and in which version, and install, update or remove them. If an app is installed more than once, each copy is handled separately.",
+    "See which of 19 common AI apps are installed and in which version, and install, update or remove them. Copies from the Microsoft Store, an installer, npm or Homebrew are all recognised, and if an app is installed more than once, each copy is handled separately.",
 
   "features.cost.heading": "Usage and cost",
   "features.cost.usage.name": "Usage",
