@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppSection } from "@/components/AppList";
 import * as popover from "@/components/ui/Popover";
-import { installationVersion, isDesktopCopy, lacksCommandLine, openclawUninstallHint, recordUpdated, updateForInstallation, withoutBroken, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { canUninstall, installationVersion, isDesktopCopy, lacksCommandLine, openclawUninstallHint, recordFailed, recordUpdated, updateForInstallation, withoutBroken, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { appsMock } from "@/lib/mockData.apps";
-import { UninstallDialog } from "@/pages/AppsPage";
+import { UninstallDialog, UninstallPlanDetails } from "@/pages/AppsPage";
 
 const noop = () => {};
 const CLI = String.raw`C:\npm\codex.cmd`;
@@ -167,6 +167,32 @@ describe("跑不起来的副本", () => {
     expect(row).not.toContain("升级</button>");
   });
 
+  it("升级没成功：说明原因，升到一半弄坏的也要说出来", () => {
+    const before: AppUpdateInfo = { appId: "claude", path: HEALTHY, localVersion: "2.1.232", latestVersion: "2.1.352", updateAvailable: true, broken: false };
+    const { claude: record } = recordFailed({ claude: before }, "claude", "升级命令失败（退出码 1）");
+    for (const broken of [false, true]) {
+      const row = render(claude({ installations: [HEALTHY], path: HEALTHY, broken }), HEALTHY, record);
+      expect(row).toContain("升级命令失败（退出码 1）");
+      expect(row).toContain("升级</button>");
+      expect(row.includes(HINT)).toBe(broken);
+    }
+    // 不是默认的那一处，重新检测时不会试运行，已经知道它坏了就还得说。
+    const { claude: still } = recordFailed({ claude: { ...before, path: BROKEN, broken: true } }, "claude", "失败");
+    expect(render(claude({}), BROKEN, still)).toContain(HINT);
+    expect(recordFailed({}, "claude", "失败")).toEqual({});
+  });
+
+  it("升级、安装、卸载没成功时，也重新检测，报错留在页面上", () => {
+    const page = readFileSync("src/pages/AppsPage.tsx", "utf8").replaceAll("\r\n", "\n");
+    // 重新检测一开始会清掉报错，所以要先开始检测，再写报错。
+    expect(page).toContain("void load();\n        setError(failure);");
+    expect(page).toMatch(/void load\(\);\n.*setNotice\(t\("apps\.updateAllDone".*\n.*setError\(t\("apps\.updateAllPartial".*\n  \}, \[/);
+    for (const failed of ["apps.installFailed", "apps.uninstallFailed"]) {
+      expect(page).toContain(`setError(t("${failed}", { message: String(cause) }));\n      onFailed();`);
+    }
+    expect(page.split("onFailed={load}")).toHaveLength(3);
+  });
+
   it("重装后点「重新检测」，旧的说明不留着，别的更新结果不丢", () => {
     const stale: AppUpdateInfo = { appId: "claude", path: BROKEN, localVersion: "2.1.232", latestVersion: "2.1.352", updateAvailable: true, broken: true };
     const other: AppUpdateInfo = { appId: "opencode", latestVersion: "1.19.7", updateAvailable: true, broken: false };
@@ -210,9 +236,36 @@ describe("卸载窗口", () => {
   it("没有 systemd 的 Linux 里不会有后台服务，不说要先移除它", () => {
     const single: ManagedApp = { ...codex(CLI), ...OPENCLAW };
     const { manual } = appsMock.uninstallPlan("openclaw");
-    expect(openclawUninstallHint(single, { command: null, manual })).toBe("apps.uninstallOpenclawHint");
+    expect(openclawUninstallHint(single, { command: null, leftovers: [], manual })).toBe("apps.uninstallOpenclawHint");
     // 后端这时不给「移除服务」那一条。
-    expect(openclawUninstallHint(single, { command: null, manual: manual.slice(1) })).toBeNull();
+    expect(openclawUninstallHint(single, { command: null, leftovers: [], manual: manual.slice(1) })).toBeNull();
+  });
+
+  it("命令不会删的文件要列出来；只剩这些文件时，也能点卸载", () => {
+    const files = ["grok.exe", "grok-1.0.116.exe"].map((name) => String.raw`C:\Users\demo\.grok\bin` + `\\${name}`);
+    const details = (command: string | null, leftovers: string[]) => {
+      const plan = { command, leftovers, manual: [] };
+      return { able: canUninstall(plan), text: renderToStaticMarkup(<UninstallPlanDetails plan={plan} copied={null} onCopy={noop} />) };
+    };
+    const both = details("npm uninstall -g @xai-official/grok", files);
+    expect(both.able).toBe(true);
+    expect(both.text).toContain("将运行");
+    const filesOnly = details(null, files);
+    expect(filesOnly.able).toBe(true);
+    expect(filesOnly.text).not.toContain("将运行");
+    for (const { text } of [both, filesOnly]) {
+      expect(text).toContain("将删除这些文件");
+      for (const file of files) expect(text).toContain(file);
+      expect(text).not.toContain("没有识别到可自动卸载的安装方式");
+    }
+    expect(details("npm uninstall -g x", []).text).not.toContain("将删除");
+    const neither = details(null, []);
+    expect(neither.able).toBe(false);
+    expect(neither.text).toContain("没有识别到可自动卸载的安装方式");
+    expect(canUninstall(null)).toBe(false);
+    // 确认按钮也按这个来定。窗口里的方案要等后端返回，测试里看不到，只能看代码。
+    const dialog = readFileSync("src/pages/AppsPage.tsx", "utf8").split("export function UninstallDialog(")[1] ?? "";
+    expect(dialog).toMatch(/\{canUninstall\(plan\) && \(\s*<Button size="sm" variant="danger"/);
   });
 
   it("OpenClaw 要先移除后台服务，这一点只在它的窗口里说明", () => {

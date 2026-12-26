@@ -4,10 +4,10 @@ use tokio::process::{Child, Command};
 #[cfg(windows)]
 mod platform {
     use super::*;
-    use windows::Win32::{Foundation::{CloseHandle, HANDLE}, System::{
+    use windows::Win32::{Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, STILL_ACTIVE}, System::{
         Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, THREADENTRY32, TH32CS_SNAPTHREAD},
         JobObjects::{AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject, JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
-        Threading::{OpenProcess, OpenThread, ResumeThread, PROCESS_SET_QUOTA, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME},
+        Threading::{GetExitCodeProcess, OpenProcess, OpenThread, ResumeThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME},
     }};
 
     pub struct Tree(isize);
@@ -63,6 +63,21 @@ mod platform {
         }
         Ok((child, tree))
     }
+    /// 这个进程还在不在。没有权限看的也算在。
+    pub fn is_running(pid: u32) -> bool {
+        unsafe {
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(process) => {
+                    // 已经结束、但还有别的程序拿着它的句柄时，也打得开。
+                    let mut code = 0;
+                    let asked = GetExitCodeProcess(process, &mut code);
+                    let _ = CloseHandle(process);
+                    asked.is_err() || code == STILL_ACTIVE.0 as u32
+                }
+                Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -81,6 +96,33 @@ mod platform {
         let pid = child.id().ok_or_else(|| io::Error::other("child process ID unavailable"))?;
         Ok((child, Tree(pid as i32)))
     }
+    /// 这个进程还在不在。没有权限管的也算在。
+    pub fn is_running(pid: u32) -> bool {
+        // 0 和负数指的是一整组进程，不是某一个。
+        i32::try_from(pid).is_ok_and(|pid| {
+            pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+        })
+    }
 }
 
-pub use platform::spawn;
+pub use platform::{is_running, spawn};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_process_is_running_until_it_ends() {
+        assert!(is_running(std::process::id()));
+        // 系统自己的进程一直都在，只是平常没有权限看它。
+        assert!(is_running(if cfg!(windows) { 4 } else { 1 }));
+        assert!(!is_running(0) || cfg!(windows));
+        let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+        command.args(if cfg!(windows) { ["/C", "exit"] } else { ["-c", "exit"] });
+        let (mut child, _tree) = spawn(&mut command).await.unwrap();
+        let pid = child.id().unwrap();
+        child.wait().await.unwrap();
+        // Windows 上还拿着它的句柄，编号不会马上给别的程序用。
+        assert!(!is_running(pid));
+    }
+}

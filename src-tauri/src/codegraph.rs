@@ -264,33 +264,19 @@ fn npm_program() -> &'static str {
 
 /// 跑 `<prog> version` 拿版本号。
 ///
-/// 判据是**stdout 里能否找到形如 `1.5.0` 的版本串**，而非退出码——codegraph 的退出码恒为 0
-/// （实测），且当程序压根不存在时 `Command` 会在启动阶段就 Err，两种失败都能区分开。
+/// 判据是**输出里能否找到形如 `1.5.0` 的版本串**：codegraph 自己的退出码恒为 0（实测），成功了也
+/// 说明不了什么。退出码不是 0，就是启动文件没能把它跑起来（例如 Node 崩溃），输出里的数字是别人的版本。
 async fn probe_version(program: &str) -> Option<String> {
     let out = timeout_output(hidden(program).arg("version")).await.ok()?;
+    if !out.status.success() {
+        return None;
+    }
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    parse_version(&text)
-}
-
-/// 从输出里抓第一个 `x.y[.z]` 版本串。不用正则依赖，手写扫描。
-fn parse_version(text: &str) -> Option<String> {
-    for token in text.split(|c: char| c.is_whitespace() || c == 'v' || c == 'V') {
-        let t = token.trim().trim_start_matches('v');
-        let mut parts = t.split('.');
-        let a = parts.next()?;
-        let b = parts.next().unwrap_or("");
-        if a.is_empty() || b.is_empty() {
-            continue;
-        }
-        if a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()) {
-            return Some(t.trim_end_matches(|c: char| !c.is_ascii_digit()).to_string());
-        }
-    }
-    None
+    crate::app_manager::parse_version(&text)
 }
 
 /// 为项目建立索引（`codegraph init <path>`）。
@@ -538,25 +524,6 @@ mod output_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ---- 版本解析（可用性检测的判据，不能看退出码）----
-
-    #[test]
-    fn parses_real_version_output() {
-        // 实机 `codegraph version` 输出就是裸版本号一行。
-        assert_eq!(parse_version("1.5.0\n").as_deref(), Some("1.5.0"));
-        // 带 v 前缀 / 前后噪声也要能抓到。
-        assert_eq!(parse_version("codegraph v2.10.3").as_deref(), Some("2.10.3"));
-        assert_eq!(parse_version("  0.9\n").as_deref(), Some("0.9"));
-    }
-
-    #[test]
-    fn rejects_non_version_output() {
-        // 关键：程序不存在 / 输出人话时不能误判成"已安装"。
-        assert!(parse_version("").is_none());
-        assert!(parse_version("'codegraph' 不是内部或外部命令").is_none());
-        assert!(parse_version("command not found").is_none());
-    }
 
     // ---- JSON 形状（字段名来自实机 dump，README 未文档化）----
     //

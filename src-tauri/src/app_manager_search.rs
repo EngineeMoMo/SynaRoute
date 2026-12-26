@@ -59,6 +59,7 @@ impl Env<'_> {
             ("VOLTA_HOME", &["bin"]),
             ("BUN_INSTALL", &["bin"]),
             ("GROK_BIN_DIR", &[""]),
+            ("GROK_HOME", &["bin"]),
             ("KIMI_INSTALL_DIR", &["bin"]),
             ("QODER_CONFIG_DIR", &["bin"]),
             ("OPENCODE_INSTALL_DIR", &[""]),
@@ -71,7 +72,7 @@ impl Env<'_> {
     }
 }
 
-/// 当前这台机器上要查的文件夹，去重，先查到的排前面。
+/// 当前这台机器上要查的文件夹，先查到的排前面。
 pub(crate) async fn dirs() -> Vec<PathBuf> {
     let platform = current_platform();
     let mut out = {
@@ -82,14 +83,19 @@ pub(crate) async fn dirs() -> Vec<PathBuf> {
     };
     // npm 自己报的 prefix 最权威，但 npm 可能不在 PATH 上，取不到不影响其它目录。
     out.extend(npm_prefix().await.map(|prefix| npm_launcher_dir(platform, prefix)));
+    tidy(out)
+}
 
-    let mut unique: Vec<PathBuf> = Vec::with_capacity(out.len());
-    for dir in out {
-        if !unique.iter().any(|known| same_path(known, &dir)) {
-            unique.push(dir);
+/// 去重，并把分隔符换成这个系统自己的。清单里写的都是 `/`，在 Windows 上原样显示会两种斜杠混着。
+fn tidy(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        let dir: PathBuf = dir.components().collect();
+        if !out.iter().any(|known| same_path(known, &dir)) {
+            out.push(dir);
         }
     }
-    unique
+    out
 }
 
 fn for_platform(platform: Platform, env: &Env) -> Vec<PathBuf> {
@@ -256,6 +262,7 @@ mod tests {
                 "BUN_INSTALL" => "/custom/bun",
                 "FNM_DIR" => "/custom/fnm",
                 "MCODE_INSTALL_DIR" => "/custom/mcode",
+                "GROK_HOME" => "/custom/grok",
                 "HOMEBREW_PREFIX" => "/custom/brew",
                 "NIX_PROFILES" => "/nix/default /nix/user",
                 _ => return None,
@@ -295,6 +302,7 @@ mod tests {
                 "/custom/bun/bin",
                 "/custom/fnm/aliases/default",
                 "/custom/mcode",
+                "/custom/grok/bin",
             ],
             &[
                 "E:/local/Microsoft/WindowsApps",
@@ -326,6 +334,7 @@ mod tests {
                 "/custom/bun/bin",
                 "/custom/fnm/aliases/default/bin",
                 "/custom/mcode/bin",
+                "/custom/grok/bin",
                 "/custom/brew/bin",
                 "/nix/default/bin",
                 "/nix/user/bin",
@@ -359,6 +368,7 @@ mod tests {
                 "/home/me/.local/share/mise/shims",
                 "/custom/fnm/aliases/default/bin",
                 "/custom/mcode/bin",
+                "/custom/grok/bin",
                 "/nix/user/bin",
                 "/usr/local/bin",
                 "/usr/bin",
@@ -404,6 +414,14 @@ mod tests {
         for dir in ["", ".nodejs", "v24.1.0", "v24.1.0/node_global", "installs/v22.0.0"] {
             assert!(found.contains(&nvm_home.join(dir)), "缺少 {dir}：{found:#?}");
         }
+    }
+
+    /// 界面和命令里显示的就是这些文件夹，斜杠要统一。
+    #[test]
+    fn folders_are_listed_once_and_written_the_way_the_system_does() {
+        let given = ["/home/me/.local/bin", "/home/me/.local/bin/", "/home/me/bin"].map(PathBuf::from).to_vec();
+        let shown: Vec<String> = tidy(given).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
+        assert_eq!(shown, ["/home/me/.local/bin", "/home/me/bin"].map(|dir| dir.replace('/', std::path::MAIN_SEPARATOR_STR)));
     }
 
     #[test]

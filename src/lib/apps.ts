@@ -50,9 +50,10 @@ export interface AppUninstallCommand {
   command: string;
 }
 
-/** 卸载弹窗所需：自动卸载将执行的命令（无则 null）+ 可复制的全部手动命令。 */
+/** 卸载弹窗所需：自动卸载将执行的命令（无则 null）、这条命令不管而要接着删的文件、可复制的全部手动命令。 */
 export interface AppUninstallPlan {
   command: string | null;
+  leftovers: string[];
   manual: AppUninstallCommand[];
 }
 
@@ -72,7 +73,7 @@ export interface ManagedApp {
   path: string | null;
   guideUrl: string;
   methods: AppInstallMethod[];
-  /** 已安装时可直接复制的「窗口打开命令」；未安装为 null。 */
+  /** 已安装时可以复制到终端里运行的打开命令；未安装为 null。 */
   windowCommand: string | null;
   /** 探测到的全部安装路径（第一条即 path），一处一条；多于一条 = 多副本安装。 */
   installations: string[];
@@ -205,6 +206,12 @@ export function recordUpdated(updates: Record<string, AppUpdateInfo>, updated: A
   return { ...updates, [updated.appId]: { ...updated, latestVersion } };
 }
 
+/** 没升级成功的记录：写上原因。本来好好的那一处可能升到一半坏了，所以「没坏」的旧结论不能留，看重新检测的结果。 */
+export function recordFailed(updates: Record<string, AppUpdateInfo>, appId: string, error: string): Record<string, AppUpdateInfo> {
+  const before = updates[appId];
+  return before ? { ...updates, [appId]: { ...before, broken: before.broken || undefined, error } } : updates;
+}
+
 /** 重新检测时忘掉「坏了」的旧结论：用户可能刚在终端里重装过那一处。其余的更新结果照旧保留。 */
 export function withoutBroken(updates: Record<string, AppUpdateInfo>): Record<string, AppUpdateInfo> {
   return Object.fromEntries(Object.entries(updates).filter(([, update]) => !update.broken));
@@ -213,6 +220,11 @@ export function withoutBroken(updates: Record<string, AppUpdateInfo>): Record<st
 export function updateForInstallation(app: ManagedApp, path: string | null, update?: AppUpdateInfo) {
   if (!app.installed || !path || isDesktopManaged(app, path) || isDesktopCopy(app, path) || update?.appId !== app.id) return undefined;
   return (update.path ?? app.path) === path ? update : undefined;
+}
+
+/** 能不能自动卸载。包早就卸载了、只剩它留下的文件时，没有命令可运行，但文件还能删。 */
+export function canUninstall(plan: AppUninstallPlan | null): boolean {
+  return plan !== null && (plan.command !== null || plan.leftovers.length > 0);
 }
 
 /** 卸载 OpenClaw 时要说明的那一句。系统里不会有后台服务时（没有 systemd 的 Linux），后端不给「移除服务」那一条，也就不用说。 */

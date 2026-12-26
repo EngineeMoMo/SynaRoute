@@ -125,14 +125,16 @@ const GEMINI_METHODS: &[MethodDef] = &[
     cmd_m("npx", "npx", "npx @google/gemini-cli", false, ALL),
 ];
 
+/// 国内的 npm 镜像把它的 `latest` 标成了只能装在 macOS 上的 0.1.4，所以写成 `>=1`。
+/// 官方源的 `latest` 合这个范围，选中的还是它。
 const GROK_METHODS: &[MethodDef] = &[
     cmd_m("curl", "curl", "sh -c 'tmp=$(mktemp) || exit; curl -fsSL \"https://x.ai/cli/install.sh\" -o \"$tmp\" && bash \"$tmp\"; status=$?; rm -f -- \"$tmp\"; exit \"$status\"'", false, UNIX),
     ps_m("powershell", "PowerShell", "irm https://x.ai/cli/install.ps1 | iex", false, WIN),
     cmd_m("winget", "WinGet", "winget install --id xAI.GrokBuild --exact", false, WIN),
-    cmd_m("npm", "npm", "npm install -g @xai-official/grok@latest --ignore-scripts=false --include=optional --allow-scripts=@xai-official/grok", true, ALL),
-    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=@xai-official/grok @xai-official/grok@latest", false, ALL),
-    cmd_m("yarn", "Yarn", "yarn global add @xai-official/grok", false, ALL),
-    cmd_m("bun", "Bun", "bun install -g --trust @xai-official/grok@latest", false, ALL),
+    cmd_m("npm", "npm", "npm install -g \"@xai-official/grok@>=1\" --ignore-scripts=false --include=optional --allow-scripts=@xai-official/grok", true, ALL),
+    cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=@xai-official/grok \"@xai-official/grok@>=1\"", false, ALL),
+    cmd_m("yarn", "Yarn", "yarn global add \"@xai-official/grok@>=1\"", false, ALL),
+    cmd_m("bun", "Bun", "bun install -g --trust \"@xai-official/grok@>=1\"", false, ALL),
 ];
 
 const OPENCODE_METHODS: &[MethodDef] = &[
@@ -406,6 +408,17 @@ mod tests {
             ids_for("qoder", Platform::Windows),
             vec!["npm", "pnpm", "powershell", "cmd", "yarn", "bun"]
         );
+    }
+
+    /// `>` 要在引号里，不然命令行会把它当成「写进文件」。
+    #[test]
+    fn grok_is_never_installed_by_its_latest_tag() {
+        let commands: Vec<&str> =
+            GROK_METHODS.iter().map(|method| method.command).filter(|command| command.contains("@xai-official/grok")).collect();
+        assert_eq!(commands.len(), 4);
+        for command in commands {
+            assert!(command.contains(" \"@xai-official/grok@>=1\"") && !command.contains("latest"), "{command}");
+        }
     }
 
     #[test]

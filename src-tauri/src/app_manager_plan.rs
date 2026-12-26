@@ -438,15 +438,22 @@ pub(crate) fn manager_executable_near(launcher: &Path, manager: &str) -> Option<
     Environment::now().path().iter().find_map(|dir| find_manager_in_dir(dir, manager))
 }
 
-/// 包里登记的信息，名字要对得上。OpenClaw 可能已经转到它自己下载的那一版，这时以那一版的为准。
-fn manifest_matches_package(directory: &Path, package: &str) -> Option<serde_json::Value> {
-    let registered = |directory: &Path| {
+/// 包管理器装的一个包：正在用的那一版放在哪里，里面登记了什么。
+pub(crate) struct Package {
+    pub directory: PathBuf,
+    pub manifest: serde_json::Value,
+}
+
+/// 名字要对得上。OpenClaw 可能已经转到它自己下载的那一版，这时以那一版的为准。
+fn package_in(directory: &Path, name: &str) -> Option<Package> {
+    let registered = |directory: PathBuf| {
         install_json(&directory.join("package.json"))
-            .filter(|manifest| manifest.get("name").and_then(|value| value.as_str()) == Some(package))
+            .filter(|manifest| manifest.get("name").and_then(|value| value.as_str()) == Some(name))
+            .map(|manifest| Package { directory, manifest })
     };
-    let manifest = registered(directory)?;
-    let in_use = (package == "openclaw").then(|| release_in_use(directory)).flatten();
-    Some(in_use.and_then(|release| registered(&release)).unwrap_or(manifest))
+    let package = registered(directory.to_path_buf())?;
+    let in_use = (name == "openclaw").then(|| release_in_use(directory)).flatten();
+    Some(in_use.and_then(registered).unwrap_or(package))
 }
 
 /// 全局 npm 安装：`<prefix>/{lib/,}node_modules/<pkg>` 的 package.json 名字对得上，
@@ -455,7 +462,7 @@ pub(crate) fn npm_global_package(
     app_id: &str,
     launcher: &Path,
     real: &Path,
-) -> Option<(PathBuf, serde_json::Value)> {
+) -> Option<(PathBuf, Package)> {
     let bin = launcher.parent()?;
     let prefix = if cfg!(windows) {
         if bin.file_name().is_some_and(|name| name == ".bin") {
@@ -480,16 +487,16 @@ pub(crate) fn npm_global_package(
     };
     let mut owners = npm_package_candidates(app_id).into_iter().filter_map(|package| {
         let directory = std::fs::canonicalize(modules.join(package)).ok()?;
-        let manifest = manifest_matches_package(&directory, package)?;
+        let found = package_in(&directory, package)?;
         let package_lower = package.to_ascii_lowercase();
         let owns = real.starts_with(&directory)
             || shim
                 .as_ref()
                 .is_some_and(|text| text.contains(&format!("node_modules/{package_lower}/")));
-        owns.then_some(manifest)
+        owns.then_some(found)
     });
-    let manifest = owners.next()?;
-    owners.next().is_none().then_some((prefix, manifest))
+    let package = owners.next()?;
+    owners.next().is_none().then_some((prefix, package))
 }
 
 fn collect_pnpm_layout_dirs(root: &Path, include_root: bool) -> Vec<(PathBuf, PathBuf)> {
@@ -520,7 +527,7 @@ pub(crate) fn pnpm_global_package(
     app_id: &str,
     launcher: &Path,
     real: &Path,
-) -> Option<(PathBuf, &'static str, serde_json::Value)> {
+) -> Option<(PathBuf, &'static str, Package)> {
     let bin = launcher.parent()?;
     let mut layout_dirs = Vec::new();
     if bin
@@ -560,7 +567,7 @@ pub(crate) fn pnpm_global_package(
             let Some(directory) = modules.join(package).canonicalize().ok() else {
                 continue;
             };
-            let Some(manifest) = manifest_matches_package(&directory, package) else {
+            let Some(found) = package_in(&directory, package) else {
                 continue;
             };
             let package_lower = package.to_ascii_lowercase();
@@ -572,20 +579,20 @@ pub(crate) fn pnpm_global_package(
                         || text.contains(&format!("{rel_prefix}.pnpm/{package_plus}@"))
                 });
             if owns && seen.insert((root.clone(), package, directory)) {
-                owners.push((root.clone(), package, manifest));
+                owners.push((root.clone(), package, found));
             }
         }
     }
     let mut iter = owners.into_iter();
-    let (root, package, manifest) = iter.next()?;
-    iter.next().is_none().then_some((root, package, manifest))
+    let only = iter.next()?;
+    iter.next().is_none().then_some(only)
 }
 
 pub(crate) fn bun_global_package(
     app_id: &str,
     launcher: &Path,
     real: &Path,
-) -> Option<(PathBuf, &'static str, serde_json::Value)> {
+) -> Option<(PathBuf, &'static str, Package)> {
     let bin = launcher.parent()?;
     if !bin
         .file_name()
@@ -606,31 +613,33 @@ pub(crate) fn bun_global_package(
     let mut owners = npm_package_candidates(app_id).into_iter().filter_map(|package| {
         project.get("dependencies")?.get(package)?;
         let directory = modules.join(package).canonicalize().ok()?;
-        let manifest = manifest_matches_package(&directory, package)?;
+        let found = package_in(&directory, package)?;
         let owns = real.starts_with(&directory)
-            || (windows_bun_shim && manifest.get("bin").is_some());
-        owns.then_some((package, manifest))
+            || (windows_bun_shim && found.manifest.get("bin").is_some());
+        owns.then_some((package, found))
     });
-    let (package, manifest) = owners.next()?;
+    let (package, found) = owners.next()?;
     owners
         .next()
         .is_none()
-        .then(|| (bun_root.to_path_buf(), package, manifest))
+        .then(|| (bun_root.to_path_buf(), package, found))
 }
 
 fn yarn_default_global_dir() -> PathBuf {
-    let home = dirs::home_dir().unwrap_or_default();
-    if cfg!(windows) {
-        dirs::data_local_dir()
-            .map(|root| root.join("Yarn").join("Data").join("global"))
-            .unwrap_or_else(|| home.join(".config").join("yarn").join("global"))
-    } else {
-        Environment::now()
-            .var("XDG_DATA_HOME")
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("yarn")
-            .join("global")
-    }
+    #[cfg(windows)]
+    let (data, as_root) = (dirs::data_local_dir().map(|root| root.join("Yarn/Data")), false);
+    #[cfg(unix)]
+    let (data, as_root) = (
+        Environment::now().var("XDG_DATA_HOME").map(|root| root.join("yarn")),
+        unsafe { libc::getuid() } == 0,
+    );
+    yarn_global_dir(data, dirs::home_dir().unwrap_or_default(), as_root)
+}
+
+/// 照 Yarn 1 自己的规则。用 root 运行时，它不用 root 自己的主目录。
+fn yarn_global_dir(data: Option<PathBuf>, home: PathBuf, as_root: bool) -> PathBuf {
+    let home = if as_root { PathBuf::from("/usr/local/share") } else { home };
+    data.unwrap_or_else(|| home.join(".config/yarn")).join("global")
 }
 
 fn yarn_cmd_points_to_package(
@@ -684,7 +693,7 @@ pub(crate) fn yarn_global_package(
     app_id: &str,
     launcher: &Path,
     real: &Path,
-) -> Option<(PathBuf, &'static str, serde_json::Value)> {
+) -> Option<(PathBuf, &'static str, Package)> {
     let global = Environment::now().var("YARN_GLOBAL_FOLDER").unwrap_or_else(yarn_default_global_dir);
     if !global.is_absolute() || !global.join("yarn.lock").is_file() {
         return None;
@@ -693,16 +702,16 @@ pub(crate) fn yarn_global_package(
     let mut owners = npm_package_candidates(app_id).into_iter().filter_map(|package| {
         project.get("dependencies")?.get(package)?;
         let directory = global.join("node_modules").join(package).canonicalize().ok()?;
-        let manifest = manifest_matches_package(&directory, package)?;
+        let found = package_in(&directory, package)?;
         let owns = real.starts_with(&directory)
-            || yarn_cmd_points_to_package(launcher, &directory, &manifest);
-        owns.then_some((package, manifest))
+            || yarn_cmd_points_to_package(launcher, &directory, &found.manifest);
+        owns.then_some((package, found))
     });
-    let (package, manifest) = owners.next()?;
+    let (package, found) = owners.next()?;
     owners
         .next()
         .is_none()
-        .then_some((global, package, manifest))
+        .then_some((global, package, found))
 }
 
 fn vite_global_dirs(launcher: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -740,7 +749,7 @@ pub(crate) fn vite_global_package(
     app_id: &str,
     launcher: &Path,
     real: &Path,
-) -> Option<(PathBuf, PathBuf, &'static str, serde_json::Value)> {
+) -> Option<(PathBuf, PathBuf, &'static str, Package)> {
     let (bin, data) = vite_global_dirs(launcher)?;
     if launcher.parent()?.canonicalize().ok()? != bin.canonicalize().ok()? {
         return None;
@@ -781,22 +790,31 @@ pub(crate) fn vite_global_package(
         if manifest.get("name").and_then(|value| value.as_str()) == Some(package)
             && manifest.get("version").and_then(|value| value.as_str()) == Some(version)
         {
-            return Some((bin, data, package, manifest));
+            return Some((bin, data, package, Package { directory, manifest }));
         }
     }
     None
 }
 
-pub(crate) fn global_node_package_manifest(
-    app_id: &str,
-    launcher: &Path,
-    real: &Path,
-) -> Option<serde_json::Value> {
+pub(crate) fn global_node_package(app_id: &str, launcher: &Path, real: &Path) -> Option<Package> {
     npm_global_package(app_id, launcher, real)
-        .map(|(_, manifest)| manifest)
-        .or_else(|| pnpm_global_package(app_id, launcher, real).map(|(_, _, manifest)| manifest))
-        .or_else(|| bun_global_package(app_id, launcher, real).map(|(_, _, manifest)| manifest))
-        .or_else(|| yarn_global_package(app_id, launcher, real).map(|(_, _, manifest)| manifest))
-        .or_else(|| vite_global_package(app_id, launcher, real).map(|(_, _, _, manifest)| manifest))
+        .map(|(_, package)| package)
+        .or_else(|| pnpm_global_package(app_id, launcher, real).map(|(_, _, package)| package))
+        .or_else(|| bun_global_package(app_id, launcher, real).map(|(_, _, package)| package))
+        .or_else(|| yarn_global_package(app_id, launcher, real).map(|(_, _, package)| package))
+        .or_else(|| vite_global_package(app_id, launcher, real).map(|(_, _, _, package)| package))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 找错了文件夹，用 Yarn 装的那一份就认不出是谁装的，不能升级，也不能卸载。
+    #[test]
+    fn yarn_keeps_its_packages_where_its_own_rules_say() {
+        let folder = |data: Option<&str>, as_root| yarn_global_dir(data.map(PathBuf::from), "/home/a".into(), as_root);
+        assert_eq!(folder(None, false), Path::new("/home/a/.config/yarn/global"));
+        assert_eq!(folder(Some("/data/yarn"), false), Path::new("/data/yarn/global"));
+        assert_eq!(folder(None, true), Path::new("/usr/local/share/.config/yarn/global"));
+    }
+}

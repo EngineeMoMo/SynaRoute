@@ -6,7 +6,7 @@
 //! 探测分系统：`search` 是命令行客户端去哪些文件夹找，`launcher` 是认哪些文件、哪些算同一处，
 //! `desktop` 是桌面应用从哪里认出来。命令行的版本取 `<exe> --version` 输出里第一个 x.y[.z]，
 //! 程序跑不起来时取安装清单里登记的。
-//! 所有子进程都走 `proc::hidden`（Windows 不弹控制台窗口），安装 10 分钟超时会连同进程树一起杀掉。
+//! 所有子进程都走 `proc::hidden`（Windows 不弹控制台窗口），超时会连同进程树一起杀掉。
 
 use serde::Serialize;
 use std::io::ErrorKind;
@@ -17,7 +17,8 @@ use std::time::Duration;
 use crate::app_manager_catalog::{
     current_platform, find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
 };
-use crate::app_manager_plan::global_node_package_manifest;
+use crate::app_manager_plan::{global_node_package, Package};
+use crate::app_manager_plan_command::openclaw;
 use crate::app_manager_window::{self, Launch};
 use crate::model::CategoryType;
 use crate::proc::{environment::Environment, hidden};
@@ -27,6 +28,8 @@ pub use crate::app_manager_catalog::AppKind;
 
 #[path = "app_manager_desktop.rs"]
 mod desktop;
+#[path = "app_manager_grok.rs"]
+pub(crate) mod grok;
 #[path = "app_manager_launcher.rs"]
 mod launcher;
 #[cfg(windows)]
@@ -36,7 +39,10 @@ mod opencode;
 pub(crate) mod search;
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
+/// 安装、升级和卸载命令最多跑多久。网络慢时十几分钟下不完是常事，所以只用来兜住真正卡死的。
+pub(crate) const CHANGE_TIMEOUT: Duration = Duration::from_secs(90 * 60);
+// OpenClaw 升级时，光准备就给了自己 45 分钟，之后每一步 30 分钟。我们先停掉它，就会停在换了一半的地方。
+const _: () = assert!(CHANGE_TIMEOUT.as_secs() >= (45 + 30) * 60);
 const CAPTURE_LIMIT: usize = 4 * 1024 * 1024;
 /// detect_all 的并发上限：19 个应用里很多要等 `--version` 的 5 秒超时，串行太慢。
 const DETECT_CONCURRENCY: usize = 4;
@@ -126,9 +132,9 @@ pub async fn install_managed_app(app_id: String, method_id: String) -> Result<Ma
     }
 
     let mut command = install_command(method);
-    let output = run_with_timeout(&mut command, INSTALL_TIMEOUT)
+    let output = run_with_timeout(&mut command, CHANGE_TIMEOUT)
         .await
-        .map_err(|error| format!("无法运行安装命令：{error}"))?;
+        .map_err(|error| not_finished("安装命令", CHANGE_TIMEOUT, &error))?;
 
     if !output.status.success() {
         let detail = tail(&output_text(&output), 2000);
@@ -292,6 +298,9 @@ fn find_installations(def: &AppDef, dirs: &[PathBuf]) -> Vec<Installation> {
     if def.kind == AppKind::Cli {
         paths = launcher::find(current_platform(), def.binary, dirs);
     }
+    if def.id == "grok" {
+        grok::merge(&mut paths, &grok::home());
+    }
     #[cfg(windows)]
     if def.id == "opencode" {
         opencode::include_desktop_cli(&mut paths, dirs);
@@ -357,7 +366,12 @@ async fn probe_cli(app_id: &str, program: &Path) -> CliProbe {
     let mut command = hidden(program);
     command.arg("--version");
     let (version, broken) = read_version(run_with_timeout(&mut command, VERSION_TIMEOUT).await);
-    CliProbe { version: version.or_else(|| packaged_version(app_id, program)), broken }
+    if version.is_none() {
+        return CliProbe { version: packaged_version(app_id, program), broken };
+    }
+    let incomplete = app_id == "openclaw"
+        && installed_package(app_id, program).is_some_and(|package| openclaw::is_incomplete(&package.directory));
+    CliProbe { version, broken: broken || incomplete }
 }
 
 /// 从 `--version` 的运行结果里读出 (版本, 是不是坏了)。
@@ -382,26 +396,39 @@ fn runtime_missing(output: &Output) -> bool {
 
 /// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本。
 fn packaged_version(app_id: &str, program: &Path) -> Option<String> {
-    let real = std::fs::canonicalize(program).ok()?;
-    let manifest = global_node_package_manifest(app_id, program, &real)?;
-    Some(manifest.get("version")?.as_str()?.to_string())
+    Some(installed_package(app_id, program)?.manifest.get("version")?.as_str()?.to_string())
 }
 
-/// 从输出里抓第一个 `x.y[.z]` 版本串（手写扫描，不引正则）。
-fn parse_version(text: &str) -> Option<String> {
-    for token in text.split(|c: char| c.is_whitespace() || c == 'v' || c == 'V') {
-        let t = token.trim().trim_start_matches('v');
-        let mut parts = t.split('.');
-        let a = parts.next()?;
-        let b = parts.next().unwrap_or("");
-        if a.is_empty() || b.is_empty() {
-            continue;
-        }
-        if a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()) {
-            return Some(t.trim_end_matches(|c: char| !c.is_ascii_digit()).to_string());
-        }
+fn installed_package(app_id: &str, program: &Path) -> Option<Package> {
+    global_node_package(app_id, program, &std::fs::canonicalize(program).ok()?)
+}
+
+/// 从输出里抓第一个 `x.y[.z]` 版本，连同预发布后缀（手写扫描，不引正则）。
+pub(crate) fn parse_version(text: &str) -> Option<String> {
+    text.split_whitespace().find_map(|word| {
+        // `v1.2.3` 里的 v 不算在内。它前面不能还连着字母：`0.75.0-preview.1` 里的 v 是单词的一部分。
+        let after_v = word.match_indices(['v', 'V']).filter(|(at, _)| !word[..*at].ends_with(char::is_alphanumeric));
+        std::iter::once(word).chain(after_v.map(|(at, _)| &word[at + 1..])).find_map(leading_version)
+    })
+}
+
+fn leading_version(text: &str) -> Option<String> {
+    let mut parts = text.split('.');
+    let mut number = || parts.next().is_some_and(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+    if !(number() && number()) {
+        return None;
     }
-    None
+    let end = text.find(|c: char| !c.is_ascii_alphanumeric() && !".-+".contains(c)).unwrap_or(text.len());
+    Some(text[..end].trim_end_matches(['.', '-', '+']).to_string())
+}
+
+/// 命令没跑完时怎么告诉用户。
+pub(crate) fn not_finished(name: &str, limit: Duration, error: &std::io::Error) -> String {
+    if error.kind() == ErrorKind::TimedOut {
+        let minutes = limit.as_secs() / 60;
+        return format!("{name}运行了 {minutes} 分钟还没结束，已经停掉。可能是网络太慢，请稍后再试。");
+    }
+    format!("无法运行{name}：{error}")
 }
 
 pub(crate) fn output_text(output: &Output) -> String {
@@ -445,6 +472,8 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(pipe: &mut R) -> std::io::
 pub(crate) async fn run_with_timeout(command: &mut Command, limit: Duration) -> std::io::Result<Output> {
     Environment::now().apply(command);
     command.kill_on_drop(true);
+    // 没有人能回答它的提问。读不到输入，它会用默认答案或报错，而不是一直等到超时。
+    command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
 
@@ -527,14 +556,31 @@ pub(crate) mod tests {
 
     #[test]
     fn parse_version_reads_cli_output_shapes() {
-        assert_eq!(parse_version("1.5.0\n").as_deref(), Some("1.5.0"));
-        assert_eq!(parse_version("claude 2.1.44 (Claude Code)").as_deref(), Some("2.1.44"));
-        assert_eq!(parse_version("codex-cli v0.98.0").as_deref(), Some("0.98.0"));
-        assert_eq!(parse_version("  0.9\n").as_deref(), Some("0.9"));
-        assert_eq!(parse_version("version: 2.10.1-beta.1").as_deref(), Some("2.10.1-beta.1"));
-        assert!(parse_version("").is_none());
-        assert!(parse_version("'claude' 不是内部或外部命令").is_none());
-        assert!(parse_version("command not found").is_none());
+        for (output, version) in [
+            ("1.5.0\n", "1.5.0"),
+            ("claude 2.1.44 (Claude Code)", "2.1.44"),
+            ("codex-cli v0.98.0", "0.98.0"),
+            ("OpenCode-v2.6.7", "2.6.7"),
+            ("GitHub Copilot CLI 1.0.129.", "1.0.129"),
+            ("Hermes Agent v0.9.0 (2026.4.13)", "0.9.0"),
+            ("  0.9\n", "0.9"),
+            ("/home/me/.nvm/versions/node/v22.9.0/bin/node", "22.9.0"),
+        ] {
+            assert_eq!(parse_version(output).as_deref(), Some(version), "{output}");
+        }
+        for output in ["", "'claude' 不是内部或外部命令", "command not found", "codex.cmd", "v2", "rev2.1 build"] {
+            assert_eq!(parse_version(output), None, "{output}");
+        }
+    }
+
+    /// 预发布后缀丢了，就会被当成正式版：检查更新比错版本，升级时还可能换成别的渠道。
+    #[test]
+    fn a_prerelease_version_keeps_its_whole_suffix() {
+        for version in ["0.75.0-preview.1", "2.10.1-beta.1", "0.3.0-rc.4", "2.0.0-dev", "1.4.0-alpha", "0.76.0-nightly.20261218.gd2cc59adf"] {
+            for output in [version.to_string(), format!("version: v{version}\n"), format!("cli {version} (build 7)")] {
+                assert_eq!(parse_version(&output).as_deref(), Some(version), "{output}");
+            }
+        }
     }
 
     #[test]
@@ -542,6 +588,35 @@ pub(crate) mod tests {
         assert_eq!(tail("abcdef", 3), "def");
         assert_eq!(tail("abc", 10), "abc");
         assert_eq!(tail("你好世界", 2), "世界");
+    }
+
+    /// 停掉一个太慢的命令时，要说清等了多久、是我们停的，不能说成「无法运行」。
+    #[tokio::test]
+    async fn a_command_stopped_by_the_time_limit_says_so() {
+        #[cfg(windows)]
+        let mut command = hidden("ping");
+        #[cfg(windows)]
+        command.args(["-n", "30", "127.0.0.1"]);
+        #[cfg(unix)]
+        let mut command = hidden("sleep");
+        #[cfg(unix)]
+        command.arg("30");
+        let stopped = run_with_timeout(&mut command, Duration::from_millis(300)).await.unwrap_err();
+        let said = not_finished("升级命令", CHANGE_TIMEOUT, &stopped);
+        assert!(said.starts_with("升级命令运行了 90 分钟还没结束，已经停掉。"), "{said}");
+        let missing = run_with_timeout(&mut hidden("synaroute-no-such-program"), CHANGE_TIMEOUT).await.unwrap_err();
+        assert!(not_finished("升级命令", CHANGE_TIMEOUT, &missing).starts_with("无法运行升级命令："));
+    }
+
+    /// 命令停下来提问时没有人回答，不能让它一直等到超时。
+    #[tokio::test]
+    async fn a_command_that_asks_a_question_does_not_wait_for_an_answer() {
+        #[cfg(windows)]
+        let (program, args) = ("cmd", ["/D", "/C", "set /p answer=continue? & echo asked"]);
+        #[cfg(unix)]
+        let (program, args) = ("sh", ["-c", "read answer; echo asked", "sh"]);
+        let output = run_with_timeout(hidden(program).args(args), Duration::from_secs(20)).await.unwrap();
+        assert!(output_text(&output).contains("asked"));
     }
 
     #[test]
@@ -609,7 +684,7 @@ pub(crate) mod tests {
     }
 
     /// 一运行就报错退出的程序。最后一行照 Node 崩溃时的样子写：那是 Node 的版本。
-    fn failing_cli(dir: &Path, command: &str) -> PathBuf {
+    pub(crate) fn failing_cli(dir: &Path, command: &str) -> PathBuf {
         let program = install_cli(dir, command, "");
         #[cfg(windows)]
         write_script(&program, "@echo Node.js v22.9.0 1>&2\r\n@exit /b 1\r\n");
@@ -741,6 +816,34 @@ pub(crate) mod tests {
         for version in [Some("2026.12.21"), None] {
             assert!(after(version).await.unwrap_err().starts_with("升级命令失败（退出码 1）"), "{version:?}");
         }
+    }
+
+    /// OpenClaw 的文件没装全时，问版本照样答得出来，别的命令一条都跑不了。要标成坏的，升级时才会重装。
+    #[tokio::test]
+    async fn an_openclaw_that_can_only_tell_its_version_is_broken() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copy = install_broken_npm_cli(tmp.path(), "openclaw", "openclaw", "2026.12.18");
+        #[cfg(windows)]
+        let script = "@rem node_modules\\openclaw\\\r\n@echo OpenClaw 2026.12.18\r\n";
+        #[cfg(unix)]
+        let script = "#!/bin/sh\necho OpenClaw 2026.12.18\n";
+        write_script(&copy, script);
+        let probe = |broken| CliProbe { version: Some("2026.12.18".into()), broken };
+        assert_eq!(probe_cli("openclaw", &copy).await, probe(true));
+
+        let dist = tmp.path().join(if cfg!(windows) { "node_modules" } else { "lib/node_modules" }).join("openclaw/dist");
+        std::fs::create_dir(&dist).unwrap();
+        std::fs::write(dist.join("entry-status.mjs"), "").unwrap();
+        assert_eq!(probe_cli("openclaw", &copy).await, probe(true), "名字像的不算");
+        for entry in ["entry.js", "entry.mjs"].map(|name| dist.join(name)) {
+            std::fs::write(&entry, "").unwrap();
+            assert_eq!(probe_cli("openclaw", &copy).await, probe(false), "{}", entry.display());
+            std::fs::remove_file(&entry).unwrap();
+        }
+        // 认不出是怎么装的，就看不到它的文件，不能说它坏了。
+        let unknown = install_cli(tempfile::tempdir().unwrap().keep().as_path(), "openclaw", "2026.12.18");
+        assert_eq!(probe_cli("openclaw", &unknown).await, probe(false));
+        std::fs::remove_dir_all(unknown.parent().unwrap()).unwrap();
     }
 
     /// npm 和 pnpm 的启动文件都要靠 node 才能跑；从桌面启动时常常看不到它，而终端里是好的。

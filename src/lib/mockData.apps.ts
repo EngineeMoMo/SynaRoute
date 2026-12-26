@@ -65,12 +65,12 @@ const METHODS: Partial<Record<AppId, AppInstallMethod[]>> = {
     method("npx", "npx", "npx @google/gemini-cli"),
   ],
   grok: [
-    method("npm", "npm", "npm install -g @xai-official/grok@latest --ignore-scripts=false --include=optional --allow-scripts=@xai-official/grok", true),
-    method("pnpm-build", "pnpm", "pnpm add -g --allow-build=@xai-official/grok @xai-official/grok@latest"),
+    method("npm", "npm", 'npm install -g "@xai-official/grok@>=1" --ignore-scripts=false --include=optional --allow-scripts=@xai-official/grok', true),
+    method("pnpm-build", "pnpm", 'pnpm add -g --allow-build=@xai-official/grok "@xai-official/grok@>=1"'),
     method("powershell", "PowerShell", "irm https://x.ai/cli/install.ps1 | iex"),
     method("winget", "WinGet", "winget install --id xAI.GrokBuild --exact"),
-    method("yarn", "Yarn", "yarn global add @xai-official/grok"),
-    method("bun", "Bun", "bun install -g --trust @xai-official/grok@latest"),
+    method("yarn", "Yarn", 'yarn global add "@xai-official/grok@>=1"'),
+    method("bun", "Bun", 'bun install -g --trust "@xai-official/grok@>=1"'),
   ],
   opencode: [
     method("npm-legacy", "npm ≤ 11.15", "npm install -g --ignore-scripts=false @opencode/cli"),
@@ -230,6 +230,13 @@ const UNINSTALL_COMMANDS: Partial<Record<AppId, AppUninstallCommand[]>> = {
     { method: "yarn", label: "Yarn", command: "yarn global remove openclaw" },
     { method: "bun", label: "bun", command: "bun remove -g openclaw" },
   ],
+  grok: [
+    { method: "npm", label: "npm", command: "npm uninstall -g @xai-official/grok" },
+    { method: "pnpm", label: "pnpm", command: "pnpm remove -g @xai-official/grok" },
+    { method: "yarn", label: "Yarn", command: "yarn global remove @xai-official/grok" },
+    { method: "bun", label: "bun", command: "bun remove -g @xai-official/grok" },
+    { method: "winget", label: "WinGet", command: "winget uninstall --id xAI.GrokBuild --exact" },
+  ],
   omp: [
     { method: "bun", label: "bun", command: "bun remove -g @oh-my-pi/pi-coding-agent" },
     { method: "powershell", label: "PowerShell", command: "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall" },
@@ -299,7 +306,9 @@ export const appsMock = {
     const preferred = path?.toLowerCase().includes(".bun") ? "bun" : "npm";
     const command = (manual.find((item) => item.method === preferred) ?? manual[0])?.command ?? null;
     // 与 Rust 一致：OpenClaw 先移除后台服务，再删软件包。
-    if (app.id === "openclaw") return { command: `${manual[0].command} && ${command}`, manual };
-    return { command, manual };
+    if (app.id === "openclaw") return { command: `${manual[0].command} && ${command}`, leftovers: [], manual };
+    // Grok 的安装脚本把程序解到别处，npm 卸载时不管。
+    const unpacked = ["grok.exe", "gork.exe", "grok-1.0.0.exe"].map((name) => `C:\\Users\\preview\\.grok\\bin\\${name}`);
+    return { command, leftovers: app.id === "grok" ? unpacked : [], manual };
   },
 };

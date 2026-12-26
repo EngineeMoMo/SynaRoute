@@ -59,7 +59,7 @@ These happen only if you turn the feature on, set it up or click it:
 | Intent routing | The address of the judge key you chose | Your latest message and the rules |
 | Dynamic reasoning | The service you chose. With Laya on your own computer, nothing leaves it | The text of your question |
 | Installing Laya | python.org, PyPI, PyTorch and Hugging Face. With the mirror option on, the model comes from hf-mirror.com instead | None of your data |
-| Checking, installing or updating under Apps | npm, PyPI, GitHub and the download sites of each app's own maker | None of your data |
+| Checking, installing or updating under Apps | npm, PyPI, GitHub, Homebrew and the download sites of each app's own maker | None of your data |
 | Discovering, installing or updating under Skills | GitHub or a GitLab repository you added; skills.sh for searches | What you search for, or the repository name |
 
 The app doesn't contact anything else on its own. Every connection reveals your IP address to the other side; that's how networks work.

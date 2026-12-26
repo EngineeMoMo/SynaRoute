@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::app_manager::{self, AppKind, CliProbe, ManagedApp};
+use crate::app_manager_plan_command::openclaw::{Channel, Settings};
 use crate::app_manager_releases::{
     fetch_agy_latest_version, fetch_claude_native_latest_version, fetch_codebuddy_installer_release,
     fetch_codex_installer_release, fetch_copilot_github_latest_version, fetch_hermes_latest_version,
@@ -254,6 +255,8 @@ fn npm_prerelease_tags(app_id: &str) -> &'static [&'static str] {
     match app_id {
         "claude" => &["next"],
         "copilot" => &["prerelease"],
+        // 每天自动出的 nightly 不算：装了预览版的，不该被带到那条线上。
+        "gemini" => &["preview"],
         _ => &[],
     }
 }
@@ -289,21 +292,52 @@ fn pick_claude_latest_version(
     pick_latest_version(dist_tags, npm_prerelease_tags("claude"), local_version)
 }
 
+/// 用户给客户端选的更新通道。
+struct Channels {
+    claude: Option<String>,
+    openclaw: Settings,
+}
+
+impl Channels {
+    fn read() -> Self {
+        Self { claude: claude_update_channel(), openclaw: Settings::read() }
+    }
+
+    /// 装着 `local` 的这一处，现在能升到哪个版本。`dist_tags` 是 npm 上登记的各个标签。
+    fn newest(
+        &self,
+        app_id: &str,
+        dist_tags: &serde_json::Map<String, serde_json::Value>,
+        local: Option<&str>,
+    ) -> Option<String> {
+        match app_id {
+            "claude" => pick_claude_latest_version(dist_tags, self.claude.as_deref(), local),
+            "openclaw" => self.openclaw.channel(local).newest(dist_tags),
+            _ => pick_latest_version(dist_tags, npm_prerelease_tags(app_id), local),
+        }
+    }
+
+    /// 装 `@latest` 就会装到 [`Self::newest`] 说的那个版本。`latest` 是这个标签现在指的版本。
+    fn latest_tag_is_newest(&self, app_id: &str, latest: Option<&str>, local: Option<&str>) -> bool {
+        // 装着的比它还新，就是在用抢先发布的那条线。Claude Code 的这种版本没有预发布后缀，比过才知道。
+        let ahead = local.zip(latest).and_then(|(local, latest)| compare_semver(local, latest)) == Some(Ordering::Greater);
+        match app_id {
+            "claude" => claude_release_channel(self.claude.as_deref()) == "latest" && !ahead,
+            "openclaw" => self.openclaw.channel(local) == Channel::Stable,
+            // 国内的 npm 镜像把它的 `latest` 标成了 0.1.4。
+            "grok" => false,
+            _ => npm_prerelease_tags(app_id).is_empty() || !ahead,
+        }
+    }
+}
+
 pub(crate) async fn fetch_npm_latest_for_app(
     client: &reqwest::Client,
     app_id: &str,
     package: &str,
     local_version: Option<&str>,
 ) -> Option<String> {
-    let dist_tags = fetch_npm_dist_tags(client, package).await?;
-    if app_id == "claude" {
-        let channel = tokio::task::spawn_blocking(claude_update_channel)
-            .await
-            .ok()
-            .flatten();
-        return pick_claude_latest_version(&dist_tags, channel.as_deref(), local_version);
-    }
-    pick_latest_version(&dist_tags, npm_prerelease_tags(app_id), local_version)
+    Channels::read().newest(app_id, &fetch_npm_dist_tags(client, package).await?, local_version)
 }
 
 pub(crate) fn stable_npm_latest_from_dist_tags(
@@ -511,7 +545,7 @@ pub(crate) async fn latest_version_for_installation(
     local: Option<&str>,
 ) -> Option<String> {
     use crate::app_manager_plan::{
-        global_node_package_manifest, homebrew_installation, is_brew_managed_path,
+        global_node_package, homebrew_installation, is_brew_managed_path,
         is_native_executable, is_omp_standalone_install, is_standalone_codex,
         is_standard_curl_install, verified_volta_manager,
     };
@@ -548,18 +582,15 @@ pub(crate) async fn latest_version_for_installation(
         };
     }
     if verified_volta_manager(launcher).is_some() {
-        let package = npm_package_for_version(app_id, local)?;
-        let tags = fetch_npm_dist_tags(client, package).await?;
-        return pick_latest_version(&tags, &[], None)
-            .filter(|version| !version_is_prerelease(version));
+        return fallback_latest_version(client, app_id, local).await;
     }
     if is_brew_managed_path(&real) {
         if let Some(install) = homebrew_installation(&real) {
-            return fetch_homebrew_release(install).await;
+            return fetch_homebrew_release(client, install).await;
         }
     }
-    if let Some(manifest) = global_node_package_manifest(app_id, launcher, &real) {
-        if let Some(name) = manifest.get("name").and_then(|value| value.as_str()) {
+    if let Some(package) = global_node_package(app_id, launcher, &real) {
+        if let Some(name) = package.manifest.get("name").and_then(|value| value.as_str()) {
             if npm_package_candidates(app_id).contains(&name) {
                 if name == NPM_PACKAGE_FOR_OPENCODE_V2 {
                     return fetch_opencode_v2_npm_with_fallback(client, local).await;
@@ -602,16 +633,37 @@ pub(crate) async fn latest_version(app_id: &str, path: &str, local: Option<&str>
     latest_version_for_installation(&update_client().ok()?, app_id, path, local).await
 }
 
-/// 这一处要升到哪个版本。只有预发布版需要指明，正式版照常装最新的，不用查。
-pub(crate) async fn prerelease_target(
+/// 这一处要升到哪个版本，要写进升级命令里。平时装 `@latest` 就行；装着预发布版的、选过更新通道的，
+/// 得写明是哪个版本，不然装到的不是页面上说的那个。
+pub(crate) async fn exact_target(
     app_id: &str,
     path: &str,
     local: Option<&str>,
 ) -> Result<Option<String>, String> {
-    if !local.is_some_and(version_is_prerelease) {
-        return Ok(None);
+    exact_target_with(&update_client()?, app_id, path, local).await
+}
+
+async fn exact_target_with(
+    client: &reqwest::Client,
+    app_id: &str,
+    path: &str,
+    local: Option<&str>,
+) -> Result<Option<String>, String> {
+    let prerelease = local.is_some_and(version_is_prerelease);
+    if !prerelease {
+        let tags = match npm_package_for_version(app_id, local) {
+            Some(package) if !npm_prerelease_tags(app_id).is_empty() => fetch_npm_dist_tags(client, package).await,
+            _ => None,
+        }.unwrap_or_default();
+        if Channels::read().latest_tag_is_newest(app_id, tags.get("latest").and_then(|tag| tag.as_str()), local) {
+            return Ok(None);
+        }
     }
-    Ok(latest_version_for_installation(&update_client()?, app_id, path, local).await)
+    let target = latest_version_for_installation(client, app_id, path, local).await;
+    if target.is_none() && !prerelease {
+        return Err("没查到能升到哪个版本（网络不可用或来源未响应），请稍后再试。".to_string());
+    }
+    Ok(target)
 }
 
 pub(crate) async fn check_updates(
@@ -669,6 +721,7 @@ pub(crate) async fn check_updates(
 pub(crate) mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::{Arc, Mutex};
 
     pub(crate) fn installed_cli(id: &str, name: &str, installations: &[String]) -> ManagedApp {
         ManagedApp {
@@ -719,10 +772,120 @@ pub(crate) mod tests {
 
     /// 正式版照常装最新的。不用指明版本，也就不为它联网。
     #[tokio::test]
-    async fn only_a_prerelease_copy_needs_an_exact_target() {
+    async fn an_ordinary_copy_needs_no_exact_target() {
         for local in [None, Some("0.3.0"), Some("2026.12.20"), Some("nightly")] {
-            assert_eq!(prerelease_target("dsh", "C:/missing/dsh.cmd", local).await, Ok(None), "{local:?}");
+            for app_id in ["dsh", "openclaw"] {
+                assert_eq!(exact_target(app_id, "C:/missing/dsh.cmd", local).await, Ok(None), "{app_id} {local:?}");
+            }
         }
+    }
+
+    /// 哪个网站都连不上的客户端，和它发出的每个请求的第一行。
+    async fn offline() -> (reqwest::Client, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::AsyncReadExt;
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", proxy.local_addr().unwrap());
+        let client = reqwest::Client::builder().proxy(reqwest::Proxy::all(address).unwrap()).build().unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = proxy.accept().await {
+                let mut request = [0; 256];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                let first_line = String::from_utf8_lossy(&request[..read]).lines().next().map(str::to_string);
+                log.lock().unwrap().extend(first_line);
+            }
+        });
+        (client, asked)
+    }
+
+    /// Volta 装的来自 npm，要去那里查。它的启动文件是编译好的程序，看着像是从 GitHub 下载的。
+    #[tokio::test]
+    async fn a_volta_copy_is_looked_up_at_npm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let file = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        for name in ["volta", "volta-shim", "copilot"] {
+            std::fs::write(file(name), "MZ").unwrap();
+        }
+        let (client, asked) = offline().await;
+        let copy = file("copilot");
+        assert_eq!(latest_version_for_installation(&client, "copilot", copy.to_str().unwrap(), Some("1.0.129")).await, None);
+        let asked = asked.lock().unwrap();
+        assert!(!asked.is_empty() && asked.iter().all(|line| line.contains("registry.npmjs.org")), "{asked:?}");
+    }
+
+    /// 断网时，`@latest` 一定是最新版的照常升级。Grok 的不一定是，查不到就不能装：国内镜像上它是很旧的版本。
+    #[tokio::test]
+    async fn without_a_network_nothing_older_is_installed_by_mistake() {
+        let (client, _) = offline().await;
+        let target = |app_id, local| exact_target_with(&client, app_id, "C:/missing/program", Some(local));
+        assert!(target("grok", "1.0.115").await.unwrap_err().contains("没查到能升到哪个版本"));
+        assert_eq!(target("dsh", "0.3.0").await, Ok(None));
+        // 预发布版为什么不能升，由生成升级命令的那一步来说。
+        assert_eq!(target("dsh", "0.3.0-rc.3").await, Ok(None));
+    }
+
+    /// 国内镜像上 Grok 的 `latest` 是错的，所以每次都写明页面上说的那个版本。
+    #[test]
+    fn a_grok_upgrade_always_names_its_version() {
+        let tags = json!({ "latest": "1.0.116", "alpha": "1.0.120" });
+        let channels = Channels { claude: None, openclaw: Settings::default() };
+        for local in [None, Some("1.0.115"), Some("1.0.116")] {
+            assert!(!channels.latest_tag_is_newest("grok", Some("1.0.116"), local), "{local:?}");
+            assert_eq!(channels.newest("grok", tags.as_object().unwrap(), local).as_deref(), Some("1.0.116"));
+        }
+    }
+
+    /// 不写明版本、只装 `@latest` 时，装到的必须就是页面上说的那个最新版本。
+    #[test]
+    fn the_latest_tag_is_only_installed_when_the_page_offers_it() {
+        let tags = json!({
+            "latest": "2026.12.21", "stable": "2026.12.18", "next": "2026.12.23",
+            "extended-stable": "2026.11.35", "beta": "2026.12.24-beta.1", "preview": "2026.12.24-preview.1",
+        });
+        let tags = tags.as_object().unwrap();
+        let mut exact = Vec::new();
+        for app_id in ["claude", "openclaw", "codex", "gemini", "dsh"] {
+            for claude in [None, Some("latest"), Some("stable")] {
+                for local in [None, Some("2026.12.17"), Some("2026.12.22"), Some("2026.11.34")] {
+                    let channels = Channels { claude: claude.map(str::to_string), openclaw: Settings::default() };
+                    let offered = channels.newest(app_id, tags, local);
+                    if channels.latest_tag_is_newest(app_id, Some("2026.12.21"), local) {
+                        assert_eq!(offered.as_deref(), Some("2026.12.21"), "{app_id} {claude:?} {local:?}");
+                    } else {
+                        exact.push((app_id, claude, local, offered));
+                    }
+                }
+            }
+        }
+        let expected = |app_id, claude, local, offered: &str| (app_id, claude, local, Some(offered.to_string()));
+        assert_eq!(exact, [
+            // 装着抢先发布的版本，要继续升到更新的，不能换回 `latest`。
+            expected("claude", None, Some("2026.12.22"), "2026.12.23"),
+            expected("claude", Some("latest"), Some("2026.12.22"), "2026.12.23"),
+            expected("claude", Some("stable"), None, "2026.12.18"),
+            expected("claude", Some("stable"), Some("2026.12.17"), "2026.12.18"),
+            expected("claude", Some("stable"), Some("2026.12.22"), "2026.12.18"),
+            expected("claude", Some("stable"), Some("2026.11.34"), "2026.12.18"),
+            expected("openclaw", None, Some("2026.11.34"), "2026.11.35"),
+            expected("openclaw", Some("latest"), Some("2026.11.34"), "2026.11.35"),
+            expected("openclaw", Some("stable"), Some("2026.11.34"), "2026.11.35"),
+            expected("gemini", None, Some("2026.12.22"), "2026.12.24-preview.1"),
+            expected("gemini", Some("latest"), Some("2026.12.22"), "2026.12.24-preview.1"),
+            expected("gemini", Some("stable"), Some("2026.12.22"), "2026.12.24-preview.1"),
+        ]);
+    }
+
+    /// 装着预览版的，要能看到下一个预览版；每天自动出的那条线不算。
+    #[test]
+    fn a_gemini_preview_is_offered_the_next_preview() {
+        let tags = json!({ "latest": "0.74.0", "preview": "0.75.0-preview.2", "nightly": "0.76.0-nightly.20261218.gd2cc59adf" });
+        let channels = Channels { claude: None, openclaw: Settings::default() };
+        let newest = |local| channels.newest("gemini", tags.as_object().unwrap(), Some(local));
+        assert_eq!(newest("0.75.0-preview.1").as_deref(), Some("0.75.0-preview.2"));
+        assert_eq!(newest("0.73.0").as_deref(), Some("0.74.0"));
     }
 
     #[test]

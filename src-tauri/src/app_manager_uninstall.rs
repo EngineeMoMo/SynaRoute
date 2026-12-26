@@ -7,7 +7,7 @@
 use serde::Serialize;
 use std::path::Path;
 
-use crate::app_manager::ManagedApp;
+use crate::app_manager::{grok, same_path_text, ManagedApp};
 use crate::app_manager_catalog::{current_platform, Platform};
 use crate::app_manager_plan::{
     bun_global_package, find_manager_in_dir, infer_install_source, is_brew_managed_path,
@@ -33,8 +33,10 @@ pub struct AppUninstallCommand {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppUninstallPlan {
-    /// 自动卸载将执行的命令；None = 认不出安装方式，只能手动。
+    /// 自动卸载将执行的命令。没有命令、也没有要删的文件，就是认不出安装方式，只能手动。
     pub command: Option<String>,
+    /// 上面的命令不会删、要接着删掉的文件。
+    pub leftovers: Vec<String>,
     pub manual: Vec<AppUninstallCommand>,
 }
 
@@ -169,7 +171,14 @@ pub(crate) fn plan_uninstall(app: &ManagedApp, selected: &str) -> AppUninstallPl
     // 不然留下的那一处也跟着停了。
     let others = app.installations.len() > 1;
     let keep_service = others || !may_have_service(current_platform(), Path::new(SYSTEMD));
-    plan_copy(&app.id, Some(selected), keep_service)
+    let mut plan = plan_copy(&app.id, Some(selected), keep_service);
+    if app.id == "grok" {
+        let others: Vec<&Path> =
+            app.installations.iter().filter(|copy| !same_path_text(copy, selected)).map(Path::new).collect();
+        let files = grok::leftovers(Path::new(selected), &others, plan.command.is_some(), &grok::home());
+        plan.leftovers = files.iter().map(|file| file.to_string_lossy().into_owned()).collect();
+    }
+    plan
 }
 
 /// 有 systemd 在管的 Linux 才有这个文件夹。
@@ -188,7 +197,7 @@ fn plan_copy(app_id: &str, path: Option<&str>, keep_service: bool) -> AppUninsta
         manual.retain(|item| item.method != "openclaw");
     }
     let command = path.and_then(|path| auto_uninstall_command(app_id, path, keep_service));
-    AppUninstallPlan { command, manual }
+    AppUninstallPlan { command, leftovers: Vec::new(), manual }
 }
 
 fn quote_path(path: &Path) -> Option<String> {
@@ -310,8 +319,8 @@ fn node_package_uninstall_command(app_id: &str, launcher: &Path, real: &Path) ->
     ) {
         return None;
     }
-    let (prefix, manifest) = npm_global_package(app_id, launcher, real)?;
-    let name = manifest.get("name")?.as_str()?;
+    let (prefix, found) = npm_global_package(app_id, launcher, real)?;
+    let name = found.manifest.get("name")?.as_str()?;
     let package = npm_package_candidates(app_id)
         .into_iter()
         .find(|candidate| *candidate == name)?;
@@ -565,10 +574,12 @@ mod tests {
     fn uninstall_plan_serializes_camel_case() {
         let plan = AppUninstallPlan {
             command: Some("npm uninstall -g ok".to_string()),
+            leftovers: vec!["left".to_string()],
             manual: manual_commands("kimi"),
         };
         let json = serde_json::to_string(&plan).unwrap();
         assert!(json.contains("\"command\""));
+        assert!(json.contains("\"leftovers\":[\"left\"]"));
         assert!(json.contains("\"manual\""));
         assert!(!json.contains("manual_commands"));
     }

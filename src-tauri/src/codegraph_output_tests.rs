@@ -103,6 +103,17 @@ fn json_cli(directory: &Path, output: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// 启动文件没能把它跑起来时，报错里的数字是 Node 自己的版本，不能当成装好了。
+#[tokio::test]
+async fn a_copy_that_cannot_start_does_not_count_as_installed() {
+    let directory = tempfile::tempdir().unwrap();
+    let working = json_cli(directory.path(), "1.5.0");
+    assert_eq!(probe_version(&working).await.as_deref(), Some("1.5.0"));
+    let broken = crate::app_manager::tests::failing_cli(directory.path(), "broken");
+    assert_eq!(probe_version(&broken.to_string_lossy()).await, None);
+    assert_eq!(probe_version(&directory.path().join("missing").to_string_lossy()).await, None);
+}
+
 #[tokio::test]
 async fn cli_metadata_filters_sensitive_and_escaping_paths_before_returning() {
     let directory = tempfile::tempdir().unwrap();

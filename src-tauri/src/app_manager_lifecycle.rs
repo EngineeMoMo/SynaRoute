@@ -9,14 +9,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
 use std::process::Output;
-use std::time::Duration;
 
-use crate::app_manager::{self, AppKind, CliProbe, ManagedApp};
+use crate::app_manager::{self, AppKind, CliProbe, ManagedApp, CHANGE_TIMEOUT};
 use crate::app_manager_plan_command::{openclaw::waiting_note, plan_update, run_shell_command};
 use crate::app_manager_uninstall::{path_exists, plan_uninstall, AppUninstallPlan};
-use crate::app_manager_updates::{check_updates, compare_semver, latest_version, prerelease_target, AppUpdateInfo};
-
-const LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(600);
+use crate::app_manager_updates::{check_updates, compare_semver, exact_target, latest_version, AppUpdateInfo};
 
 fn command_failure(prefix: &str, output: &Output) -> String {
     let detail = app_manager::tail(&app_manager::output_text(output), 2000);
@@ -66,9 +63,9 @@ pub async fn update_managed_app(
     }
     let selected = app_manager::select_installation(app, path.as_deref())?;
     let local = app_manager::probe_installation(app, &selected).await;
-    let target = prerelease_target(&app_id, &selected, local.version.as_deref()).await?;
+    let target = exact_target(&app_id, &selected, local.version.as_deref()).await?;
     let plan = plan_update(&app_id, &selected, &local, target.as_deref()).await?;
-    let output = run_shell_command(&plan.command, LIFECYCLE_TIMEOUT).await?;
+    let output = run_shell_command(&plan.command, CHANGE_TIMEOUT).await?;
     let updated = app_manager::detect_app(&app_id)
         .await
         .ok_or_else(|| format!("升级后无法重新检测 {app_id}"))?;
@@ -124,6 +121,33 @@ pub(crate) async fn finish_update(
     })
 }
 
+/// 运行卸载命令，成功以后再删它留下的文件。
+async fn carry_out(name: &str, plan: &AppUninstallPlan) -> Result<(), String> {
+    if plan.command.is_none() && plan.leftovers.is_empty() {
+        return Err(format!("未找到 {name} 的自动卸载方式，请使用手动卸载命令。"));
+    }
+    if let Some(command) = &plan.command {
+        let output = run_shell_command(command, CHANGE_TIMEOUT).await?;
+        if !output.status.success() {
+            return Err(command_failure("卸载命令", &output));
+        }
+    }
+    remove_leftovers(&plan.leftovers)
+}
+
+/// 删掉卸载命令留下的文件。正在运行的，Windows 不让删：那就停在它这里，后面的留着，下次还能接着删。
+fn remove_leftovers(files: &[String]) -> Result<(), String> {
+    for file in files {
+        match std::fs::remove_file(file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{file} 没删掉（{error}）。它可能正在运行，请关掉以后再卸载一次。"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn uninstall_managed_app(
     app_id: String,
@@ -138,14 +162,7 @@ pub async fn uninstall_managed_app(
         return Err(format!("{} 尚未安装。", app.name));
     }
     let selected = app_manager::select_installation(app, path.as_deref())?;
-    let plan = plan_uninstall(app, &selected);
-    let command = plan
-        .command
-        .ok_or_else(|| format!("未找到 {} 的自动卸载方式，请使用手动卸载命令。", app.name))?;
-    let output = run_shell_command(&command, LIFECYCLE_TIMEOUT).await?;
-    if !output.status.success() {
-        return Err(command_failure("卸载命令", &output));
-    }
+    carry_out(&app.name, &plan_uninstall(app, &selected)).await?;
     if path_exists(Path::new(&selected)) {
         return Err(format!(
             "卸载命令已执行，但仍检测到所选副本：{selected}"
@@ -186,6 +203,44 @@ pub(crate) mod tests {
         Output { status, stdout: said.as_bytes().to_vec(), stderr: Vec::new() }
     }
 
+    /// 有一个删不掉时，要说出是哪个，并且留着它后面的：少了那些，下次就认不出这一处了。
+    #[test]
+    fn leftovers_stop_at_the_file_that_cannot_be_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [first, gone, running, last] =
+            ["first", "gone", "running", "last"].map(|name| tmp.path().join(name).to_string_lossy().into_owned());
+        for file in [&first, &last] {
+            std::fs::write(file, "").unwrap();
+        }
+        // 文件夹不能当文件删，用来顶替正在运行的程序。
+        std::fs::create_dir(&running).unwrap();
+        let error = remove_leftovers(&[first.clone(), gone, running.clone(), last.clone()]).unwrap_err();
+        assert!(error.starts_with(&format!("{running} 没删掉（")), "{error}");
+        assert_eq!([&first, &last].map(|file| Path::new(file).exists()), [false, true]);
+        std::fs::remove_dir(&running).unwrap();
+        assert_eq!(remove_leftovers(&[first, running, last.clone()]), Ok(()));
+        assert!(!Path::new(&last).exists());
+    }
+
+    /// 命令没成功，包就还在，不能先删它要用的文件。没有命令、只剩下文件的，也能卸载。
+    #[tokio::test]
+    async fn leftovers_are_only_deleted_once_the_package_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("left");
+        let plan = |command: Option<&str>, leftovers: &[&Path]| AppUninstallPlan {
+            command: command.map(str::to_string),
+            leftovers: leftovers.iter().map(|file| file.to_string_lossy().into_owned()).collect(),
+            manual: Vec::new(),
+        };
+        for (command, removed) in [(Some("exit 3"), false), (Some("exit 0"), true), (None, true)] {
+            std::fs::write(&file, "").unwrap();
+            let result = carry_out("Grok Build", &plan(command, &[&file])).await;
+            assert_eq!((result.is_ok(), file.exists()), (removed, !removed), "{command:?} {result:?}");
+        }
+        let error = carry_out("Grok Build", &plan(None, &[])).await.unwrap_err();
+        assert_eq!(error, "未找到 Grok Build 的自动卸载方式，请使用手动卸载命令。");
+    }
+
     /// 顶替查最新版本的那一步：用不着查的时候查了，就报错。
     pub(crate) async fn not_asked() -> Option<String> {
         panic!("用不着再查最新版本");
@@ -223,7 +278,7 @@ pub(crate) mod tests {
         let source = crate::proxy::custom_headers::production_code_only(include_str!("app_manager_lifecycle.rs"));
         let update = source.split("async fn update_managed_app").nth(1).unwrap().split("async fn").next().unwrap();
         assert!(update.contains("let local = app_manager::probe_installation(app, &selected).await;"), "{update}");
-        assert!(update.contains("let target = prerelease_target(&app_id, &selected, local.version.as_deref()).await?;"), "{update}");
+        assert!(update.contains("let target = exact_target(&app_id, &selected, local.version.as_deref()).await?;"), "{update}");
         assert!(update.contains("plan_update(&app_id, &selected, &local, target.as_deref()).await?"), "{update}");
     }
 
@@ -241,7 +296,7 @@ pub(crate) mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let output = runtime.block_on(app_manager::run_with_timeout(
             &mut command,
-            Duration::from_secs(10),
+            std::time::Duration::from_secs(10),
         )).unwrap();
         let message = command_failure("升级命令", &output);
         assert!(message.contains("退出码 3"), "{message}");

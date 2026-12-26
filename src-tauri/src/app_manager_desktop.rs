@@ -20,8 +20,8 @@ struct DesktopRule {
     setup: Option<&'static str>,
     /// macOS：应用名；光看名字不够时，再核对 bundle id。
     bundles: &'static [(&'static str, Option<&'static str>)],
-    /// Linux：这些文件都在才算装了，第一个是启动文件。
-    linux: &'static [&'static str],
+    /// Linux：软件包的名字，和它装的文件。文件都在才算装了，第一个是启动文件。
+    linux: Option<(&'static str, &'static [&'static str])>,
 }
 
 const RULES: [DesktopRule; 4] = [
@@ -30,7 +30,7 @@ const RULES: [DesktopRule; 4] = [
         store: Some(("Claude_pzs8sxrjxfjjc", "Claude")),
         setup: Some("Claude"),
         bundles: &[("Claude.app", None)],
-        linux: &["usr/bin/claude-desktop"],
+        linux: Some(("claude-desktop", &["usr/bin/claude-desktop"])),
     },
     // Codex 桌面版现在的程序名是 ChatGPT，容易和别的应用混，所以每个系统都只认它自己的标识：
     // Windows 只认包的系列名；macOS 的 ChatGPT.app 要核对 bundle id，普通的 ChatGPT 应用不是它；
@@ -40,10 +40,10 @@ const RULES: [DesktopRule; 4] = [
         store: Some(("OpenAI.Codex_2p2nqsd0c76g0", "App")),
         setup: None,
         bundles: &[("ChatGPT.app", Some("com.openai.codex")), ("Codex.app", None)],
-        linux: &["usr/bin/chatgpt", "usr/lib/chatgpt/ChatGPT"],
+        linux: Some(("chatgpt", &["usr/bin/chatgpt", "usr/lib/chatgpt/ChatGPT"])),
     },
-    DesktopRule { app: "workbuddy", store: None, setup: Some("WorkBuddy"), bundles: &[("WorkBuddy.app", None)], linux: &[] },
-    DesktopRule { app: "zcode", store: None, setup: Some("ZCode"), bundles: &[("ZCode.app", None)], linux: &[] },
+    DesktopRule { app: "workbuddy", store: None, setup: Some("WorkBuddy"), bundles: &[("WorkBuddy.app", None)], linux: None },
+    DesktopRule { app: "zcode", store: None, setup: Some("ZCode"), bundles: &[("ZCode.app", None)], linux: None },
 ];
 
 /// 这个应用装在本机的全部桌面版；没有桌面版的应用返回空。
@@ -58,7 +58,7 @@ pub(super) fn find(app_id: &str) -> Vec<Installation> {
             dirs.extend(dirs::home_dir().map(|home| home.join("Applications")));
             macos(rule, &dirs)
         }
-        Platform::Linux => linux(rule, Path::new("/")).into_iter().collect(),
+        Platform::Linux => linux(rule, Path::new("/"), rpm_version).into_iter().collect(),
     }
 }
 
@@ -319,10 +319,29 @@ fn plist_string<'a>(plist: &'a str, key: &str) -> Option<&'a str> {
 // Linux
 // ---------------------------------------------------------------------------
 
-fn linux(rule: &DesktopRule, root: &Path) -> Option<Installation> {
-    let files: Vec<PathBuf> = rule.linux.iter().map(|file| root.join(file)).collect();
+fn linux(rule: &DesktopRule, root: &Path, rpm_version: impl Fn(&str) -> Option<String>) -> Option<Installation> {
+    let (package, files) = rule.linux?;
+    let files: Vec<PathBuf> = files.iter().map(|file| root.join(file)).collect();
     let launcher = files.first().filter(|_| files.iter().all(|file| file.is_file()))?;
-    Some(Installation { path: launcher.clone(), launch: Launch::Window, version: None })
+    let version = deb_version(root, package).or_else(|| rpm_version(package));
+    Some(Installation { path: launcher.clone(), launch: Launch::Window, version })
+}
+
+/// Debian 和 Ubuntu 登记在一个文件里，一段一个包。卸载过的也可能留着一段，要看状态。
+fn deb_version(root: &Path, package: &str) -> Option<String> {
+    let records = std::fs::read(root.join("var/lib/dpkg/status")).ok()?;
+    String::from_utf8_lossy(&records).split("\n\n").find_map(|record| {
+        let field = |name: &str| record.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": "));
+        let installed = field("Package")? == package && field("Status")?.ends_with(" installed");
+        field("Version").filter(|_| installed).map(str::to_string)
+    })
+}
+
+/// Fedora 一系登记在数据库里，只能问 rpm。别的系统上没有这个命令，或者答不上来。
+fn rpm_version(package: &str) -> Option<String> {
+    let output = std::process::Command::new("rpm").args(["-q", "--qf", "%{VERSION}\n", package]).output().ok()?;
+    let version = String::from_utf8_lossy(&output.stdout).lines().next()?.to_string();
+    output.status.success().then_some(version)
 }
 
 #[cfg(test)]
@@ -528,17 +547,47 @@ mod tests {
 
     // -- Linux --
 
+    fn not_asked(package: &str) -> Option<String> {
+        panic!("不该去问 rpm：{package}")
+    }
+
     #[test]
     fn linux_needs_every_file_of_the_package() {
         let tmp = tempfile::tempdir().unwrap();
+        let find = |app| linux(rule(app), tmp.path(), |_| None);
         let launcher = tmp.path().join("usr/bin/chatgpt");
         write(&launcher, "");
-        assert!(linux(rule("codex"), tmp.path()).is_none(), "别的工具也会装 chatgpt 命令");
+        assert!(find("codex").is_none(), "别的工具也会装 chatgpt 命令");
         write(&tmp.path().join("usr/lib/chatgpt/ChatGPT"), "");
-        assert_eq!(linux(rule("codex"), tmp.path()).unwrap().path, launcher);
-        assert!(linux(rule("claude-desktop"), tmp.path()).is_none());
+        assert_eq!(found(&[find("codex").unwrap()]), [(launcher, None)]);
+        assert!(find("claude-desktop").is_none());
         write(&tmp.path().join("usr/bin/claude-desktop"), "");
-        assert!(linux(rule("claude-desktop"), tmp.path()).is_some());
-        assert!(linux(rule("zcode"), tmp.path()).is_none(), "没有 Linux 版的应用不能算装了");
+        assert!(find("claude-desktop").is_some());
+        assert!(find("zcode").is_none(), "没有 Linux 版的应用不能算装了");
+    }
+
+    /// 两个官方源里登记的样子：名字、版本都照抄。
+    #[test]
+    fn linux_reads_the_version_from_the_package_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        for file in ["usr/bin/chatgpt", "usr/lib/chatgpt/ChatGPT", "usr/bin/claude-desktop"] {
+            write(&tmp.path().join(file), "");
+        }
+        let version = |app, rpm: fn(&str) -> Option<String>| linux(rule(app), tmp.path(), rpm).unwrap().version;
+        // Fedora 上没有 Debian 的登记文件。
+        let rpm = |package: &str| (package == "chatgpt").then(|| "26.1218.51550".to_string());
+        assert_eq!(version("codex", rpm).as_deref(), Some("26.1218.51550"));
+        assert_eq!(version("claude-desktop", rpm), None);
+
+        write(
+            &tmp.path().join("var/lib/dpkg/status"),
+            "Package: chatgpt-notes\nStatus: install ok installed\nVersion: 1.0\n\n\
+             Package: claude-desktop\nStatus: install ok installed\nPriority: optional\nDescription: Desktop application for Claude.ai\n\
+             \x20Version: 9.9.9\nMaintainer: Anthropic PBC\nVersion: 20.3155.1\n\n\
+             Package: chatgpt\nStatus: deinstall ok config-files\nVersion: 26.1120.50957\n",
+        );
+        assert_eq!(version("claude-desktop", not_asked).as_deref(), Some("20.3155.1"));
+        // 卸载后留下的那一段不算。
+        assert_eq!(version("codex", |_| None), None);
     }
 }

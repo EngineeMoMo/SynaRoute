@@ -369,7 +369,14 @@ pub(crate) async fn fetch_omp_binary_release(launcher: &Path, current: Option<&s
     None
 }
 
-pub(crate) async fn fetch_homebrew_release(install: crate::app_manager_plan::HomebrewInstallation) -> Option<String> {
+/// 用 Homebrew 装的这一份能升到的版本。
+///
+/// `brew info` 读的是这台电脑上次刷新的软件列表，可能是几天前的，所以只拿它核对装着什么、来自哪个源。
+/// 现在的版本去发布它的地方看；看不到时才用本机列表里的。
+pub(crate) async fn fetch_homebrew_release(
+    client: &reqwest::Client,
+    install: crate::app_manager_plan::HomebrewInstallation,
+) -> Option<String> {
     let mut command = crate::proc::hidden(&install.brew);
     command.args([
         "info",
@@ -387,35 +394,171 @@ pub(crate) async fn fetch_homebrew_release(install: crate::app_manager_plan::Hom
         return None;
     }
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    homebrew_release_version(&info, install.kind, &install.token)
+    let (kind, token) = (install.kind, install.token.as_str());
+    let package = homebrew_package(&info, kind, token)?;
+    let published = match homebrew_source(package, kind, token) {
+        Some(source) => fetch_homebrew_published(client, &source, kind, token).await,
+        None => None,
+    };
+    published.or_else(|| homebrew_version(package, kind, token))
 }
 
-fn homebrew_release_version(info: &serde_json::Value, kind: &str, token: &str) -> Option<String> {
-    let matching = |key: &str, name: &str| {
-        let mut entries = info
-            .get(key)?
-            .as_array()?
-            .iter()
-            .filter(|entry| entry.get(name).and_then(|value| value.as_str()) == Some(token));
-        let entry = entries.next()?;
-        entries.next().is_none().then_some(entry)
+/// `brew info` 里装着的这个软件包。
+fn homebrew_package<'a>(info: &'a serde_json::Value, kind: &str, token: &str) -> Option<&'a serde_json::Value> {
+    let (list, name) = if kind == "cask" { ("casks", "token") } else { ("formulae", "name") };
+    let mut entries = info[list].as_array()?.iter().filter(|entry| entry[name] == token);
+    let entry = entries.next()?;
+    let installed = match &entry["installed"] {
+        serde_json::Value::String(version) => !version.is_empty(),
+        serde_json::Value::Array(versions) => !versions.is_empty(),
+        _ => false,
     };
-    let version = if kind == "cask" {
-        let entry = matching("casks", "token")?;
-        let installed = entry.get("installed")?.as_str()?;
-        if installed.is_empty() {
-            return None;
-        }
-        entry.get("version")?.as_str()?.split(',').next()?
+    (installed && entries.next().is_none()).then_some(entry)
+}
+
+/// 现在的版本在哪个网址看。官方源每个软件包有一份 JSON；第三方源（tap）就是 GitHub 上的一个 Ruby 文件。
+fn homebrew_source(package: &serde_json::Value, kind: &str, token: &str) -> Option<String> {
+    let tap = package["tap"].as_str()?;
+    if matches!(tap, "homebrew/core" | "homebrew/cask") {
+        return Some(format!("https://formulae.brew.sh/api/{kind}/{token}.json"));
+    }
+    let (owner, name) = tap.split_once('/')?;
+    let path = package["ruby_source_path"].as_str()?;
+    let plain = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.@+".contains(&byte))
+    };
+    (plain(owner) && plain(name) && path.split('/').all(plain))
+        .then(|| format!("https://raw.githubusercontent.com/{owner}/homebrew-{name}/HEAD/{path}"))
+}
+
+async fn fetch_homebrew_published(client: &reqwest::Client, source: &str, kind: &str, token: &str) -> Option<String> {
+    let response = client.get(source).timeout(LATEST_PROBE_TIMEOUT).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let text = response.text().await.ok()?;
+    if source.ends_with(".json") {
+        homebrew_version(&serde_json::from_str(&text).ok()?, kind, token)
     } else {
-        let entry = matching("formulae", "name")?;
-        if entry.get("installed")?.as_array()?.is_empty() {
-            return None;
-        }
-        entry.get("versions")?.get("stable")?.as_str()?
-    };
+        homebrew_display_version(formula_version(&text)?, token)
+    }
+}
+
+fn homebrew_version(package: &serde_json::Value, kind: &str, token: &str) -> Option<String> {
+    let version = if kind == "cask" { &package["version"] } else { &package["versions"]["stable"] };
+    homebrew_display_version(version.as_str()?, token)
+}
+
+/// 第三方源的软件包文件里，版本单独占一行：`version "1.2.3"`。
+fn formula_version(text: &str) -> Option<&str> {
+    let version = text.lines().find_map(|line| line.trim().strip_prefix("version \""))?;
+    version.split_once('"').map(|(version, _)| version)
+}
+
+/// 有的软件包在逗号后面还带着构建号，那不是版本的一部分。
+fn homebrew_display_version(version: &str, token: &str) -> Option<String> {
+    let version = version.split(',').next()?;
     if token == "openclaw-cli" {
         return parse_semver(version).map(|_| version.to_string());
     }
     release_display_version(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 照 `brew info --json=v2` 的样子，只留用得到的几项。
+    fn cask(token: &str, tap: &str, path: &str) -> serde_json::Value {
+        json!({ "casks": [{ "token": token, "tap": tap, "ruby_source_path": path, "installed": "1.2.0", "version": "1.2.6" }], "formulae": [] })
+    }
+
+    fn formula(name: &str, tap: &str, path: &str) -> serde_json::Value {
+        json!({ "casks": [], "formulae": [{ "name": name, "tap": tap, "ruby_source_path": path, "installed": [{ "version": "2.6.4" }], "versions": { "stable": "2.6.5" } }] })
+    }
+
+    /// 本机的列表可能是几天前的。每个客户端都要找得到发布它的地方，否则出了新版本也显示「已是最新」。
+    #[test]
+    fn the_current_version_comes_from_where_the_package_is_published() {
+        let official = "https://formulae.brew.sh/api";
+        let github = "https://raw.githubusercontent.com";
+        for (info, kind, token, source) in [
+            (cask("claude-code@latest", "homebrew/cask", "Casks/c/claude-code@latest.rb"), "cask", "claude-code@latest", format!("{official}/cask/claude-code@latest.json")),
+            (formula("opencode", "homebrew/core", "Formula/o/opencode.rb"), "formula", "opencode", format!("{official}/formula/opencode.json")),
+            (formula("opencode-v2", "anomalyco/tap", "opencode-v2.rb"), "formula", "opencode-v2", format!("{github}/anomalyco/homebrew-tap/HEAD/opencode-v2.rb")),
+            (formula("omp", "can1357/tap", "Formula/omp.rb"), "formula", "omp", format!("{github}/can1357/homebrew-tap/HEAD/Formula/omp.rb")),
+            (cask("qodercli", "qoderai/qoder", "Casks/qodercli.rb"), "cask", "qodercli", format!("{github}/qoderai/homebrew-qoder/HEAD/Casks/qodercli.rb")),
+        ] {
+            let package = homebrew_package(&info, kind, token).unwrap();
+            assert_eq!(homebrew_source(package, kind, token), Some(source));
+            assert!(homebrew_version(package, kind, token).is_some(), "上不了网时用本机列表里的：{token}");
+        }
+        for (tap, path) in [("someone/tap", "../../other/HEAD/x.rb"), ("someone/tap", "x.rb?raw=1"), ("someone", "x.rb"), ("some one/tap", "x.rb"), ("someone/tap", "")] {
+            assert_eq!(homebrew_source(&json!({ "tap": tap, "ruby_source_path": path }), "formula", "x"), None, "{tap} {path}");
+        }
+        assert_eq!(homebrew_source(&json!({ "tap": null }), "formula", "x"), None, "从本地文件装的没有源");
+    }
+
+    #[test]
+    fn a_homebrew_package_must_be_installed_and_unambiguous() {
+        let mut info = cask("codex", "homebrew/cask", "Casks/c/codex.rb");
+        assert!(homebrew_package(&info, "cask", "codex").is_some());
+        assert!(homebrew_package(&info, "formula", "codex").is_none());
+        assert!(homebrew_package(&info, "cask", "claude-code").is_none());
+        for absent in [json!(null), json!("")] {
+            info["casks"][0]["installed"] = absent;
+            assert!(homebrew_package(&info, "cask", "codex").is_none());
+        }
+        let mut info = formula("omp", "can1357/tap", "Formula/omp.rb");
+        info["formulae"].as_array_mut().unwrap().push(json!({ "name": "omp", "installed": [{}] }));
+        assert!(homebrew_package(&info, "formula", "omp").is_none(), "两个源里有同名的");
+    }
+
+    #[test]
+    fn homebrew_versions_are_read_from_both_kinds_of_source() {
+        let ruby = "# typed: false\nclass Omp < Formula\n  desc \"version \\\"x\\\"\"\n  version \"19.8.14\"\n  url \"https://example.com/v#{version}\"\n";
+        assert_eq!(formula_version(ruby), Some("19.8.14"));
+        assert_eq!(formula_version("cask \"x\" do\n  version :latest\nend\n"), None);
+        assert_eq!(homebrew_display_version("1.6.4,4620199824064512", "antigravity-cli").as_deref(), Some("1.6.4"));
+        assert_eq!(homebrew_display_version("2026.12.21", "openclaw-cli").as_deref(), Some("2026.12.21"));
+        assert_eq!(homebrew_display_version("2026.12.21", "codex"), None, "别的客户端不用年份当版本");
+    }
+
+    /// 真的去发布的地方查一遍。网址或文件写法变了，只有这样才看得出来。
+    /// `cargo test --lib homebrew_sources_answer -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "要联网"]
+    async fn homebrew_sources_answer() {
+        let client = reqwest::Client::new();
+        for (tap, kind, token, path) in [
+            ("homebrew/cask", "cask", "claude-code", ""),
+            ("homebrew/cask", "cask", "claude-code@latest", ""),
+            ("homebrew/cask", "cask", "codex", ""),
+            ("homebrew/cask", "cask", "antigravity-cli", ""),
+            ("homebrew/cask", "cask", "copilot-cli", ""),
+            ("homebrew/core", "formula", "gemini-cli", ""),
+            ("homebrew/core", "formula", "opencode", ""),
+            ("anomalyco/tap", "formula", "opencode-v2", "opencode-v2.rb"),
+            ("anomalyco/tap", "formula", "opencode", "opencode.rb"),
+            ("can1357/tap", "formula", "omp", "Formula/omp.rb"),
+            ("Tencent-CodeBuddy/tap", "formula", "codebuddy-code", "Formula/codebuddy-code.rb"),
+            ("qoderai/qoder", "cask", "qodercli", "Casks/qodercli.rb"),
+        ] {
+            let source = homebrew_source(&json!({ "tap": tap, "ruby_source_path": path }), kind, token).unwrap();
+            let mut version = None;
+            for _ in 0..12 {
+                version = fetch_homebrew_published(&client, &source, kind, token).await;
+                if version.is_some() {
+                    break;
+                }
+                // GitHub 忙的时候会答 503，等一下再问就好。
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            println!("{token}: {version:?} <- {source}");
+            assert!(version.is_some(), "{source}");
+        }
+    }
 }

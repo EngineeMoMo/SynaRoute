@@ -12,7 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { RowsPlaceholder } from "@/components/ui/RowsPlaceholder";
 import { Section } from "@/components/ui/Section";
 import { api } from "@/lib/bridge";
-import { APP_CATEGORY, groupManagedApps, lacksCommandLine, openclawUninstallHint, recordUpdated, resolveSelectedInstallation, updateForInstallation, withoutBroken, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { APP_CATEGORY, canUninstall, groupManagedApps, lacksCommandLine, openclawUninstallHint, recordFailed, recordUpdated, resolveSelectedInstallation, updateForInstallation, withoutBroken, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { openExternalUrl } from "@/lib/openExternal";
 import { persistPreferences } from "@/lib/prefsWriter";
 import { useT } from "@/lib/useT";
@@ -23,10 +23,12 @@ function InstallDialog({
   app,
   onClose,
   onInstalled,
+  onFailed,
 }: {
   app: ManagedApp;
   onClose: () => void;
   onInstalled: (app: ManagedApp) => void;
+  onFailed: () => void;
 }) {
   const t = useT();
   const [busyMethod, setBusyMethod] = useState<string | null>(null);
@@ -45,6 +47,7 @@ function InstallDialog({
     } catch (cause) {
       setBusyMethod(null);
       setError(t("apps.installFailed", { message: String(cause) }));
+      onFailed();
     }
   }
 
@@ -227,14 +230,72 @@ function WindowCommandDialog({
   );
 }
 
+/** 卸载会做的事，以及可以自己去运行的命令。 */
+export function UninstallPlanDetails({
+  plan,
+  copied,
+  onCopy,
+}: {
+  plan: AppUninstallPlan;
+  copied: string | null;
+  onCopy: (command: string) => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      {plan.command && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-text-secondary">{t("apps.uninstallWillRun")}</p>
+          <code className="sr-code block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-6">
+            <CommandText>{plan.command}</CommandText>
+          </code>
+        </div>
+      )}
+      {plan.leftovers.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-text-secondary">{t("apps.uninstallWillDelete")}</p>
+          <code className="sr-code block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-6">
+            {plan.leftovers.join("\n")}
+          </code>
+        </div>
+      )}
+      {!canUninstall(plan) && (
+        <p className="text-sm leading-6 text-text-secondary">{t("apps.uninstallNoAuto")}</p>
+      )}
+      {plan.manual.length > 0 && (
+        <div>
+          <h3 className="font-bold">{t("apps.uninstallManualTitle")}</h3>
+          <div className="sr-rows">
+            {plan.manual.map((item) => (
+              <div key={item.command} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
+                <div className="min-w-0 flex-1 basis-56">
+                  <div>{item.label}</div>
+                  <code className="block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-5 text-text-secondary">
+                    <CommandText>{item.command}</CommandText>
+                  </code>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => onCopy(item.command)}>
+                  {copied === item.command ? t("apps.copied") : t("apps.copyCommand")}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function UninstallDialog({
   target,
   onClose,
   onUninstalled,
+  onFailed,
 }: {
   target: { app: ManagedApp; path: string };
   onClose: () => void;
   onUninstalled: (app: ManagedApp) => void;
+  onFailed: () => void;
 }) {
   const t = useT();
   const { app, path } = target;
@@ -281,6 +342,7 @@ export function UninstallDialog({
     } catch (cause) {
       setBusy(false);
       setError(t("apps.uninstallFailed", { message: String(cause) }));
+      onFailed();
     }
   }
 
@@ -315,45 +377,14 @@ export function UninstallDialog({
         {plan === null && !error ? (
           <p role="status" className="text-sm text-text-secondary">{t("common.loading")}</p>
         ) : plan ? (
-          <>
-            {plan.command ? (
-              <div className="space-y-1.5">
-                <p className="text-xs text-text-secondary">{t("apps.uninstallWillRun")}</p>
-                <code className="sr-code block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-6">
-                  <CommandText>{plan.command}</CommandText>
-                </code>
-              </div>
-            ) : (
-              <p className="text-sm leading-6 text-text-secondary">{t("apps.uninstallNoAuto")}</p>
-            )}
-            {plan.manual.length > 0 && (
-              <div>
-                <h3 className="font-bold">{t("apps.uninstallManualTitle")}</h3>
-                <div className="sr-rows">
-                  {plan.manual.map((item) => (
-                    <div key={item.command} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
-                      <div className="min-w-0 flex-1 basis-56">
-                        <div>{item.label}</div>
-                        <code className="block whitespace-pre-wrap text-xs [overflow-wrap:anywhere] leading-5 text-text-secondary">
-                          <CommandText>{item.command}</CommandText>
-                        </code>
-                      </div>
-                      <Button size="sm" variant="ghost" onClick={() => void copy(item.command)}>
-                        {copied === item.command ? t("apps.copied") : t("apps.copyCommand")}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
+          <UninstallPlanDetails plan={plan} copied={copied} onCopy={(command) => void copy(command)} />
         ) : null}
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
           {t("common.close")}
         </Button>
-        {plan?.command && (
+        {canUninstall(plan) && (
           <Button size="sm" variant="danger" onClick={() => void uninstall()} disabled={busy}>
             {busy && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
             {busy ? t("apps.uninstalling") : t("apps.uninstall")}
@@ -531,14 +562,11 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
         setNotice(t("apps.updateSuccess", { name: target.name }));
         void load();
       } catch (cause) {
-        const message = String(cause);
-        const failure = t("apps.updateFailed", { name: target.name, message });
+        const failure = t("apps.updateFailed", { name: target.name, message: String(cause) });
+        // 没成功也可能已经改动了这一处，所以照样重新检测。它一开始会清掉旧的报错，要排在前面。
+        void load();
         setError(failure);
-        setUpdates((previous) =>
-          previous[target.id]
-            ? { ...previous, [target.id]: { ...previous[target.id], error: failure } }
-            : previous,
-        );
+        setUpdates((previous) => recordFailed(previous, target.id, failure));
       } finally {
         updatingRef.current = false;
         setUpdatingId(null);
@@ -563,11 +591,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       const selected = resolveTargetPath(app);
       if (!selected) {
         failed += 1;
-        setUpdates((previous) =>
-          previous[app.id]
-            ? { ...previous, [app.id]: { ...previous[app.id], error: t("apps.noInstallationPath") } }
-            : previous,
-        );
+        setUpdates((previous) => recordFailed(previous, app.id, t("apps.noInstallationPath")));
         continue;
       }
       setUpdatingId(app.id);
@@ -577,20 +601,16 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
         setUpdates((previous) => recordUpdated(previous, updated));
       } catch (cause) {
         failed += 1;
-        const message = String(cause);
-        const failure = t("apps.updateFailed", { name: app.name, message });
-        setUpdates((previous) =>
-          previous[app.id]
-            ? { ...previous, [app.id]: { ...previous[app.id], error: failure } }
-            : previous,
-        );
+        const failure = t("apps.updateFailed", { name: app.name, message: String(cause) });
+        setUpdates((previous) => recordFailed(previous, app.id, failure));
       }
     }
     updatingRef.current = false;
     setUpdatingId(null);
+    // 同上：重新检测要排在报错前面。
+    void load();
     if (done > 0) setNotice(t("apps.updateAllDone", { count: done }));
     if (failed > 0) setError(t("apps.updateAllPartial", { done, failed }));
-    if (done > 0) void load();
   }, [load, queued, resolveTargetPath, t]);
 
   const handleUninstalled = useCallback(
@@ -739,6 +759,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
           app={resumeTarget}
           onClose={() => setInstallTarget(null)}
           onInstalled={handleInstalled}
+          onFailed={load}
         />
       )}
       {windowCommandTarget && (
@@ -756,6 +777,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
           target={uninstallTarget}
           onClose={() => setUninstallTarget(null)}
           onUninstalled={handleUninstalled}
+          onFailed={load}
         />
       )}
     </div>
