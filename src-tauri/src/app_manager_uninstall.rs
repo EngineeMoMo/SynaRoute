@@ -258,8 +258,8 @@ fn brew_uninstall_command(app_id: &str, real: &Path) -> Option<String> {
     if !brew.is_file() {
         return None;
     }
-    // 删掉 cask 以后，Homebrew 会接着清理没有别的软件要用的包，那一步会自己锁住自己、报错退出，
-    // 而程序其实已经删掉了（2026-12-26 在云端 Mac 上，三个都这样）。那些包留给它下次清理。
+    // 删掉 cask 以后，Homebrew 会接着清理没有别的软件要用的包。那一步有时会自己锁住自己、报错退出，而程序其实
+    // 已经删掉了（2026-12-26 在云端 Mac 上，要清理 `openssl@4` 时三次都这样；换成很小的包就没事）。那些包留给它下次清理。
     let only_this = if kind == "cask" { "HOMEBREW_NO_AUTOREMOVE=1 " } else { "" };
     Some(format!(
         "{only_this}{} uninstall --{} {}",
