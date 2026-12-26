@@ -2,7 +2,17 @@ use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 
 pub(super) struct MaintenanceGuard {
-    _files: Vec<File>,
+    _files: Vec<LockedFile>,
+}
+
+/// 放开锁时要明确解锁，只关掉文件不够：Linux 和 macOS 上，别的线程正好在启动程序时，
+/// 那个子进程手里也拿着同一把锁，要等它启动完才会放开。
+struct LockedFile(File);
+
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 pub(super) fn acquire(home: &Path) -> Result<MaintenanceGuard, String> {
@@ -16,7 +26,7 @@ pub(super) fn acquire(home: &Path) -> Result<MaintenanceGuard, String> {
     Ok(MaintenanceGuard { _files: vec![local, shared] })
 }
 
-fn acquire_file(path: &Path) -> Result<File, String> {
+fn acquire_file(path: &Path) -> Result<LockedFile, String> {
     if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err("会话维护锁路径不能是符号链接".into());
     }
@@ -36,7 +46,7 @@ fn acquire_file(path: &Path) -> Result<File, String> {
             return Err(format!("会话维护锁不可用：{}", std::io::Error::last_os_error()));
         }
     }
-    Ok(file)
+    Ok(LockedFile(file))
 }
 
 fn is_codex_process(line: &str) -> bool {
@@ -93,6 +103,19 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    /// 正在启动的子进程手里会多出一份同样的文件，这里直接复制一份来代替它。
+    #[cfg(unix)]
+    #[test]
+    fn releasing_the_lock_does_not_wait_for_a_program_that_is_starting() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = acquire(directory.path()).unwrap();
+        let copies: Vec<File> = first._files.iter().map(|file| file.0.try_clone().unwrap()).collect();
+        assert!(acquire(directory.path()).is_err());
+        drop(first);
+        assert!(acquire(directory.path()).is_ok());
+        drop(copies);
+    }
+
     #[test]
     fn codexplusplus_lifecycle_lock_blocks_synaroute_and_is_released_afterwards() {
         let directory = tempfile::tempdir().unwrap();
@@ -102,6 +125,7 @@ mod tests {
             .open(home.join("tmp/provider-sync.lifecycle.lock")).unwrap();
         reference.try_lock().unwrap();
         assert!(acquire(home).is_err());
+        reference.unlock().unwrap();
         drop(reference);
         let synaroute = acquire(home).unwrap();
         assert!(acquire(home).is_err());

@@ -99,11 +99,7 @@ fn json_cli(directory: &Path, output: &str) -> String {
     #[cfg(not(windows))]
     let (name, script) = ("fixture.sh", format!("#!/bin/sh\nprintf '%s\\n' '{output}'\n"));
     let path = directory.join(name);
-    std::fs::write(&path, script).unwrap();
-    #[cfg(unix)] {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    crate::app_manager::tests::write_script(&path, &script);
     path.to_string_lossy().into_owned()
 }
 
