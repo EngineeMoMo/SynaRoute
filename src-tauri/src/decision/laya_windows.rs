@@ -292,7 +292,8 @@ async fn start_inner(plan: &Launch, slot: &mut Option<Running>) -> Result<Status
         .map(PathBuf::from)
         .ok_or("SystemRoot unavailable")?
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut command = crate::proc::hidden(shell);
+    // The script looks for an installed Python, including one installed since we started.
+    let mut command = crate::proc::environment::Environment::now().command(shell);
     let mut child = command
         .args([
             "-NoProfile",

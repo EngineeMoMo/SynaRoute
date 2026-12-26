@@ -126,7 +126,7 @@ describe("应用页清单（与 CC Switch 的 19 个应用一一对应）", () =
   it("mock 升级检查只针对已安装应用，升级后不再提示有新版本", async () => {
     const { appsMock } = await import("@/lib/mockData.apps");
     expect(appsMock.checkUpdates()).toEqual([{ appId: "kimi", latestVersion: "2.11.0", updateAvailable: true }]);
-    expect(appsMock.update("kimi").version).toBe("2.11.0");
+    expect(appsMock.update("kimi").localVersion).toBe("2.11.0");
     expect(appsMock.checkUpdates().find((item) => item.appId === "kimi")?.updateAvailable).toBe(false);
   });
 
@@ -194,7 +194,7 @@ describe("多副本安装（mock）", () => {
     const kimi = appsMock.list().find((item) => item.id === "kimi")!;
     const second = kimi.installations[1];
     expect(appsMock.uninstallPlan("kimi", second).command).toContain("bun remove -g");
-    expect(appsMock.update("kimi", second).version).toBe("2.11.0");
+    expect(appsMock.update("kimi", second)).toMatchObject({ path: second, localVersion: "2.11.0" });
     expect(() => appsMock.update("kimi", "C:/missing/kimi.exe")).toThrow();
   });
 });

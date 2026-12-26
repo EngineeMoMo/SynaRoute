@@ -223,6 +223,13 @@ const UNINSTALL_COMMANDS: Partial<Record<AppId, AppUninstallCommand[]>> = {
     { method: "yarn", label: "Yarn", command: "yarn global remove @opencode/cli" },
     { method: "winget", label: "WinGet", command: "winget uninstall --id Anomaly.OpenCode --exact" },
   ],
+  openclaw: [
+    { method: "openclaw", label: "OpenClaw", command: "openclaw uninstall --service --yes --non-interactive" },
+    { method: "npm", label: "npm", command: "npm uninstall -g openclaw" },
+    { method: "pnpm", label: "pnpm", command: "pnpm remove -g openclaw" },
+    { method: "yarn", label: "Yarn", command: "yarn global remove openclaw" },
+    { method: "bun", label: "bun", command: "bun remove -g openclaw" },
+  ],
   omp: [
     { method: "bun", label: "bun", command: "bun remove -g @oh-my-pi/pi-coding-agent" },
     { method: "powershell", label: "PowerShell", command: "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall" },
@@ -262,12 +269,12 @@ export const appsMock = {
       return [{ appId: id, latestVersion: latest, updateAvailable: isNewerVersion(latest, app.version) }];
     });
   },
-  update(appId: string, path?: string | null): ManagedApp {
+  update(appId: string, path?: string | null): AppUpdateInfo {
     const app = requireInstalled(appId);
-    requirePath(app, path);
+    const selected = requirePath(app, path);
     const latest = LATEST[app.id];
     if (latest) versions[app.id] = latest;
-    return find(appId);
+    return { appId, path: selected, localVersion: versions[app.id] ?? null, latestVersion: null, updateAvailable: false, broken: false };
   },
   uninstall(appId: string, path?: string | null): ManagedApp {
     const app = requireInstalled(appId);
@@ -291,6 +298,8 @@ export const appsMock = {
     if (path !== undefined && path !== null) requirePath(app, path);
     const preferred = path?.toLowerCase().includes(".bun") ? "bun" : "npm";
     const command = (manual.find((item) => item.method === preferred) ?? manual[0])?.command ?? null;
+    // 与 Rust 一致：OpenClaw 先移除后台服务，再删软件包。
+    if (app.id === "openclaw") return { command: `${manual[0].command} && ${command}`, manual };
     return { command, manual };
   },
 };

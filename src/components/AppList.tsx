@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
 import { Switch } from "@/components/ui/Switch";
-import { isDesktopManaged, resolveSelectedInstallation, updateForInstallation, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { installationVersion, isBroken, isDesktopCopy, isDesktopManaged, lacksCommandLine, resolveSelectedInstallation, updateForInstallation, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { useT } from "@/lib/useT";
 import type { CategoryType } from "@/types";
 
@@ -48,7 +48,8 @@ function AppRow({
   const t = useT();
   const category = app.category;
   const desktopManaged = isDesktopManaged(app, selectedPath);
-  const version = update?.localVersion ?? (selectedPath === app.path ? app.version : null);
+  const desktopCopy = isDesktopCopy(app, selectedPath);
+  const version = update?.localVersion ?? installationVersion(app, selectedPath);
   const canUpdate = update?.updateAvailable === true;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
@@ -82,6 +83,12 @@ function AppRow({
               {t("apps.desktopManaged", { name: app.name })}
             </p>
           )}
+          {app.kind === "cli" && desktopCopy && (
+            <p className="mt-1 text-xs leading-4 text-text-secondary">{t("apps.desktopCopy")}</p>
+          )}
+          {isBroken(app, selectedPath, update) && (
+            <p className="mt-1 text-xs leading-4 text-warning">{t("apps.brokenCopy")}</p>
+          )}
           {update?.error && (
             <p className="mt-1 truncate text-xs text-danger" title={update.error}>
               {update.error}
@@ -99,7 +106,7 @@ function AppRow({
         {app.installed && app.windowCommand && (
           <Button size="sm" variant="outline" onClick={() => onOpenWindow(app, selectedPath)} disabled={opening}>
             {opening ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <SquareTerminal size={14} aria-hidden />}
-            {app.kind === "desktop" ? t("apps.openApp") : t("apps.openTerminal")}
+            {desktopCopy ? t("apps.openApp") : t("apps.openTerminal")}
           </Button>
         )}
         {app.installed ? (
@@ -107,8 +114,9 @@ function AppRow({
             appName={app.name}
             hasWindowCommand={app.windowCommand != null}
             hasManage={category != null}
-            canUninstall={app.kind === "cli" && !desktopManaged}
+            canUninstall={!desktopCopy && !desktopManaged}
             uninstallDisabled={updating}
+            onInstallCommandLine={lacksCommandLine(app) ? () => onInstall(app) : undefined}
             onShowWindowCommand={() => onShowWindowCommand(app, selectedPath)}
             onManage={() => {
               if (category) onOpenCategory(category);

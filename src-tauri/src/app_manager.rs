@@ -3,28 +3,37 @@
 //! 应用清单、品牌图标、安装方式与 CC Switch「应用」页保持一致（前端见 `src/lib/apps.ts` /
 //! `src/components/AppIcon.tsx`）。这里只查本机、只运行静态表里写死的命令；联网的更新检查与升级/卸载在 app_manager_lifecycle.rs。
 //!
-//! 探测：PATH → npm prefix → nvm → 包管理器 / 官方 installer 的常见目录；
-//! 版本：`<exe> --version` 输出里第一个 x.y[.z]。所有子进程都走 `proc::hidden`
-//!（Windows 不弹控制台窗口），安装 10 分钟超时会连同进程树一起杀掉。
+//! 探测分系统：`search` 是命令行客户端去哪些文件夹找，`launcher` 是认哪些文件、哪些算同一处，
+//! `desktop` 是桌面应用从哪里认出来。命令行的版本取 `<exe> --version` 输出里第一个 x.y[.z]，
+//! 程序跑不起来时取安装清单里登记的。
+//! 所有子进程都走 `proc::hidden`（Windows 不弹控制台窗口），安装 10 分钟超时会连同进程树一起杀掉。
 
 use serde::Serialize;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use crate::app_manager_window;
 use crate::app_manager_catalog::{
-    find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
+    current_platform, find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
 };
+use crate::app_manager_plan::global_node_package_manifest;
+use crate::app_manager_window::{self, Launch};
 use crate::model::CategoryType;
-use crate::proc::hidden;
+use crate::proc::{environment::Environment, hidden};
 use tokio::process::Command;
 
 pub use crate::app_manager_catalog::AppKind;
 
+#[path = "app_manager_desktop.rs"]
+mod desktop;
+#[path = "app_manager_launcher.rs"]
+mod launcher;
 #[cfg(windows)]
 #[path = "app_manager_opencode.rs"]
 mod opencode;
+#[path = "app_manager_search.rs"]
+pub(crate) mod search;
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -51,21 +60,51 @@ pub struct ManagedApp {
     pub category: Option<CategoryType>,
     pub installed: bool,
     pub version: Option<String>,
+    /// 默认的那一处一运行就报错。其余的在检测时没有试过。
+    pub broken: bool,
     pub path: Option<String>,
     pub guide_url: String,
     pub methods: Vec<AppInstallMethod>,
     /// 已安装时可直接复制的「窗口打开命令」；未安装为 None。
     pub window_command: Option<String>,
-    /// 探测到的全部可执行文件路径（第一条即 `path`）；多于一条 = 多副本安装。
+    /// 探测到的全部安装路径（第一条即 `path`），一处一条；多于一条 = 多副本安装。
     pub installations: Vec<String>,
+    /// `installations` 里随桌面版一起装的命令行程序：能在终端里用，升级和卸载归桌面版管。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub desktop_managed_paths: Vec<String>,
+    /// `installations` 里的桌面应用。Codex 的命令行版和桌面版在同一行，要靠它分清。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub desktop_copies: Vec<DesktopCopy>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopCopy {
+    pub path: String,
+    pub version: Option<String>,
 }
 
 impl ManagedApp {
     pub(crate) fn desktop_managed(&self, path: &str) -> bool {
         self.desktop_managed_paths.iter().any(|known| same_path_text(known, path))
     }
+
+    pub(crate) fn is_desktop_copy(&self, path: &str) -> bool {
+        self.desktop_copies.iter().any(|copy| launcher::same_installation(&copy.path, path))
+    }
+
+    /// 有没有命令行程序。Codex 只装了桌面版时也算「已安装」，但它的命令行版还没装。
+    pub(crate) fn has_command_line(&self) -> bool {
+        self.installations.iter().any(|path| !self.is_desktop_copy(path))
+    }
+}
+
+/// 探测到的一处安装。
+struct Installation {
+    path: PathBuf,
+    launch: Launch,
+    /// 桌面应用在查找时就能读到；命令行程序要运行 `--version`，只对用得上的那一处跑。
+    version: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +146,7 @@ pub async fn install_managed_app(app_id: String, method_id: String) -> Result<Ma
 
     // 命令成功不代表可执行文件已经能被找到（有的 installer 只改 PATH 的作用域），
     // 所以重新跑一遍探测；找不到就原样返回 installed=false，由前端提示「重新检测」。
-    Ok(detect_one(def, &cli_search_dirs().await).await)
+    Ok(detect_one(def, &search::dirs().await).await)
 }
 
 #[tauri::command]
@@ -123,7 +162,7 @@ pub async fn open_managed_app_window(app_id: String, path: Option<String>) -> Re
                 format!("未检测到 {}，请先安装或重新检测。", def.name)
             }
         })?;
-    app_manager_window::launch_app_window(def.kind, &located).await
+    app_manager_window::launch_app_window(&located.launch, &located.path).await
 }
 
 #[tauri::command]
@@ -135,7 +174,7 @@ pub async fn get_managed_app_window_command(
     let located = locate_selected_app(def, path.as_deref())
         .await
         .ok_or_else(|| format!("所选 {} 安装副本已失效，请重新检测。", def.name))?;
-    Ok(app_manager_window::window_command(def.kind, &located))
+    Ok(app_manager_window::window_command(&located.launch, &located.path))
 }
 
 fn install_command(method: &MethodDef) -> Command {
@@ -178,7 +217,7 @@ fn install_command(method: &MethodDef) -> Command {
 // ---------------------------------------------------------------------------
 
 async fn detect_all() -> Vec<ManagedApp> {
-    let dirs = cli_search_dirs().await;
+    let dirs = search::dirs().await;
     // 19 个应用逐个跑 `--version` 最坏要等 19×5s；按 4 个一组并发，join_all 保持组内与 APPS 的顺序。
     let mut out = Vec::with_capacity(APPS.len());
     for chunk in APPS.chunks(DETECT_CONCURRENCY) {
@@ -192,18 +231,14 @@ async fn detect_all() -> Vec<ManagedApp> {
 }
 
 async fn detect_one(def: &AppDef, dirs: &[PathBuf]) -> ManagedApp {
-    let detected = match def.kind {
-        AppKind::Cli => detect_cli(def, dirs).await,
-        AppKind::Desktop => detect_desktop(def.binary)
-            .map(|(path, version)| (path.clone(), version, vec![path.to_string_lossy().into_owned()])),
+    let found = find_installations(def, dirs);
+    let default = found.first();
+    let CliProbe { version, broken } = match default {
+        Some(copy) if copy.launch == Launch::Terminal => probe_cli(def.id, &copy.path).await,
+        copy => CliProbe { version: copy.and_then(|copy| copy.version.clone()), broken: false },
     };
-    let (installed, version, path, installations) = match detected {
-        Some((path, version, all)) => (true, version, Some(path.to_string_lossy().into_owned()), all),
-        None => (false, None, None, Vec::new()),
-    };
-    let window_command = path
-        .as_deref()
-        .and_then(|path| app_manager_window::window_command(def.kind, Path::new(path)));
+    let text = |copy: &Installation| copy.path.to_string_lossy().into_owned();
+    let installations: Vec<String> = found.iter().map(text).collect();
     #[cfg(windows)]
     let desktop_managed_paths = installations.iter()
         .filter(|path| def.id == "opencode" && opencode::is_bundled(Path::new(path)))
@@ -215,60 +250,60 @@ async fn detect_one(def: &AppDef, dirs: &[PathBuf]) -> ManagedApp {
         name: def.name.to_string(),
         kind: def.kind,
         category: def.category,
-        installed,
+        installed: default.is_some(),
         version,
-        path,
+        broken,
+        path: default.map(text),
         guide_url: def.guide_url.to_string(),
         methods: methods_for(def),
-        window_command,
+        window_command: default.and_then(|copy| app_manager_window::window_command(&copy.launch, &copy.path)),
         installations,
         desktop_managed_paths,
+        desktop_copies: found
+            .iter()
+            .filter(|copy| copy.launch != Launch::Terminal)
+            .map(|copy| DesktopCopy { path: text(copy), version: copy.version.clone() })
+            .collect(),
     }
 }
 
 /// 单个应用重新探测（卸载后刷新那一行用，不必重扫 19 个应用）。
 pub(crate) async fn detect_app(app_id: &str) -> Option<ManagedApp> {
     let def = find_app(app_id)?;
-    Some(detect_one(def, &cli_search_dirs().await).await)
+    Some(detect_one(def, &search::dirs().await).await)
 }
 
-/// 只定位、不跑 `--version`。传入的 path 必须是当前探测到的副本，否则视为已失效。
-async fn locate_selected_app(def: &AppDef, requested: Option<&str>) -> Option<PathBuf> {
-    let paths: Vec<PathBuf> = match def.kind {
-        AppKind::Cli => find_cli_paths(def, &cli_search_dirs().await),
-        AppKind::Desktop => detect_desktop(def.binary).into_iter().map(|(path, _)| path).collect(),
-    };
+/// 只定位、不跑 `--version`。传入的 path 必须对得上当前探测到的一处安装，否则视为已失效。
+async fn locate_selected_app(def: &AppDef, requested: Option<&str>) -> Option<Installation> {
+    pick(find_installations(def, &search::dirs().await), requested)
+}
+
+fn pick(found: Vec<Installation>, requested: Option<&str>) -> Option<Installation> {
+    let mut found = found.into_iter();
     match requested {
-        Some(requested) => paths
-            .into_iter()
-            .find(|path| same_path_text(&path.to_string_lossy(), requested)),
-        None => paths.into_iter().next(),
+        Some(requested) => found.find(|copy| launcher::same_installation(&copy.path.to_string_lossy(), requested)),
+        None => found.next(),
     }
 }
 
-fn find_cli_paths(def: &AppDef, dirs: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    for dir in dirs {
-        for name in exe_candidates(def.binary) {
-            let candidate = dir.join(&name);
-            if !candidate.is_file() {
-                continue;
-            }
-            let resolved = resolve_nvm_windows_proxy(def.binary, &candidate, dirs)
-                .unwrap_or(candidate);
-            if !out.iter().any(|known| same_path(known, &resolved)) {
-                out.push(resolved);
-            }
-        }
+/// 一个应用在本机的全部安装。命令行程序在前：Codex 两种都装了时，默认操作的是命令行版。
+fn find_installations(def: &AppDef, dirs: &[PathBuf]) -> Vec<Installation> {
+    let mut paths = Vec::new();
+    if def.kind == AppKind::Cli {
+        paths = launcher::find(current_platform(), def.binary, dirs);
     }
     #[cfg(windows)]
     if def.id == "opencode" {
-        opencode::include_desktop_cli(&mut out, dirs);
+        opencode::include_desktop_cli(&mut paths, dirs);
     }
-    out
+    paths
+        .into_iter()
+        .map(|path| Installation { path, launch: Launch::Terminal, version: None })
+        .chain(desktop::find(def.id))
+        .collect()
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     same_path_text(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
@@ -290,87 +325,66 @@ pub(crate) fn same_path_text(a: &str, b: &str) -> bool {
 pub(crate) fn select_installation(app: &ManagedApp, requested: Option<&str>) -> Result<String, String> {
     let requested = requested.or(app.path.as_deref())
         .ok_or_else(|| format!("{} 尚未安装。", app.name))?;
-    let selected = app.installations.iter().find(|path| same_path_text(path, requested))
+    let selected = app.installations.iter().find(|path| launcher::same_installation(path, requested))
         .ok_or_else(|| format!("所选 {} 安装副本已失效，请重新检测。", app.name))?;
     if app.desktop_managed(selected) {
         return Err(format!("该副本由 {} Desktop 管理，请通过桌面版升级或卸载。", app.name));
     }
+    if app.is_desktop_copy(selected) {
+        return Err(format!("所选副本是 {} 桌面版：升级用应用自带的更新，卸载在系统里操作。", app.name));
+    }
     Ok(selected.clone())
 }
 
-#[cfg(windows)]
-fn resolve_nvm_windows_proxy(binary: &str, launcher: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if !launcher
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-    {
-        return None;
+/// 试运行一处命令行安装的结果。
+#[derive(Debug, PartialEq)]
+pub(crate) struct CliProbe {
+    pub version: Option<String>,
+    /// 一运行就报错。
+    pub broken: bool,
+}
+
+/// 试运行选中的那一处。默认的那一处检测时已经试过，不再跑一遍。
+pub(crate) async fn probe_installation(app: &ManagedApp, selected: &str) -> CliProbe {
+    if app.path.as_deref().is_some_and(|default| same_path_text(default, selected)) {
+        return CliProbe { version: app.version.clone(), broken: app.broken };
     }
-    let root = launcher.parent()?.parent()?;
-    let proxy = root.join("proxy.exe");
-    let real = std::fs::canonicalize(launcher).unwrap_or_else(|_| launcher.to_path_buf());
-    let len = std::fs::metadata(&real).ok()?.len();
-    if len == 0 || len > 64 * 1024 * 1024 || std::fs::metadata(&proxy).ok()?.len() != len {
-        return None;
-    }
-    if std::fs::read(&real).ok()? != std::fs::read(&proxy).ok()? {
-        return None;
-    }
-    let mut targets = std::fs::read_dir(root.join("installs"))
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|dir| dir.is_dir())
-        .filter_map(|dir| {
-            exe_candidates(binary)
-                .into_iter()
-                .map(|name| dir.join(name))
-                .find(|path| path.is_file())
-        });
-    let target = match (targets.next(), targets.next()) {
-        (Some(target), None) => target,
-        _ => return None,
-    };
-    let target_dir = std::fs::canonicalize(target.parent()?).ok()?;
-    let dir = dirs
-        .iter()
-        .find(|dir| std::fs::canonicalize(dir).ok().as_ref() == Some(&target_dir))?;
-    Some(dir.join(target.file_name()?))
+    probe_cli(&app.id, Path::new(selected)).await
 }
 
-#[cfg(not(windows))]
-fn resolve_nvm_windows_proxy(_binary: &str, _launcher: &Path, _dirs: &[PathBuf]) -> Option<PathBuf> {
-    None
-}
-
-async fn detect_cli(def: &AppDef, dirs: &[PathBuf]) -> Option<(PathBuf, Option<String>, Vec<String>)> {
-    let paths = find_cli_paths(def, dirs);
-    let candidate = paths.first()?.clone();
-    let version = probe_version(&candidate).await;
-    let all = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
-    Some((candidate, version, all))
-}
-
-#[cfg(windows)]
-fn exe_candidates(binary: &str) -> Vec<String> {
-    vec![
-        format!("{binary}.exe"),
-        format!("{binary}.cmd"),
-        format!("{binary}.bat"),
-        binary.to_string(),
-    ]
-}
-
-#[cfg(not(windows))]
-fn exe_candidates(binary: &str) -> Vec<String> {
-    vec![binary.to_string()]
-}
-
-pub(crate) async fn probe_version(program: &Path) -> Option<String> {
+/// 版本先问程序自己；它答不上来时，看安装清单里登记的。
+async fn probe_cli(app_id: &str, program: &Path) -> CliProbe {
     let mut command = hidden(program);
     command.arg("--version");
-    let output = run_with_timeout(&mut command, VERSION_TIMEOUT).await.ok()?;
-    parse_version(&output_text(&output))
+    let (version, broken) = read_version(run_with_timeout(&mut command, VERSION_TIMEOUT).await);
+    CliProbe { version: version.or_else(|| packaged_version(app_id, program)), broken }
+}
+
+/// 从 `--version` 的运行结果里读出 (版本, 是不是坏了)。
+fn read_version(result: std::io::Result<Output>) -> (Option<String>, bool) {
+    match result {
+        Ok(output) if output.status.success() => (parse_version(&output_text(&output)), false),
+        // 退出码不是 0，输出就是报错。里面的数字不是它的版本：可能来自文件夹名（nvm 的 v22.9.0），
+        // 也可能是 Node 崩溃时报的 Node 自己的版本。
+        Ok(output) => (None, !runtime_missing(&output)),
+        // 超时可能只是慢；「文件正忙」是别的程序正在替换它。都不算坏。
+        Err(error) => (None, !matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::ExecutableFileBusy)),
+    }
+}
+
+/// 只是找不到运行它要用的 node 或 bun。从桌面启动的程序看不到终端里加的 PATH，所以这不说明它坏了。
+fn runtime_missing(output: &Output) -> bool {
+    // macOS / Linux 有专门的退出码。cmd 的退出码和别的失败一样是 1，只能看报错里点了谁的名。
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    output.status.code() == Some(127)
+        || ["node", "bun"].iter().any(|name| [format!("'{name}'"), format!("\"{name}\"")].iter().any(|named| stderr.contains(named)))
+}
+
+/// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本。
+fn packaged_version(app_id: &str, program: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(program).ok()?;
+    let manifest = global_node_package_manifest(app_id, program, &real)?;
+    Some(manifest.get("version")?.as_str()?.to_string())
 }
 
 /// 从输出里抓第一个 `x.y[.z]` 版本串（手写扫描，不引正则）。
@@ -411,388 +425,6 @@ pub(crate) fn tail(text: &str, max_chars: usize) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// 候选目录：npm / nvm / pnpm / bun / scoop / 官方 installer 的常见位置
-// ---------------------------------------------------------------------------
-
-async fn cli_search_dirs() -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            if !dir.as_os_str().is_empty() && !is_windows_alias_dir(&dir) {
-                out.push(dir);
-            }
-        }
-    }
-
-    if let Some(home) = dirs::home_dir() {
-        for relative in [
-            ".local/bin",
-            ".local/share/pnpm",
-            ".local/share/mise/shims",
-            ".local/share/fnm/aliases/default/bin",
-            ".npm-global/bin",
-            ".npm-global",
-            ".pnpm-global",
-            ".yarn/bin",
-            ".bun/bin",
-            ".volta/bin",
-            ".cargo/bin",
-            ".nix-profile/bin",
-            "n/bin",
-            ".opencode/bin",
-            ".grok/bin",
-            ".gemini/bin",
-            ".kimi-code/bin",
-            ".qoder/bin",
-            ".pi/agent/bin",
-            ".minimax-code",
-            ".minimax-code/bin",
-            ".codex/bin",
-            ".claude/local",
-            ".hermes/bin",
-            "scoop/shims",
-            "bin",
-        ] {
-            out.push(home.join(relative));
-        }
-    }
-
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        let appdata = PathBuf::from(appdata);
-        out.push(appdata.join("npm"));
-        push_nvm_versions(&appdata.join("nvm"), &mut out);
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let local = PathBuf::from(local);
-        for relative in [
-            "pnpm",
-            "pnpm/bin",
-            "Volta/bin",
-            "Yarn/bin",
-            "Programs/OpenAI/Codex/bin",
-            "Programs/claude",
-            "agy/bin",
-            "codebuddy/bin",
-            "GitHubCopilotCLI",
-            "Microsoft/WinGet/Links",
-            "dsh/bin",
-            "kimi-code/bin",
-            "qoder/bin",
-            "omp/bin",
-        ] {
-            out.push(local.join(relative));
-        }
-    }
-    for (key, suffix) in [
-        ("PNPM_HOME", ""),
-        ("PNPM_HOME", "bin"),
-        ("VOLTA_HOME", "bin"),
-        ("BUN_INSTALL", "bin"),
-        ("GROK_BIN_DIR", ""),
-        ("KIMI_INSTALL_DIR", "bin"),
-        ("QODER_CONFIG_DIR", "bin"),
-        ("OPENCODE_INSTALL_DIR", ""),
-        ("XDG_BIN_DIR", ""),
-        ("PI_CODING_AGENT_DIR", "bin"),
-        ("HOMEBREW_PREFIX", "bin"),
-        ("MACPORTS_PREFIX", "bin"),
-        ("FNM_DIR", "aliases/default/bin"),
-    ] {
-        if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
-            let mut path = PathBuf::from(value);
-            if !suffix.is_empty() {
-                path = path.join(suffix);
-            }
-            out.push(path);
-        }
-    }
-    if let Some(value) = std::env::var_os("MCODE_INSTALL_DIR").filter(|value| !value.is_empty()) {
-        let root = PathBuf::from(value);
-        out.push(if cfg!(windows) { root } else { root.join("bin") });
-    }
-    for key in ["SCOOP", "SCOOP_GLOBAL"] {
-        if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
-            out.push(PathBuf::from(value).join("shims"));
-        }
-    }
-    if let Some(program_data) = std::env::var_os("ProgramData") {
-        out.push(PathBuf::from(&program_data).join("scoop").join("shims"));
-        out.push(PathBuf::from(&program_data).join("chocolatey").join("bin"));
-    }
-    for key in ["NVM_HOME", "NVM_SYMLINK", "NVM_DIR"] {
-        if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
-            let root = PathBuf::from(&value);
-            out.push(root.clone());
-            out.push(root.join(".shim"));
-            out.push(root.join(".nodejs"));
-            push_nvm_versions(&root, &mut out);
-            if let Some(parent) = root.parent() {
-                push_nvm_versions(parent, &mut out);
-            }
-        }
-    }
-    if let Some(profiles) = std::env::var_os("NIX_PROFILES") {
-        for profile in std::env::split_paths(&profiles) {
-            out.push(profile.join("bin"));
-        }
-    }
-    if cfg!(windows) {
-        out.push(PathBuf::from(r"C:\Program Files\nodejs"));
-    }
-    if cfg!(target_os = "macos") {
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
-            out.push(PathBuf::from(dir));
-        }
-    }
-    if cfg!(target_os = "linux") {
-        for dir in ["/usr/local/bin", "/usr/bin", "/opt/local/bin"] {
-            out.push(PathBuf::from(dir));
-        }
-    }
-
-    // npm 自己的 prefix 最权威，但 npm 可能不在 PATH 上，失败不致命。
-    let mut npm = hidden(npm_program());
-    npm.args(["config", "get", "prefix"]);
-    if let Ok(output) = run_with_timeout(&mut npm, VERSION_TIMEOUT).await {
-        if output.status.success() {
-            let prefix = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !prefix.is_empty() && prefix != "undefined" {
-                let base = PathBuf::from(prefix);
-                out.push(base.join("bin"));
-                out.push(base);
-            }
-        }
-    }
-
-    let mut unique: Vec<PathBuf> = Vec::with_capacity(out.len());
-    for dir in out {
-        if !unique.iter().any(|known| same_path(known, &dir)) {
-            unique.push(dir);
-        }
-    }
-    unique
-}
-
-fn push_nvm_versions(root: &Path, out: &mut Vec<PathBuf>) {
-    for base in [root.to_path_buf(), root.join("installs")] {
-        let Ok(entries) = std::fs::read_dir(&base) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !name.starts_with('v') {
-                continue;
-            }
-            out.push(path.join("node_global"));
-            out.push(path.join("bin"));
-            out.push(path);
-        }
-    }
-}
-
-fn is_windows_alias_dir(dir: &Path) -> bool {
-    let normalized = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    normalized.ends_with("\\microsoft\\windowsapps")
-}
-
-#[cfg(windows)]
-fn npm_program() -> &'static str {
-    "npm.cmd"
-}
-
-#[cfg(not(windows))]
-fn npm_program() -> &'static str {
-    "npm"
-}
-
-// ---------------------------------------------------------------------------
-// 桌面应用：Windows 卸载注册表 + 默认安装目录
-// ---------------------------------------------------------------------------
-
-#[cfg(windows)]
-struct UninstallEntry {
-    display_name: String,
-    display_version: Option<String>,
-    display_icon: Option<String>,
-    install_location: Option<String>,
-    uninstall_string: Option<String>,
-}
-
-#[cfg(windows)]
-fn uninstall_entries() -> Vec<UninstallEntry> {
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-    use winreg::RegKey;
-
-    let roots = [
-        (HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-    ];
-    let mut entries = Vec::new();
-    for (hive, subkey) in roots {
-        let Ok(parent) = RegKey::predef(hive).open_subkey(subkey) else {
-            continue;
-        };
-        for key in parent.enum_keys().flatten() {
-            let Ok(item) = parent.open_subkey(&key) else {
-                continue;
-            };
-            let value = |name: &str| item.get_value::<String, _>(name).ok();
-            let Some(display_name) = value("DisplayName") else {
-                continue;
-            };
-            entries.push(UninstallEntry {
-                display_name,
-                display_version: value("DisplayVersion"),
-                display_icon: value("DisplayIcon"),
-                install_location: value("InstallLocation"),
-                uninstall_string: value("UninstallString"),
-            });
-        }
-    }
-    entries
-}
-
-/// 卸载列表里的显示名是不是这个应用：产品名本身，或后面只跟 Desktop / 版本号。
-fn display_name_matches(display_name: &str, product_name: &str) -> bool {
-    let name = display_name.trim().to_ascii_lowercase();
-    let Some(rest) = name.strip_prefix(&product_name.to_ascii_lowercase()) else {
-        return false;
-    };
-    if rest.is_empty() || rest == " desktop" {
-        return true;
-    }
-    rest.strip_prefix(" desktop ").or_else(|| rest.strip_prefix(' ')).is_some_and(|version| {
-        let version = version.trim_start();
-        version
-            .strip_prefix(['v', 'V'])
-            .unwrap_or(version)
-            .starts_with(|c: char| c.is_ascii_digit())
-    })
-}
-
-#[cfg(windows)]
-fn exe_from_display_icon(raw: &str, exe_name: &str) -> Option<PathBuf> {
-    let trimmed = raw.trim().trim_matches('"').trim();
-    let path = match trimmed.rsplit_once(',') {
-        Some((head, index))
-            if !index.is_empty()
-                && index
-                    .trim()
-                    .trim_start_matches('-')
-                    .chars()
-                    .all(|c| c.is_ascii_digit()) =>
-        {
-            head.trim().trim_matches('"').trim()
-        }
-        _ => trimmed,
-    };
-    let path = PathBuf::from(path);
-    path.file_name()
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(exe_name))
-        .then_some(path)
-}
-
-#[cfg(windows)]
-fn uninstaller_dir(raw: &str) -> Option<PathBuf> {
-    let trimmed = raw.trim();
-    let exe = match trimmed.strip_prefix('"') {
-        Some(rest) => rest.split_once('"')?.0,
-        None => trimmed.split_whitespace().next()?,
-    };
-    Path::new(exe).parent().map(Path::to_path_buf)
-}
-
-#[cfg(windows)]
-fn entry_candidates(entry: &UninstallEntry, exe_name: &str) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(icon) = entry.display_icon.as_deref().and_then(|raw| exe_from_display_icon(raw, exe_name)) {
-        candidates.push(icon);
-    }
-    if let Some(location) = entry.install_location.as_deref() {
-        candidates.push(Path::new(location.trim().trim_matches('"')).join(exe_name));
-    }
-    if let Some(dir) = entry.uninstall_string.as_deref().and_then(uninstaller_dir) {
-        candidates.push(dir.join(exe_name));
-    }
-    candidates
-}
-
-#[cfg(windows)]
-fn detect_desktop(product_name: &str) -> Option<(PathBuf, Option<String>)> {
-    let exe_name = format!("{product_name}.exe");
-    for entry in uninstall_entries() {
-        if !display_name_matches(&entry.display_name, product_name) {
-            continue;
-        }
-        let candidates = entry_candidates(&entry, &exe_name);
-        if let Some(exe) = candidates.iter().find(|candidate| candidate.is_file()) {
-            return Some((exe.clone(), entry.display_version.clone()));
-        }
-    }
-    desktop_default_exes(product_name)
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-        .map(|exe| (exe, None))
-}
-
-#[cfg(windows)]
-fn desktop_default_exes(product_name: &str) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let exe_name = format!("{product_name}.exe");
-    if let Some(local) = dirs::data_local_dir() {
-        out.push(local.join("Programs").join(product_name).join(&exe_name));
-        out.push(local.join(product_name).join(&exe_name));
-        if product_name.eq_ignore_ascii_case("Claude") {
-            out.push(local.join("AnthropicClaude").join("claude.exe"));
-            out.push(local.join("Programs").join("Claude").join("Claude.exe"));
-        }
-    }
-    for key in ["ProgramFiles", "ProgramFiles(x86)"] {
-        if let Some(root) = std::env::var_os(key).filter(|value| !value.is_empty()) {
-            out.push(PathBuf::from(root).join(product_name).join(&exe_name));
-        }
-    }
-    out
-}
-
-#[cfg(target_os = "macos")]
-fn detect_desktop(product_name: &str) -> Option<(PathBuf, Option<String>)> {
-    let mut dirs = vec![PathBuf::from("/Applications")];
-    if let Some(home) = dirs::home_dir() {
-        dirs.push(home.join("Applications"));
-    }
-    let bundle_name = format!("{product_name}.app");
-    for dir in dirs {
-        let bundle = dir.join(&bundle_name);
-        let plist = bundle.join("Contents/Info.plist");
-        if plist.is_file() {
-            return Some((bundle, macos_plist_version(&plist)));
-        }
-    }
-    None
-}
-
-#[cfg(target_os = "macos")]
-fn macos_plist_version(plist: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(plist).ok()?;
-    let key = "<key>CFBundleShortVersionString</key>";
-    let rest = &text[text.find(key)? + key.len()..];
-    let start = rest.find("<string>")? + "<string>".len();
-    let end = rest[start..].find("</string>")?;
-    let version = rest[start..start + end].trim();
-    (!version.is_empty()).then(|| version.to_string())
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn detect_desktop(_product_name: &str) -> Option<(PathBuf, Option<String>)> {
-    None
-}
-
-// ---------------------------------------------------------------------------
 // 子进程：带超时、超时杀整棵进程树、输出上限 4 MiB
 // ---------------------------------------------------------------------------
 
@@ -811,6 +443,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(pipe: &mut R) -> std::io::
 }
 
 pub(crate) async fn run_with_timeout(command: &mut Command, limit: Duration) -> std::io::Result<Output> {
+    Environment::now().apply(command);
     command.kill_on_drop(true);
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
@@ -856,7 +489,7 @@ pub(crate) async fn run_with_timeout(command: &mut Command, limit: Duration) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -905,22 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn display_name_matching_ignores_similar_products() {
-        assert!(display_name_matches("OpenCode Desktop v2.6.4", "OpenCode"));
-        assert!(!display_name_matches("OpenCode Desktop CLI", "OpenCode"));
-        assert!(!display_name_matches("OpenCode DesktopFoo", "OpenCode"));
-        for name in ["ZCode", "zcode", " ZCode 4.0.0 ", "ZCode v4.0.0"] {
-            assert!(display_name_matches(name, "ZCode"), "{name}");
-        }
-        assert!(display_name_matches("WorkBuddy 5.12.1", "WorkBuddy"));
-        assert!(display_name_matches("Claude Desktop", "Claude"));
-        for name in ["WorkBuddy AI", "WorkBuddy AI 5.9.4", "WorkBuddyX", "", "Claude Code"] {
-            assert!(!display_name_matches(name, "WorkBuddy"), "{name}");
-            assert!(!display_name_matches(name, "Claude"), "{name}");
-        }
-    }
-
-    #[test]
     fn tail_keeps_the_end_of_long_failures() {
         assert_eq!(tail("abcdef", 3), "def");
         assert_eq!(tail("abc", 10), "abc");
@@ -934,6 +551,332 @@ mod tests {
         assert!(!methods.is_empty());
         assert!(methods.iter().all(|method| method.platforms.contains(&crate::app_manager_catalog::current_platform())));
         assert!(methods.iter().filter(|method| method.recommended).count() <= 1);
+    }
+
+    /// 装一个能真的运行的命令行程序，返回它的启动文件。Windows 上照 npm 的样子写全三个文件。
+    pub(crate) fn install_cli(dir: &Path, command: &str, version: &str) -> PathBuf {
+        #[cfg(windows)]
+        {
+            std::fs::write(dir.join(command), "#!/bin/sh\n").unwrap();
+            std::fs::write(dir.join(format!("{command}.ps1")), "").unwrap();
+            let launcher = dir.join(format!("{command}.cmd"));
+            std::fs::write(&launcher, format!("@echo {version}\r\n")).unwrap();
+            launcher
+        }
+        #[cfg(unix)]
+        {
+            let launcher = dir.join(command);
+            write_script(&launcher, &format!("#!/bin/sh\necho {version}\n"));
+            launcher
+        }
+    }
+
+    /// 写一个马上要运行的脚本。Linux 上自己写完就运行，偶尔会报「Text file busy」：别的测试正好在启动
+    /// 程序，那个子进程手里还拿着这个文件的写入口。交给另一个程序去写就不会。
+    pub(crate) fn write_script(program: &Path, text: &str) {
+        #[cfg(windows)]
+        std::fs::write(program, text).unwrap();
+        #[cfg(unix)]
+        {
+            let draft = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(&draft, text).unwrap();
+            // 不用 cp：有的系统上，它会把链接换成普通文件。
+            let write = r#"cat "$1" > "$2" && chmod 755 "$2""#;
+            let done = std::process::Command::new("sh").args(["-c", write, "sh"]).arg(draft.path()).arg(program).status();
+            assert!(done.unwrap().success());
+        }
+    }
+
+    #[tokio::test]
+    async fn one_npm_install_is_one_row_entry_and_older_paths_still_reach_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let launcher = install_cli(tmp.path(), "claude", "2.1.44");
+        let def = find_app("claude").unwrap();
+        let dirs = [tmp.path().to_path_buf()];
+        let app = detect_one(def, &dirs).await;
+        let path = launcher.to_string_lossy().into_owned();
+        assert_eq!(app.installations, std::slice::from_ref(&path));
+        assert_eq!((app.installed, app.path.as_ref(), app.version.as_deref()), (true, Some(&path), Some("2.1.44")));
+        assert!(app.desktop_copies.is_empty() && app.has_command_line());
+
+        // 合并之前列表里有不带扩展名的那一个，拿它来打开、升级、卸载都要落到这一处。
+        let without_extension = tmp.path().join("claude").to_string_lossy().into_owned();
+        assert_eq!(select_installation(&app, Some(&without_extension)).unwrap(), path);
+        assert_eq!(pick(find_installations(def, &dirs), Some(&without_extension)).unwrap().path, launcher);
+        let elsewhere = tmp.path().join("other").join("claude").to_string_lossy().into_owned();
+        assert!(select_installation(&app, Some(&elsewhere)).unwrap_err().contains("失效"));
+        assert!(pick(find_installations(def, &dirs), Some(&elsewhere)).is_none());
+    }
+
+    /// 一运行就报错退出的程序。最后一行照 Node 崩溃时的样子写：那是 Node 的版本。
+    fn failing_cli(dir: &Path, command: &str) -> PathBuf {
+        let program = install_cli(dir, command, "");
+        #[cfg(windows)]
+        write_script(&program, "@echo Node.js v22.9.0 1>&2\r\n@exit /b 1\r\n");
+        #[cfg(unix)]
+        write_script(&program, "#!/bin/sh\necho 'Node.js v22.9.0' >&2\nexit 1\n");
+        program
+    }
+
+    /// 照 npm 的布局装一份跑不起来的：安装清单还在，Windows 上主程序已经没了。返回启动文件。
+    pub(crate) fn install_broken_npm_cli(prefix: &Path, command: &str, package: &str, version: &str) -> PathBuf {
+        let dir = prefix.join(if cfg!(windows) { "node_modules" } else { "lib/node_modules" }).join(package);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("package.json"), format!(r#"{{"name":"{package}","version":"{version}"}}"#)).unwrap();
+        #[cfg(windows)]
+        {
+            // cmd 找不到主程序时，报错里带着整条路径。
+            let launcher = prefix.join(format!("{command}.cmd"));
+            let program = format!("%~dp0\\node_modules\\{}\\{command}.exe", package.replace('/', "\\"));
+            std::fs::write(&launcher, format!("@\"{program}\" %*\r\n")).unwrap();
+            launcher
+        }
+        #[cfg(unix)]
+        {
+            let bin = prefix.join("bin");
+            std::fs::create_dir(&bin).unwrap();
+            std::os::unix::fs::symlink(failing_cli(&dir, command), bin.join(command)).unwrap();
+            bin.join(command)
+        }
+    }
+
+    /// 自动更新中断后，启动文件还在、主程序没了；nvm 的文件夹名又正好是 Node 的版本号。
+    #[tokio::test]
+    async fn a_copy_that_cannot_run_shows_its_installed_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let npm = tmp.path().join("npm-global");
+        std::fs::create_dir(&npm).unwrap();
+        let healthy = install_cli(&npm, "claude", "2.1.352");
+        let broken = install_broken_npm_cli(&tmp.path().join("v22.9.0"), "claude", "@anthropic-ai/claude-code", "2.1.232");
+        let def = find_app("claude").unwrap();
+        let broken_dir = broken.parent().unwrap().to_path_buf();
+
+        let installed = CliProbe { version: Some("2.1.232".into()), broken: true };
+        let alone = detect_one(def, std::slice::from_ref(&broken_dir)).await;
+        assert_eq!((alone.version.as_deref(), alone.broken), (Some("2.1.232"), true), "坏的那一处是默认副本");
+        assert_eq!(probe_installation(&alone, alone.path.as_deref().unwrap()).await, installed);
+
+        let both = detect_one(def, &[npm, broken_dir]).await;
+        let (healthy, broken) = (healthy.to_string_lossy(), broken.to_string_lossy());
+        assert_eq!(both.installations, [healthy.clone(), broken.clone()]);
+        assert_eq!(probe_installation(&both, &healthy).await, CliProbe { version: Some("2.1.352".into()), broken: false });
+        assert_eq!(probe_installation(&both, &broken).await, installed, "切到坏的那一处");
+    }
+
+    /// 升级命令成功，不等于那一处能用了：Claude Code 的主程序是可选依赖，没下载到时 npm 照样报成功。
+    #[tokio::test]
+    async fn an_update_only_counts_when_the_selected_copy_runs_afterwards() {
+        use crate::app_manager_lifecycle::{finish_update, tests::{finished, not_asked}};
+        let tmp = tempfile::tempdir().unwrap();
+        let npm = tmp.path().join("npm-global");
+        std::fs::create_dir(&npm).unwrap();
+        let default = install_cli(&npm, "claude", "2.1.352").to_string_lossy().into_owned();
+        let other = install_broken_npm_cli(&tmp.path().join("v22.9.0"), "claude", "@anthropic-ai/claude-code", "2.1.358");
+        let other_dir = other.parent().unwrap().to_path_buf();
+        let selected = other.to_string_lossy().into_owned();
+        let app = detect_one(find_app("claude").unwrap(), &[npm, other_dir.clone()]).await;
+        let (before, output) = (CliProbe { version: Some("2.1.232".into()), broken: false }, finished(0, ""));
+        let broken = finish_update(&app, &selected, &before, &output, not_asked()).await;
+        assert!(broken.unwrap_err().contains("一运行就报错"));
+        // 命令也报了错时，装上了新版本但跑不起来，仍然是没升成。
+        let failed = finish_update(&app, &selected, &before, &finished(1, "npm error"), not_asked()).await;
+        assert!(failed.unwrap_err().contains("npm error"));
+
+        install_cli(&other_dir, "claude", "2.1.358");
+        let done = finish_update(&app, &selected, &before, &output, not_asked()).await.unwrap();
+        assert_eq!((done.path.as_deref(), done.local_version.as_deref()), (Some(&*selected), Some("2.1.358")), "报的是这一处的版本");
+        let gone = tmp.path().join("gone").join("claude").to_string_lossy().into_owned();
+        let same = CliProbe { version: Some("2.1.352".into()), broken: false };
+        let moved = finish_update(&app, &gone, &same, &output, not_asked()).await.unwrap();
+        assert_eq!((moved.path, moved.local_version.as_deref()), (Some(default), Some("2.1.352")), "升级时换了位置");
+    }
+
+    /// 有的升级命令只下载好新版本、没有换上，也照样报成功。版本没变就要照实说。
+    #[tokio::test]
+    async fn an_update_that_leaves_the_old_version_is_not_reported_as_done() {
+        use crate::app_manager_lifecycle::{finish_update, tests::{finished, not_asked}};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = install_cli(tmp.path(), "openclaw", "2026.12.18").to_string_lossy().into_owned();
+        let app = detect_one(find_app("openclaw").unwrap(), &[tmp.path().to_path_buf()]).await;
+        let before = |version: Option<&str>, broken| CliProbe { version: version.map(str::to_string), broken };
+        // 服务停着时，它自己就是这么说的。
+        let said = "The release is prepared, but the Gateway restart could not be confirmed.";
+        let output = finished(0, said);
+
+        // 查不到最新版本时也要说；本来就是最新的，不算没升成。
+        for (latest, newest) in [(Some("2026.12.21"), false), (None, false), (Some("2026.12.18"), true)] {
+            let latest = latest.map(str::to_string);
+            let result = finish_update(&app, &path, &before(Some("2026.12.18"), false), &output, async { latest }).await;
+            assert_eq!(result.is_ok(), newest);
+            if let Err(error) = result {
+                assert!(error.contains("版本没有变，还是 2026.12.18。OpenClaw 已经下载好新版本"), "{error}");
+                assert!(error.ends_with(said), "它自己的说明要带上：{error}");
+            }
+        }
+        // 版本变了、原来就坏了、原来读不到版本的，都不用再查。
+        for before in [before(Some("2026.12.9"), false), before(Some("2026.12.18"), true), before(None, false)] {
+            let done = finish_update(&app, &path, &before, &output, not_asked()).await.unwrap();
+            assert_eq!((done.local_version.as_deref(), done.error), (Some("2026.12.18"), None), "{before:?}");
+        }
+    }
+
+    /// 命令报了错，版本却已经换了：两件事都要说，不能只说升级失败。
+    #[tokio::test]
+    async fn a_failed_update_command_still_tells_when_the_version_did_change() {
+        use crate::app_manager_lifecycle::{finish_update, tests::{finished, not_asked}};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = install_cli(tmp.path(), "openclaw", "2026.12.21").to_string_lossy().into_owned();
+        let app = detect_one(find_app("openclaw").unwrap(), &[tmp.path().to_path_buf()]).await;
+        let output = finished(1, "Doctor could not enter maintenance.");
+        let after = async |version: Option<&str>| {
+            let before = CliProbe { version: version.map(str::to_string), broken: false };
+            finish_update(&app, &path, &before, &output, not_asked()).await
+        };
+
+        let changed = after(Some("2026.12.18")).await.unwrap();
+        assert_eq!(changed.local_version.as_deref(), Some("2026.12.21"));
+        let remark = changed.error.unwrap();
+        assert!(remark.starts_with("版本已经换成 2026.12.21，但升级命令失败（退出码 1）"), "{remark}");
+        assert!(remark.contains("could not enter maintenance"), "{remark}");
+        for version in [Some("2026.12.21"), None] {
+            assert!(after(version).await.unwrap_err().starts_with("升级命令失败（退出码 1）"), "{version:?}");
+        }
+    }
+
+    /// npm 和 pnpm 的启动文件都要靠 node 才能跑；从桌面启动时常常看不到它，而终端里是好的。
+    #[tokio::test]
+    async fn a_copy_that_only_lacks_node_is_not_called_broken() {
+        let tmp = tempfile::tempdir().unwrap();
+        let launcher = install_broken_npm_cli(tmp.path(), "claude", "@anthropic-ai/claude-code", "2.1.232");
+        #[cfg(windows)]
+        let scripts = ["\"node\"", "node"].map(|node| {
+            format!("@set PATH=\r\n@{node} \"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n")
+        });
+        #[cfg(unix)]
+        let scripts = ["#!/bin/sh\nPATH=/nowhere\nexec node cli.js\n".to_string()];
+        for script in scripts {
+            write_script(&launcher, &script);
+            let probe = probe_cli("claude", &launcher).await;
+            assert_eq!(probe, CliProbe { version: Some("2.1.232".into()), broken: false }, "{script}");
+        }
+    }
+
+    /// OpenClaw 自己升级时不动 npm 包，新版本放在它自己的文件夹里。看不到 node、问不了它时，
+    /// 也要读出真正在用的版本，否则升级成功了还会说「版本没有变」。
+    #[tokio::test]
+    async fn openclaw_without_node_shows_the_release_it_switched_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copy = install_broken_npm_cli(tmp.path(), "openclaw", "openclaw", "2026.12.18");
+        #[cfg(windows)]
+        let script = "@set PATH=\r\n@\"node\" \"%~dp0\\node_modules\\openclaw\\openclaw.mjs\" %*\r\n";
+        #[cfg(unix)]
+        let script = "#!/bin/sh\nPATH=/nowhere\nexec node openclaw.mjs\n";
+        write_script(&copy, script);
+        let shown = |version: &str| CliProbe { version: Some(version.into()), broken: false };
+        assert_eq!(probe_cli("openclaw", &copy).await, shown("2026.12.18"));
+
+        // 照它真实的摆法：包里的标记指向新的启动文件，旁边的 openclaw 是正在用的那一版。
+        let own = tmp.path().join("git-install");
+        std::fs::create_dir_all(own.join("openclaw")).unwrap();
+        let release = |name: &str| {
+            std::fs::write(own.join("openclaw/package.json"), format!(r#"{{"name":"{name}","version":"2026.12.21"}}"#)).unwrap();
+        };
+        let launcher = own.join("openclaw-launcher.mjs");
+        std::fs::write(&launcher, "").unwrap();
+        let modules = tmp.path().join(if cfg!(windows) { "node_modules" } else { "lib/node_modules" });
+        std::fs::write(modules.join("openclaw/.openclaw-launcher"), format!("{}\n", launcher.display())).unwrap();
+        release("something-else");
+        assert_eq!(probe_cli("openclaw", &copy).await, shown("2026.12.18"), "那里放的不是 OpenClaw");
+        release("openclaw");
+        assert_eq!(probe_cli("openclaw", &copy).await, shown("2026.12.21"));
+
+        // 它自己的那一份被删掉后，用的又是包里这一版。
+        std::fs::remove_file(&launcher).unwrap();
+        assert_eq!(probe_cli("openclaw", &copy).await, shown("2026.12.18"));
+    }
+
+    #[test]
+    fn a_slow_start_is_not_a_broken_one() {
+        let failed = |kind: ErrorKind| read_version(Err(kind.into()));
+        assert_eq!(failed(ErrorKind::TimedOut), (None, false));
+        assert_eq!(failed(ErrorKind::ExecutableFileBusy), (None, false), "别的程序正在替换它");
+        assert_eq!(failed(ErrorKind::PermissionDenied), (None, true));
+    }
+
+    /// 没有安装清单可看时就是不知道，不能拿报错里的数字顶上。用清单里没有的客户端，所以不会联网。
+    #[tokio::test]
+    async fn an_update_check_never_takes_a_number_from_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let healthy = install_cli(tmp.path(), "healthy", "1.2.3").to_string_lossy().into_owned();
+        let broken = failing_cli(tmp.path(), "broken").to_string_lossy().into_owned();
+        let mut app = detect_one(find_app("claude").unwrap(), &[]).await;
+        app.id = "not-in-the-catalog".into();
+        app.installed = true;
+        app.installations = vec![healthy.clone(), broken.clone()];
+        for (selected, version, broken) in [(healthy, Some("1.2.3"), false), (broken, None, true)] {
+            let paths = std::collections::HashMap::from([(app.id.clone(), selected)]);
+            let items = crate::app_manager_updates::check_updates(std::slice::from_ref(&app), Some(&paths)).await;
+            assert_eq!((items[0].local_version.as_deref(), items[0].broken), (version, broken));
+            assert!(items[0].error.is_some() && !items[0].update_available, "没查到最新版本，不能算已是最新");
+        }
+    }
+
+    /// 本机真装了 Codex 桌面版时，这条同时验证两种都装的情形；没装时只验证命令行版。
+    #[tokio::test]
+    async fn the_command_line_copy_comes_before_the_desktop_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let launcher = install_cli(tmp.path(), "codex", "0.98.0");
+        let app = detect_one(find_app("codex").unwrap(), &[tmp.path().to_path_buf()]).await;
+        assert_eq!(app.path.as_deref(), Some(&*launcher.to_string_lossy()));
+        assert_eq!(app.version.as_deref(), Some("0.98.0"));
+        let desktop: Vec<&String> = app.desktop_copies.iter().map(|copy| &copy.path).collect();
+        assert_eq!(app.installations[1..].iter().collect::<Vec<_>>(), desktop);
+    }
+
+    #[tokio::test]
+    async fn a_desktop_copy_can_be_opened_but_not_updated_or_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_cli(tmp.path(), "claude", "2.1.44");
+        let mut app = detect_one(find_app("claude").unwrap(), &[tmp.path().to_path_buf()]).await;
+        let desktop = tmp.path().join("desktop").to_string_lossy().into_owned();
+        app.installations.push(desktop.clone());
+        app.desktop_copies.push(DesktopCopy { path: desktop.clone(), version: Some("1.2.3".into()) });
+        assert!(select_installation(&app, Some(&desktop)).unwrap_err().contains("桌面版"));
+        assert!(select_installation(&app, None).is_ok());
+        app.installations.remove(0);
+        assert!(!app.has_command_line(), "只剩桌面版时，命令行版就是没装");
+    }
+
+    /// 「应用」页在这台机器上会显示什么，包括点过「检查更新」之后的。核对真实安装时用，会联网：
+    /// `cargo test --lib what_this_machine_shows -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "结果取决于本机装了什么"]
+    async fn what_this_machine_shows() {
+        for app in detect_all().await {
+            println!("{} | {} | {}", app.name, app.version.as_deref().unwrap_or("-"), if app.installed { "已安装" } else { "未安装" });
+            for path in &app.installations {
+                if let Some(copy) = app.desktop_copies.iter().find(|copy| &copy.path == path) {
+                    println!("    桌面版 {path} | {}", copy.version.as_deref().unwrap_or("-"));
+                } else {
+                    let selected = std::collections::HashMap::from([(app.id.clone(), path.clone())]);
+                    let checked = crate::app_manager_updates::check_updates(std::slice::from_ref(&app), Some(&selected)).await;
+                    let Some(item) = checked.first() else {
+                        println!("    {path} | 由桌面版管理");
+                        continue;
+                    };
+                    println!(
+                        "    {path} | {} | {}{}",
+                        item.local_version.as_deref().unwrap_or("-"),
+                        match (&item.error, &item.latest_version) {
+                            (None, Some(latest)) if item.update_available => format!("可升级到 {latest}"),
+                            (error, _) => error.clone().unwrap_or_else(|| "已是最新".into()),
+                        },
+                        if item.broken { " | 运行时报错" } else { "" },
+                    );
+                }
+            }
+            println!("    {}", app.window_command.as_deref().unwrap_or("-"));
+        }
     }
 
     #[tokio::test]

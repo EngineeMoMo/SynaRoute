@@ -1,5 +1,6 @@
 //! Read-only discovery. Never run shell wrappers or infer a writable root from app cwd.
 use crate::model::CategoryType;
+use crate::proc::environment::Environment;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -96,13 +97,11 @@ fn collect(
     }
 }
 
-fn executable(name: &str) -> Option<String> {
-    let dirs: Vec<_> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
+pub(crate) fn executable(name: &str) -> Option<String> {
+    let environment = Environment::now();
     let home = dirs::home_dir();
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    candidates(name, &dirs, home.as_deref(), local.as_deref())
+    let local = environment.var("LOCALAPPDATA");
+    candidates(name, &environment.path(), home.as_deref(), local.as_deref())
         .into_iter()
         .find(|p| p.is_absolute() && p.is_file())
         .map(|p| p.to_string_lossy().into_owned())

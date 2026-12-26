@@ -19,7 +19,7 @@
 //!      returnType/visibility/docstring`——**`startLine`/`endLine` 是符号级切片的关键**，
 //!      有它就不必自己做花括号配对来找方法体边界。
 
-use crate::proc::hidden;
+use crate::proc::{environment::Environment, hidden};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -213,9 +213,9 @@ async fn candidate_dirs() -> Vec<PathBuf> {
     }
 
     // nvm 多版本目录：<nvm_root>/v*/node_global 与 <nvm_root>/v*/（Windows nvm4w 布局）
+    let environment = Environment::now();
     for env_key in ["NVM_HOME", "NVM_SYMLINK", "NVM_DIR"] {
-        if let Ok(root) = std::env::var(env_key) {
-            let root = PathBuf::from(root);
+        if let Some(root) = environment.var(env_key) {
             push_nvm_versions(&root, &mut out);
             if let Some(parent) = root.parent() {
                 push_nvm_versions(parent, &mut out);
@@ -352,6 +352,7 @@ async fn timeout_output_with_limit(
 ) -> std::io::Result<std::process::Output> {
     use tokio::io::AsyncReadExt;
 
+    Environment::now().apply(cmd);
     cmd.kill_on_drop(true);
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());

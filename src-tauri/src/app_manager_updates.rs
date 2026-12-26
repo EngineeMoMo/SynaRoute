@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::app_manager::{self, AppKind, ManagedApp};
+use crate::app_manager::{self, AppKind, CliProbe, ManagedApp};
 use crate::app_manager_releases::{
     fetch_agy_latest_version, fetch_claude_native_latest_version, fetch_codebuddy_installer_release,
     fetch_codex_installer_release, fetch_copilot_github_latest_version, fetch_hermes_latest_version,
@@ -33,6 +33,8 @@ pub struct AppUpdateInfo {
     pub local_version: Option<String>,
     pub latest_version: Option<String>,
     pub update_available: bool,
+    /// 这一处一运行就报错。
+    pub broken: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -579,19 +581,50 @@ pub(crate) async fn latest_version_for_installation(
     fallback_latest_version(client, app_id, local).await
 }
 
+/// 有没有新版本。两个版本号都拿到才比得出来；缺了哪个就说缺哪个，不能当成「已是最新」。
+fn compare_with_latest(local: Option<&str>, latest: Option<&str>) -> (bool, Option<&'static str>) {
+    match (local, latest) {
+        (_, None) => (false, Some("无法获取最新版本（网络不可用或来源未响应）")),
+        (None, Some(_)) => (false, Some("读不到这一处的版本，无法判断要不要升级。")),
+        (Some(local), Some(latest)) => (compare_semver(latest, local) == Some(Ordering::Greater), None),
+    }
+}
+
+fn update_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("SynaRoute/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|error| format!("无法创建更新检查客户端：{error}"))
+}
+
+/// 这一处现在能升到的最新版本。
+pub(crate) async fn latest_version(app_id: &str, path: &str, local: Option<&str>) -> Option<String> {
+    latest_version_for_installation(&update_client().ok()?, app_id, path, local).await
+}
+
+/// 这一处要升到哪个版本。只有预发布版需要指明，正式版照常装最新的，不用查。
+pub(crate) async fn prerelease_target(
+    app_id: &str,
+    path: &str,
+    local: Option<&str>,
+) -> Result<Option<String>, String> {
+    if !local.is_some_and(version_is_prerelease) {
+        return Ok(None);
+    }
+    Ok(latest_version_for_installation(&update_client()?, app_id, path, local).await)
+}
+
 pub(crate) async fn check_updates(
     apps: &[ManagedApp],
     selected_paths: Option<&HashMap<String, String>>,
 ) -> Vec<AppUpdateInfo> {
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("SynaRoute/", env!("CARGO_PKG_VERSION")))
-        .build();
+    let client = update_client();
     let tasks = apps
         .iter()
         .filter(|app| app.installed && app.kind == AppKind::Cli)
         .filter_map(|app| {
             let requested = selected_paths.and_then(|paths| paths.get(&app.id)).or(app.path.as_ref());
-            if requested.is_some_and(|path| app.desktop_managed(path)) {
+            if requested.is_some_and(|path| app.desktop_managed(path) || app.is_desktop_copy(path)) {
                 return None;
             }
             let client = client.as_ref();
@@ -602,6 +635,7 @@ pub(crate) async fn check_updates(
                     local_version: None,
                     latest_version: None,
                     update_available: false,
+                    broken: false,
                     error: Some(message),
                 };
                 let path = match app_manager::select_installation(app, requested.map(String::as_str)) {
@@ -610,30 +644,21 @@ pub(crate) async fn check_updates(
                 };
                 let client = match client {
                     Ok(client) => client,
-                    Err(error) => return failure(format!("无法创建更新检查客户端：{error}")),
+                    Err(error) => return failure(error.clone()),
                 };
-                let local = if app.path.as_ref() == Some(&path) {
-                    app.version.clone()
-                } else {
-                    app_manager::probe_version(Path::new(&path)).await
-                };
+                let CliProbe { version: local, broken } = app_manager::probe_installation(app, &path).await;
                 let latest =
                     latest_version_for_installation(client, &app.id, &path, local.as_deref())
                         .await;
-                let update_available = latest
-                    .as_deref()
-                    .zip(local.as_deref())
-                    .and_then(|(latest, local)| compare_semver(latest, local))
-                    .is_some_and(|ord| ord == Ordering::Greater);
+                let (update_available, error) = compare_with_latest(local.as_deref(), latest.as_deref());
                 AppUpdateInfo {
                     app_id: app.id.clone(),
                     path: Some(path),
                     local_version: local,
-                    error: latest
-                        .is_none()
-                        .then(|| "无法获取最新版本（网络不可用或来源未响应）".to_string()),
                     latest_version: latest,
                     update_available,
+                    broken,
+                    error: error.map(str::to_string),
                 }
             })
         });
@@ -641,28 +666,43 @@ pub(crate) async fn check_updates(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
+
+    pub(crate) fn installed_cli(id: &str, name: &str, installations: &[String]) -> ManagedApp {
+        ManagedApp {
+            id: id.into(),
+            name: name.into(),
+            installed: true,
+            kind: AppKind::Cli,
+            category: None,
+            version: None,
+            broken: false,
+            path: installations.first().cloned(),
+            guide_url: String::new(),
+            methods: Vec::new(),
+            window_command: None,
+            installations: installations.to_vec(),
+            desktop_managed_paths: Vec::new(),
+            desktop_copies: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_desktop_app_is_not_checked_for_updates() {
+        let desktop = "C:/apps/Codex".to_string();
+        let mut app = installed_cli("codex", "Codex", std::slice::from_ref(&desktop));
+        app.desktop_copies.push(app_manager::DesktopCopy { path: desktop, version: Some("26.1218.6710".into()) });
+        assert!(check_updates(&[app], None).await.is_empty());
+    }
 
     #[tokio::test]
     async fn desktop_cli_is_not_checked_or_mutated_and_stale_paths_never_fall_back() {
         let bundled = "C:/desktop/opencode-cli.exe".to_string();
         let standalone = "C:/bin/opencode.exe".to_string();
-        let mut app = ManagedApp {
-            id: "opencode".into(),
-            name: "OpenCode".into(),
-            installed: true,
-            kind: AppKind::Cli,
-            category: None,
-            version: None,
-            path: Some(bundled.clone()),
-            guide_url: String::new(),
-            methods: Vec::new(),
-            window_command: None,
-            installations: vec![bundled.clone(), standalone.clone()],
-            desktop_managed_paths: vec![bundled.clone()],
-        };
+        let mut app = installed_cli("opencode", "OpenCode", &[bundled.clone(), standalone.clone()]);
+        app.desktop_managed_paths = vec![bundled.clone()];
         assert!(app_manager::select_installation(&app, None).unwrap_err().contains("Desktop"));
         assert!(check_updates(std::slice::from_ref(&app), None).await.is_empty());
         app.path = Some(standalone.clone());
@@ -675,6 +715,24 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert!(items[0].error.as_deref().unwrap().contains("失效"));
         assert!(!items[0].update_available);
+    }
+
+    /// 正式版照常装最新的。不用指明版本，也就不为它联网。
+    #[tokio::test]
+    async fn only_a_prerelease_copy_needs_an_exact_target() {
+        for local in [None, Some("0.3.0"), Some("2026.12.20"), Some("nightly")] {
+            assert_eq!(prerelease_target("dsh", "C:/missing/dsh.cmd", local).await, Ok(None), "{local:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_version_is_never_reported_as_up_to_date() {
+        assert_eq!(compare_with_latest(Some("2.1.232"), Some("2.1.352")), (true, None));
+        assert_eq!(compare_with_latest(Some("2.1.352"), Some("2.1.352")), (false, None));
+        for (local, latest, reason) in [(None, Some("2.1.352"), "读不到这一处"), (Some("2.1.352"), None, "无法获取最新版本"), (None, None, "无法获取最新版本")] {
+            let (update_available, error) = compare_with_latest(local, latest);
+            assert!(!update_available && error.is_some_and(|error| error.contains(reason)), "{local:?} {latest:?}");
+        }
     }
 
     #[test]

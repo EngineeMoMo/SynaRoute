@@ -10,7 +10,7 @@
 use crate::agent_tools::is_sensitive_read_path;
 use crate::aggregate::write::{is_safe_relative_path, is_within_work_root};
 use crate::error::AppResult;
-use crate::proc::hidden;
+use crate::proc::environment::Environment;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -79,11 +79,11 @@ async fn grep_search(
 ) -> Option<Vec<(PathBuf, f32)>> {
     let mut file_hits: HashMap<PathBuf, u32> = HashMap::new();
     let mut rg_ran = false;
+    let environment = Environment::now();
 
     for kw in keywords {
-        // 走 proc::hidden 而非 Command::new：Windows 上 rg 是控制台程序，
-        // 直接起会闪一个黑窗口（见 crate::proc 模块注释）。
-        let output = hidden("rg")
+        // 不直接用 Command::new：Windows 上 rg 是控制台程序，会闪一个黑窗口（见 crate::proc 模块注释）。
+        let output = environment.command("rg")
             .args([
                 "--files-with-matches",
                 "--no-messages",

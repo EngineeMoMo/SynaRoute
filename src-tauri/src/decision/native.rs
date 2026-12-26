@@ -342,7 +342,8 @@ pub async fn native_open(runtime: Runtime, executable: String, cwd: String) -> R
     if sessions().lock().len() >= 4 {
         return Err("最多同时运行四个会话 / maximum four sessions".into());
     }
-    let mut command = crate::proc::hidden(exe);
+    // The client looks for other programs itself (Git, Node), including those installed since we started.
+    let mut command = crate::proc::environment::Environment::now().command(exe);
     command
         .current_dir(&cwd)
         .stdin(Stdio::piped())

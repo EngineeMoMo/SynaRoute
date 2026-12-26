@@ -37,6 +37,8 @@ export interface AppUpdateInfo {
   localVersion?: string | null;
   latestVersion: string | null;
   updateAvailable: boolean;
+  /** 这一处一运行就报错。 */
+  broken?: boolean;
   /** 单个应用探测失败时的原因；其余应用仍会正常返回。 */
   error?: string | null;
 }
@@ -65,14 +67,19 @@ export interface ManagedApp {
   category: CategoryType | null;
   installed: boolean;
   version: string | null;
+  /** 默认的那一处一运行就报错；其余的要等「检查更新」才会试。 */
+  broken?: boolean;
   path: string | null;
   guideUrl: string;
   methods: AppInstallMethod[];
   /** 已安装时可直接复制的「窗口打开命令」；未安装为 null。 */
   windowCommand: string | null;
-  /** 探测到的全部可执行文件路径（第一条即 path）；多于一条 = 多副本安装。 */
+  /** 探测到的全部安装路径（第一条即 path），一处一条；多于一条 = 多副本安装。 */
   installations: string[];
+  /** installations 里随桌面版一起装的命令行程序：能在终端里用，升级和卸载归桌面版管。 */
   desktopManagedPaths?: string[];
+  /** installations 里的桌面应用。Codex 的命令行版和桌面版在同一行，要靠它分清。 */
+  desktopCopies?: { path: string; version: string | null }[];
 }
 
 export const APP_NAMES: Record<AppId, string> = {
@@ -171,7 +178,47 @@ export function isDesktopManaged(app: ManagedApp, path: string | null): boolean 
   return path !== null && app.desktopManagedPaths?.includes(path) === true;
 }
 
+/** 这一处是桌面应用，还是命令行程序。 */
+export function isDesktopCopy(app: ManagedApp, path: string | null): boolean {
+  return app.kind === "desktop" || app.desktopCopies?.some((copy) => copy.path === path) === true;
+}
+
+/** 命令行版还没装。Codex 只装了桌面版时也算「已安装」，但命令行版仍然要能从这一行装。 */
+export function lacksCommandLine(app: ManagedApp): boolean {
+  return app.kind === "cli" && app.installations.every((path) => isDesktopCopy(app, path));
+}
+
+/** 这一处的版本。检测时只读了默认副本和桌面应用的，其余为 null。 */
+export function installationVersion(app: ManagedApp, path: string | null): string | null {
+  if (path === app.path) return app.version;
+  return app.desktopCopies?.find((copy) => copy.path === path)?.version ?? null;
+}
+
+/** 这一处一运行就报错：可能更新到一半断了，也可能文件被删了。 */
+export function isBroken(app: ManagedApp, path: string | null, update?: AppUpdateInfo): boolean {
+  return update?.broken ?? (path !== null && path === app.path && app.broken === true);
+}
+
+/** 升级完的记录：版本是后端重新试运行那一处得到的，最新版本沿用「检查更新」时查到的。 */
+export function recordUpdated(updates: Record<string, AppUpdateInfo>, updated: AppUpdateInfo): Record<string, AppUpdateInfo> {
+  const latestVersion = updates[updated.appId]?.latestVersion ?? updated.localVersion ?? null;
+  return { ...updates, [updated.appId]: { ...updated, latestVersion } };
+}
+
+/** 重新检测时忘掉「坏了」的旧结论：用户可能刚在终端里重装过那一处。其余的更新结果照旧保留。 */
+export function withoutBroken(updates: Record<string, AppUpdateInfo>): Record<string, AppUpdateInfo> {
+  return Object.fromEntries(Object.entries(updates).filter(([, update]) => !update.broken));
+}
+
 export function updateForInstallation(app: ManagedApp, path: string | null, update?: AppUpdateInfo) {
-  if (!app.installed || !path || isDesktopManaged(app, path) || update?.appId !== app.id) return undefined;
+  if (!app.installed || !path || isDesktopManaged(app, path) || isDesktopCopy(app, path) || update?.appId !== app.id) return undefined;
   return (update.path ?? app.path) === path ? update : undefined;
+}
+
+/** 卸载 OpenClaw 时要说明的那一句。系统里不会有后台服务时（没有 systemd 的 Linux），后端不给「移除服务」那一条，也就不用说。 */
+export function openclawUninstallHint(app: ManagedApp, plan: AppUninstallPlan | null) {
+  if (app.id !== "openclaw") return null;
+  if (app.installations.length > 1) return "apps.uninstallOpenclawSharedHint";
+  const removesService = plan === null || plan.manual.some((item) => item.method === "openclaw");
+  return removesService ? "apps.uninstallOpenclawHint" : null;
 }

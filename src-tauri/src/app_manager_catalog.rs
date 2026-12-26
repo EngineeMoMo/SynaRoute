@@ -12,7 +12,7 @@ use crate::model::CategoryType;
 #[serde(rename_all = "lowercase")]
 pub enum AppKind {
     Cli,
-    /// 桌面应用：走卸载注册表 + 常见安装目录探测，没有命令行可执行文件。
+    /// 桌面应用：怎么认见 `app_manager_desktop.rs`，没有命令行可执行文件。
     Desktop,
 }
 

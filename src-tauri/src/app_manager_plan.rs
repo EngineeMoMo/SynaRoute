@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::app_manager_plan_command::openclaw::release_in_use;
 use crate::app_manager_updates::npm_package_candidates;
+use crate::proc::environment::Environment;
 #[cfg(windows)]
 use crate::app_manager_plan_command::win_quote_path_for_batch;
 
@@ -237,9 +239,7 @@ pub(crate) fn verified_volta_manager(launcher: &Path) -> Option<PathBuf> {
         }
     }
     #[cfg(windows)]
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        manager_dirs.push(PathBuf::from(program_files).join("Volta"));
-    }
+    manager_dirs.extend(Environment::now().var("ProgramFiles").map(|dir| dir.join("Volta")));
     for dir in manager_dirs {
         let manager = dir.join(names.0);
         let shim = dir.join(names.1);
@@ -369,20 +369,23 @@ pub(crate) fn scoop_update_command(bin_path: &str, app: &str) -> Option<String> 
 // 全局包归属校验：只认 package.json / 启动器 / 依赖声明三方一致的安装
 // ---------------------------------------------------------------------------
 
+/// 安装清单读到多大为止。OpenClaw 的 package.json 有 160 KB（多半是 scripts 和 exports），
+/// 读不到就等于认不出它是哪个包管理器装的。
+const MANIFEST_LIMIT: u64 = 1024 * 1024;
+
 fn install_json(path: &Path) -> Option<serde_json::Value> {
     use std::io::Read;
-    const LIMIT: u64 = 128 * 1024;
     let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > LIMIT {
+    if !metadata.is_file() || metadata.len() > MANIFEST_LIMIT {
         return None;
     }
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .ok()?
-        .take(LIMIT + 1)
+        .take(MANIFEST_LIMIT + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= LIMIT as usize)
+    (bytes.len() <= MANIFEST_LIMIT as usize)
         .then(|| serde_json::from_slice(&bytes).ok())
         .flatten()
 }
@@ -432,18 +435,18 @@ pub(crate) fn manager_executable_near(launcher: &Path, manager: &str) -> Option<
             return Some(found);
         }
     }
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        if let Some(found) = find_manager_in_dir(&dir, manager) {
-            return Some(found);
-        }
-    }
-    None
+    Environment::now().path().iter().find_map(|dir| find_manager_in_dir(dir, manager))
 }
 
+/// 包里登记的信息，名字要对得上。OpenClaw 可能已经转到它自己下载的那一版，这时以那一版的为准。
 fn manifest_matches_package(directory: &Path, package: &str) -> Option<serde_json::Value> {
-    let manifest = install_json(&directory.join("package.json"))?;
-    (manifest.get("name").and_then(|value| value.as_str()) == Some(package)).then_some(manifest)
+    let registered = |directory: &Path| {
+        install_json(&directory.join("package.json"))
+            .filter(|manifest| manifest.get("name").and_then(|value| value.as_str()) == Some(package))
+    };
+    let manifest = registered(directory)?;
+    let in_use = (package == "openclaw").then(|| release_in_use(directory)).flatten();
+    Some(in_use.and_then(|release| registered(&release)).unwrap_or(manifest))
 }
 
 /// 全局 npm 安装：`<prefix>/{lib/,}node_modules/<pkg>` 的 package.json 名字对得上，
@@ -622,9 +625,8 @@ fn yarn_default_global_dir() -> PathBuf {
             .map(|root| root.join("Yarn").join("Data").join("global"))
             .unwrap_or_else(|| home.join(".config").join("yarn").join("global"))
     } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
+        Environment::now()
+            .var("XDG_DATA_HOME")
             .unwrap_or_else(|| home.join(".local/share"))
             .join("yarn")
             .join("global")
@@ -683,10 +685,7 @@ pub(crate) fn yarn_global_package(
     launcher: &Path,
     real: &Path,
 ) -> Option<(PathBuf, &'static str, serde_json::Value)> {
-    let global = std::env::var_os("YARN_GLOBAL_FOLDER")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(yarn_default_global_dir);
+    let global = Environment::now().var("YARN_GLOBAL_FOLDER").unwrap_or_else(yarn_default_global_dir);
     if !global.is_absolute() || !global.join("yarn.lock").is_file() {
         return None;
     }
@@ -706,15 +705,10 @@ pub(crate) fn yarn_global_package(
         .then_some((global, package, manifest))
 }
 
-fn manager_directory_env(key: &str) -> Option<PathBuf> {
-    std::env::var_os(key)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-}
-
 fn vite_global_dirs(launcher: &Path) -> Option<(PathBuf, PathBuf)> {
     let home = dirs::home_dir()?;
-    if let Some(root) = manager_directory_env("VP_HOME").filter(|root| root.is_absolute()) {
+    let environment = Environment::now();
+    if let Some(root) = environment.var("VP_HOME").filter(|root| root.is_absolute()) {
         return Some((root.join("bin"), root));
     }
     if std::fs::symlink_metadata(home.join(".vite-plus/current")).is_ok() {
@@ -722,8 +716,8 @@ fn vite_global_dirs(launcher: &Path) -> Option<(PathBuf, PathBuf)> {
         return Some((root.join("bin"), root));
     }
     if let (Some(bin), Some(data)) = (
-        manager_directory_env("VP_BIN_DIR"),
-        manager_directory_env("VP_DATA_DIR"),
+        environment.var("VP_BIN_DIR"),
+        environment.var("VP_DATA_DIR"),
     ) {
         if bin.is_absolute() && data.is_absolute() {
             return Some((bin, data));
@@ -734,7 +728,8 @@ fn vite_global_dirs(launcher: &Path) -> Option<(PathBuf, PathBuf)> {
     if root.join(".vp-owned").exists() {
         return Some((bin.to_path_buf(), root.to_path_buf()));
     }
-    let data = manager_directory_env("XDG_DATA_HOME")
+    let data = environment
+        .var("XDG_DATA_HOME")
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"))
         .join("vite-plus");

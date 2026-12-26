@@ -1,4 +1,4 @@
-import { Ellipsis, Copy, Settings2, Trash2 } from "lucide-react";
+import { Copy, Download, Ellipsis, Settings2, Trash2 } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
 import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { useT } from "@/lib/useT";
@@ -10,6 +10,8 @@ interface AppRowMenuProps {
   hasManage: boolean;
   canUninstall: boolean;
   uninstallDisabled?: boolean;
+  /** 只装了桌面版时才传：这一行已经没有「安装」按钮了。 */
+  onInstallCommandLine?: () => void;
   onShowWindowCommand: () => void;
   onManage: () => void;
   onUninstall: () => void;
@@ -25,6 +27,7 @@ export function AppRowMenu({
   hasManage,
   canUninstall,
   uninstallDisabled = false,
+  onInstallCommandLine,
   onShowWindowCommand,
   onManage,
   onUninstall,
@@ -33,7 +36,7 @@ export function AppRowMenu({
   const menuLabel = t("apps.moreActionsFor", { name: appName });
   const menu = usePopover();
 
-  if (!hasWindowCommand && !hasManage && !canUninstall) return null;
+  if (!hasWindowCommand && !hasManage && !canUninstall && !onInstallCommandLine) return null;
 
   const pick = (action: () => void) => {
     menu.close();
@@ -62,6 +65,11 @@ export function AppRowMenu({
           {hasManage && (
             <button type="button" role="menuitem" className={ITEM} onClick={() => pick(onManage)}>
               <Settings2 size={14} aria-hidden />{t("apps.manage")}
+            </button>
+          )}
+          {onInstallCommandLine && (
+            <button type="button" role="menuitem" className={ITEM} onClick={() => pick(onInstallCommandLine)}>
+              <Download size={14} aria-hidden />{t("apps.installCommandLine")}
             </button>
           )}
           {(hasWindowCommand || hasManage) && canUninstall && (

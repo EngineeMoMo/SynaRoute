@@ -19,7 +19,7 @@ export function createAppsApi(
     checkManagedAppUpdates: (paths?: Record<string, string>) =>
       call<AppUpdateInfo[]>("check_managed_app_updates", { paths: paths ?? null }, () => appsMock.checkUpdates()),
     updateManagedApp: (appId: string, path: string | null = null) =>
-      call<ManagedApp>("update_managed_app", { appId, path }, () => appsMock.update(appId, path)),
+      call<AppUpdateInfo>("update_managed_app", { appId, path }, () => appsMock.update(appId, path)),
     uninstallManagedApp: (appId: string, path: string | null) =>
       call<ManagedApp>("uninstall_managed_app", { appId, path }, () => appsMock.uninstall(appId, path)),
     getAppUninstallPlan: (appId: string, path: string | null) =>

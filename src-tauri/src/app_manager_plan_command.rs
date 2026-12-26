@@ -2,9 +2,12 @@
 //!
 //! 安装来源与全局包归属校验在 `app_manager_plan.rs`；这里只基于已验证的归属生成命令。
 
-use std::path::{Path, PathBuf};
+use std::cmp::Ordering;
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
-use crate::app_manager;
+use crate::app_manager::{self, CliProbe};
 use crate::app_manager_plan::{
     bun_global_package, homebrew_installation, infer_install_source, is_brew_managed_path,
     find_manager_in_dir, is_native_executable, is_omp_standalone_install, is_standalone_codex,
@@ -14,9 +17,12 @@ use crate::app_manager_plan::{
 #[cfg(windows)]
 use crate::app_manager_plan::{scoop_shim_app, scoop_update_command};
 use crate::app_manager_updates::{
-    npm_package_candidates, npm_package_for_version, version_is_prerelease,
+    compare_semver, npm_package_candidates, npm_package_for_version, parse_semver, version_is_prerelease,
 };
-use crate::proc::hidden;
+use crate::proc::{environment::Environment, hidden};
+
+#[path = "app_manager_openclaw.rs"]
+pub(crate) mod openclaw;
 
 // ---------------------------------------------------------------------------
 // 引号：POSIX 单引号 / Windows 批处理双引号
@@ -69,7 +75,7 @@ fn windows_batch_env_value(value: &str) -> String {
 }
 
 #[cfg(windows)]
-fn windows_wrap_batch_command(command: &str) -> String {
+pub(crate) fn windows_wrap_batch_command(command: &str) -> String {
     if command.starts_with("set \"") {
         command.to_string()
     } else {
@@ -97,6 +103,7 @@ fn npm_install_args(app_id: &str, package: &str) -> String {
         "opencode" => {
             " --ignore-scripts=false --include=optional --allow-scripts=opencode-ai".to_string()
         }
+        "openclaw" => " --ignore-scripts=false --allow-scripts=openclaw".to_string(),
         "mcode" => {
             " --ignore-scripts=false --include=optional \"--allow-scripts=@minimax-ai/code,better-sqlite3\""
                 .to_string()
@@ -425,50 +432,9 @@ fn codex_installer_update_command(launcher: &Path, real: &Path) -> Option<String
     }
 }
 
-fn openclaw_update_command(launcher: &Path, target_version: Option<&str>) -> Option<String> {
-    #[cfg(windows)]
-    {
-        let compatible = windows_shell_compatible_path(launcher);
-        Some(format!(
-            "{} update --yes{}",
-            win_quote_path_for_batch(compatible.to_str()?),
-            target_version
-                .map(|version| format!(" --tag {version}"))
-                .unwrap_or_default()
-        ))
-    }
-    #[cfg(not(windows))]
-    {
-        let bin = launcher.parent()?;
-        let path_text = bin.to_string_lossy();
-        let scoped_runtime = [
-            "/.nvm/versions/node/",
-            "/mise/installs/node/",
-            "/fnm/node-versions/",
-            "/.asdf/installs/nodejs/",
-        ]
-        .iter()
-        .any(|marker| path_text.contains(marker))
-            && bin.join("node").is_file();
-        let runtime = if scoped_runtime {
-            format!("PATH={}:\"$PATH\" ", shell_single_quote(bin.to_str()?))
-        } else {
-            String::new()
-        };
-        Some(format!(
-            "{runtime}{} update --yes{}",
-            shell_single_quote(launcher.to_str()?),
-            target_version
-                .map(|version| format!(" --tag {}", shell_single_quote(version)))
-                .unwrap_or_default()
-        ))
-    }
-}
-
 fn render_volta_update_command(package: &str, manager: &Path) -> Option<String> {
-    let root = std::env::var_os("VOLTA_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    let root = Environment::now()
+        .var("VOLTA_HOME")
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".volta"));
     #[cfg(windows)]
     {
@@ -504,6 +470,7 @@ async fn package_manager_update_command(
     launcher: &Path,
     real: &Path,
     target_version: Option<&str>,
+    broken: bool,
 ) -> Option<(&'static str, String)> {
     if let Some((pnpm_home, package, _)) = pnpm_global_package(app_id, launcher, real) {
         let pnpm = manager_executable_near(launcher, "pnpm")
@@ -559,27 +526,31 @@ async fn package_manager_update_command(
     let package = npm_package_candidates(app_id)
         .into_iter()
         .find(|candidate| *candidate == name)?;
-    if app_id == "openclaw" {
-        return Some(("npm", openclaw_update_command(launcher, target_version)?));
+    let npm_install = |version: &str| {
+        let npm = manager_executable_near(launcher, "npm")?;
+        let target = format!("{package}@{version}");
+        let args = npm_install_args(app_id, package);
+        #[cfg(windows)]
+        let command = format!(
+            "{} install -g --prefix {} --engine-strict --include=optional {target}{args}",
+            win_quote_path_for_batch(windows_shell_compatible_path(&npm).to_str()?),
+            win_quote_path_for_batch(windows_shell_compatible_path(&prefix).to_str()?),
+        );
+        #[cfg(not(windows))]
+        let command = format!(
+            "PATH={}:\"$PATH\" {} install -g --prefix {} --engine-strict --include=optional {}{args}",
+            shell_single_quote(npm.parent()?.to_str()?),
+            shell_single_quote(npm.to_str()?),
+            shell_single_quote(prefix.to_str()?),
+            shell_single_quote(&target),
+        );
+        Some(command)
+    };
+    // 坏掉的那一份跑不了它自己的升级，只能重装。
+    if app_id == "openclaw" && !broken {
+        return Some(("npm", openclaw::update_command(launcher, target_version, npm_install).await?));
     }
-    let npm = manager_executable_near(launcher, "npm")?;
-    let target = format!("{package}@{}", target_version.unwrap_or("latest"));
-    let args = npm_install_args(app_id, package);
-    #[cfg(windows)]
-    let command = format!(
-        "{} install -g --prefix {} --engine-strict --include=optional {target}{args}",
-        win_quote_path_for_batch(windows_shell_compatible_path(&npm).to_str()?),
-        win_quote_path_for_batch(windows_shell_compatible_path(&prefix).to_str()?),
-    );
-    #[cfg(not(windows))]
-    let command = format!(
-        "PATH={}:\"$PATH\" {} install -g --prefix {} --engine-strict --include=optional {}{args}",
-        shell_single_quote(npm.parent()?.to_str()?),
-        shell_single_quote(npm.to_str()?),
-        shell_single_quote(prefix.to_str()?),
-        shell_single_quote(&target),
-    );
-    Some(("npm", command))
+    Some(("npm", npm_install(target_version.unwrap_or("latest"))?))
 }
 
 pub(crate) async fn selected_tool_update_command(
@@ -587,7 +558,7 @@ pub(crate) async fn selected_tool_update_command(
     launcher: &Path,
     real: &Path,
     target_version: Option<&str>,
-    _local_version: Option<&str>,
+    local: &CliProbe,
 ) -> Option<(&'static str, String)> {
     #[cfg(windows)]
     if let Some(app) = scoop_shim_app(launcher.to_str()?) {
@@ -663,7 +634,12 @@ pub(crate) async fn selected_tool_update_command(
     }
 
     let package_command =
-        package_manager_update_command(app_id, launcher, real, target_version).await;
+        package_manager_update_command(app_id, launcher, real, target_version, local.broken).await;
+    // OpenClaw 认得出归属时只跑这一条。npm 装的就是它自己的升级，再接一遍等于失败了重跑；
+    // Yarn 装的它会跳过、照样报成功，排在前面就轮不到 Yarn 了。
+    if app_id == "openclaw" && package_command.is_some() {
+        return package_command;
+    }
     if prefers_official_update(app_id) {
         let skip = matches!(infer_install_source(launcher), "pnpm" | "bun")
             || pnpm_global_package(app_id, launcher, real).is_some()
@@ -677,7 +653,7 @@ pub(crate) async fn selected_tool_update_command(
                     let npm_scripts_package = match app_id {
                         "claude" => Some("@anthropic-ai/claude-code".to_string()),
                         "opencode" if !real_lower.contains("/.bun/") => {
-                            npm_package_for_version(app_id, _local_version).map(str::to_string)
+                            npm_package_for_version(app_id, local.version.as_deref()).map(str::to_string)
                         }
                         _ => None,
                     };
@@ -720,30 +696,47 @@ pub struct AppUpdatePlan {
     pub command: String,
 }
 
+/// 预发布版能不能升到 `target`。要指明版本号才行：不指明就是装 `@latest`，换到哪条线由不得用户。
+fn check_prerelease_target(app_id: &str, local: &str, target: Option<&str>) -> Result<(), String> {
+    let Some(target) = target else {
+        return Err("当前是预发布版本，没查到能升到哪个版本（网络不可用或来源未响应），请稍后再试。".to_string());
+    };
+    // DeepSeek Harness 至今只发预发布版，默认装到的就是，所以出了正式版也该能升过去。
+    if app_id != "dsh" && !version_is_prerelease(target) {
+        return Err("当前是预发布版本，不会自动切换到稳定版；请按原渠道手动升级。".to_string());
+    }
+    if compare_semver(target, local) == Some(Ordering::Less) {
+        return Err(format!("当前的 {local} 比最新的 {target} 还新，不用升级。"));
+    }
+    Ok(())
+}
+
+/// 这种安装方式的升级命令指明得了版本号。官方升级程序、Scoop 和 Homebrew 都不行。
+fn pins_version(source: &str) -> bool {
+    matches!(source, "npm" | "pnpm" | "bun" | "yarn" | "vite")
+}
+
+/// 能不能原样写进升级命令：只能是版本号，不能带别的字符。
+fn is_version_argument(version: &str) -> bool {
+    parse_semver(version).is_some()
+        && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+}
+
 pub(crate) async fn plan_update(
     app_id: &str,
     path: &str,
-    local_version: Option<&str>,
+    local: &CliProbe,
     target_version: Option<&str>,
 ) -> Result<AppUpdatePlan, String> {
-    if let Some(target) = target_version {
-        if target.is_empty()
-            || !target
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
-        {
-            return Err("目标版本号格式无效。".to_string());
-        }
+    if !target_version.is_none_or(is_version_argument) {
+        return Err("目标版本号格式无效。".to_string());
     }
     let launcher = Path::new(path);
     let real = std::fs::canonicalize(launcher).unwrap_or_else(|_| launcher.to_path_buf());
-    if local_version.is_some_and(version_is_prerelease)
-        && !target_version.is_some_and(version_is_prerelease)
-    {
-        return Err("当前是预发布版本，不会自动切换到稳定版；请按原渠道手动升级。".to_string());
-    }
+    let local_version = local.version.as_deref();
+    let prerelease = local_version.filter(|version| version_is_prerelease(version));
     let (source, command) = if let Some(manager) = verified_volta_manager(launcher) {
-        if local_version.is_some_and(version_is_prerelease) {
+        if prerelease.is_some() {
             return Err("Volta 安装不支持自动升级预发布版本。".to_string());
         }
         let package = npm_package_for_version(app_id, local_version)
@@ -752,12 +745,18 @@ pub(crate) async fn plan_update(
             .ok_or_else(|| "无法生成 Volta 升级命令。".to_string())?;
         ("volta".to_string(), command)
     } else {
+        if let Some(version) = prerelease {
+            check_prerelease_target(app_id, version, target_version)?;
+        }
         let (source, command) =
-            selected_tool_update_command(app_id, launcher, &real, target_version, local_version)
+            selected_tool_update_command(app_id, launcher, &real, target_version, local)
                 .await
                 .ok_or_else(|| {
                     "无法识别该副本的安装方式，请使用原来的安装渠道手动升级。".to_string()
                 })?;
+        if prerelease.is_some() && !pins_version(source) {
+            return Err("当前是预发布版本，这种安装方式没法指定升到哪个版本，可能会换成稳定版；请按原渠道手动升级。".to_string());
+        }
         (source.to_string(), command)
     };
     Ok(AppUpdatePlan {
@@ -809,8 +808,97 @@ pub(crate) async fn run_shell_command(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::app_manager::tests::{install_broken_npm_cli, install_cli};
+
+    /// 照 npm 的样子装一份，旁边放一个替身 npm。返回启动文件。
+    pub(crate) fn npm_copy(prefix: &Path, command: &str, package: &str, version: &str) -> String {
+        let launcher = install_broken_npm_cli(prefix, command, package, version);
+        install_cli(launcher.parent().unwrap(), "npm", "11.21.3");
+        launcher.to_string_lossy().into_owned()
+    }
+
+    fn runs(version: &str) -> CliProbe {
+        CliProbe { version: Some(version.into()), broken: false }
+    }
+
+    /// 命令里要装的那一个，例如 `openclaw@latest`。
+    fn target_of<'a>(command: &'a str, package: &str) -> Option<&'a str> {
+        let prefix = format!("{package}@");
+        command.split(' ').map(|word| word.trim_matches('\'')).find(|word| word.starts_with(&prefix))
+    }
+
+    /// OpenClaw 自己的升级会先检查再动手，没通过时不能绕开它硬装；坏掉的那一份跑不了它，只能重装。
+    #[tokio::test]
+    async fn openclaw_updates_itself_and_is_reinstalled_only_when_it_cannot_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copy = npm_copy(tmp.path(), "openclaw", "openclaw", "2026.11.34");
+        let working = plan_update("openclaw", &copy, &runs("2026.11.34"), None).await.unwrap().command;
+        assert!(working.ends_with(" update --yes"), "{working}");
+        assert!(!working.contains("||") && !working.contains("install -g"), "{working}");
+
+        let broken = CliProbe { broken: true, ..runs("2026.11.34") };
+        let reinstall = plan_update("openclaw", &copy, &broken, None).await.unwrap().command;
+        assert!(!reinstall.contains("update --yes") && reinstall.contains(" install -g --prefix "), "{reinstall}");
+        assert_eq!(target_of(&reinstall, "openclaw"), Some("openclaw@latest"));
+        // 新版 npm 默认不跑安装脚本，OpenClaw 少了它装不完整。
+        assert!(reinstall.ends_with(" --ignore-scripts=false --allow-scripts=openclaw"), "{reinstall}");
+    }
+
+    /// DeepSeek Harness 只发预发布版。升级时要写明查到的那个版本，不能让 npm 去挑。
+    #[tokio::test]
+    async fn a_prerelease_copy_gets_exactly_the_version_that_was_offered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let package = "@deepseek-ai/dsh";
+        let copy = npm_copy(tmp.path(), "dsh", package, "0.3.0-rc.3");
+        let local = runs("0.3.0-rc.3");
+        // 默认装到的就是预发布版，所以出了正式版也升过去。
+        for offered in ["0.3.0-rc.4", "0.3.0-rc.3", "0.3.0"] {
+            let plan = plan_update("dsh", &copy, &local, Some(offered)).await.unwrap();
+            assert_eq!(target_of(&plan.command, package), Some(&*format!("{package}@{offered}")), "{}", plan.command);
+            assert_eq!((plan.source.as_str(), plan.target_version.as_deref()), ("npm", Some(offered)));
+        }
+        for (offered, reason) in [(Some("0.2.1-rc.5"), "比最新的 0.2.1-rc.5 还新"), (None, "没查到能升到哪个版本")] {
+            let error = plan_update("dsh", &copy, &local, offered).await.unwrap_err();
+            assert!(error.contains(reason), "{offered:?}: {error}");
+        }
+        // 正式版不用指明，照常装最新的。
+        let stable = plan_update("dsh", &copy, &runs("0.3.0"), None).await.unwrap();
+        assert_eq!(target_of(&stable.command, package), Some("@deepseek-ai/dsh@latest"));
+    }
+
+    /// 别的客户端装了预发布版，是用户自己挑的，不能趁升级换成正式版。
+    #[tokio::test]
+    async fn other_prerelease_copies_never_turn_into_a_stable_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copilot = npm_copy(&tmp.path().join("copilot"), "copilot", "@github/copilot", "1.2.0-3");
+        let next = plan_update("copilot", &copilot, &runs("1.2.0-3"), Some("1.2.0-4")).await.unwrap();
+        assert_eq!(target_of(&next.command, "@github/copilot"), Some("@github/copilot@1.2.0-4"));
+        let stable = plan_update("copilot", &copilot, &runs("1.2.0-3"), Some("1.2.0")).await.unwrap_err();
+        assert!(stable.contains("不会自动切换到稳定版"), "{stable}");
+
+        // Claude Code 先跑自己的升级程序，升到哪个版本由它定。
+        let claude = npm_copy(&tmp.path().join("claude"), "claude", "@anthropic-ai/claude-code", "3.0.0-beta.1");
+        let error = plan_update("claude", &claude, &runs("3.0.0-beta.1"), Some("3.0.0-beta.2")).await.unwrap_err();
+        assert!(error.contains("没法指定升到哪个版本"), "{error}");
+    }
+
+    /// Volta 装的本来就升不了预发布版，查没查到版本都要这么说，不能让人去检查网络。
+    #[tokio::test]
+    async fn a_prerelease_from_volta_is_refused_for_that_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let file = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        for name in ["volta", "volta-shim", "dsh"] {
+            std::fs::write(file(name), "shim").unwrap();
+        }
+        for offered in [None, Some("0.3.0-rc.4")] {
+            let error = plan_update("dsh", file("dsh").to_str().unwrap(), &runs("0.3.0-rc.3"), offered).await.unwrap_err();
+            assert!(error.contains("Volta 安装不支持"), "{offered:?}: {error}");
+        }
+    }
 
     #[cfg(not(windows))]
     #[test]
@@ -846,9 +934,9 @@ mod tests {
 
     #[tokio::test]
     async fn plan_update_rejects_invalid_target_versions() {
-        let error = plan_update("claude", r"C:\missing\claude.exe", None, Some("1.0.0;calc"))
-            .await
-            .unwrap_err();
-        assert!(error.contains("目标版本号格式无效"), "{error}");
+        for target in ["1.0.0;calc", "latest", "1.0.0-rc.1&calc"] {
+            let error = plan_update("claude", r"C:\missing\claude.exe", &runs("0.9.0"), Some(target)).await.unwrap_err();
+            assert!(error.contains("目标版本号格式无效"), "{target}: {error}");
+        }
     }
 }

@@ -15,6 +15,7 @@
 //! **新增任何子进程调用都必须走这里**，否则黑窗口会重新出现。
 
 use tokio::process::Command;
+#[path = "process_env.rs"] pub(crate) mod environment;
 #[path = "process_tree.rs"] pub(crate) mod tree;
 
 /// `CREATE_NO_WINDOW`（winbase.h）：不为子进程分配控制台窗口。
@@ -28,8 +29,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 ///
 /// 用法与 `Command::new` 完全一致：
 /// ```ignore
-/// let out = hidden("rg").args(["--files-with-matches", kw]).output().await;
+/// let out = hidden("tasklist").args(["/FO", "CSV"]).output().await;
 /// ```
+/// 用户自己装的程序（`rg`、`codegraph`、各家客户端）改用 [`environment::Environment::command`]：
+/// 直接用这个的话，SynaRoute 开着时才装好的，要重启才找得到。
 ///
 /// 注：`creation_flags` 是 `tokio::process::Command` 在 Windows 上的**固有方法**，
 /// 不需要 `use std::os::windows::process::CommandExt`（那是给 `std` 的 Command 用的）。

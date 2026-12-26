@@ -12,7 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { RowsPlaceholder } from "@/components/ui/RowsPlaceholder";
 import { Section } from "@/components/ui/Section";
 import { api } from "@/lib/bridge";
-import { APP_CATEGORY, groupManagedApps, resolveSelectedInstallation, updateForInstallation, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
+import { APP_CATEGORY, groupManagedApps, lacksCommandLine, openclawUninstallHint, recordUpdated, resolveSelectedInstallation, updateForInstallation, withoutBroken, type AppId, type AppInstallMethod, type AppUninstallPlan, type AppUpdateInfo, type ManagedApp } from "@/lib/apps";
 import { openExternalUrl } from "@/lib/openExternal";
 import { persistPreferences } from "@/lib/prefsWriter";
 import { useT } from "@/lib/useT";
@@ -227,7 +227,7 @@ function WindowCommandDialog({
   );
 }
 
-function UninstallDialog({
+export function UninstallDialog({
   target,
   onClose,
   onUninstalled,
@@ -242,6 +242,7 @@ function UninstallDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const openclawHint = openclawUninstallHint(app, plan);
 
   useEffect(() => {
     let cancelled = false;
@@ -310,6 +311,7 @@ function UninstallDialog({
       </DialogHeader>
       <DialogBody className="space-y-3">
         {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
+        {openclawHint && <InlineAlert>{t(openclawHint)}</InlineAlert>}
         {plan === null && !error ? (
           <p role="status" className="text-sm text-text-secondary">{t("common.loading")}</p>
         ) : plan ? (
@@ -403,6 +405,11 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
     };
   }, [load]);
 
+  const handleRescan = useCallback(() => {
+    setUpdates(withoutBroken);
+    return load();
+  }, [load]);
+
   const groups = useMemo(() => groupManagedApps(apps ?? []), [apps]);
 
   const handleInstalled = useCallback(
@@ -411,7 +418,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
         previous ? previous.map((app) => (app.id === updated.id ? updated : app)) : previous,
       );
       setNotice(
-        updated.installed
+        updated.installed && !lacksCommandLine(updated)
           ? t("apps.installSuccess", { name: updated.name })
           : t("apps.installPending", { name: updated.name }),
       );
@@ -520,16 +527,8 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       setNotice(null);
       try {
         const updated = await api.updateManagedApp(target.id, selected);
-        setUpdates((previous) => ({
-          ...previous,
-          [target.id]: {
-            appId: target.id,
-            latestVersion: previous[target.id]?.latestVersion ?? updated.version ?? null,
-            updateAvailable: false,
-            error: null,
-          },
-        }));
-        setNotice(t("apps.updateSuccess", { name: updated.name }));
+        setUpdates((previous) => recordUpdated(previous, updated));
+        setNotice(t("apps.updateSuccess", { name: target.name }));
         void load();
       } catch (cause) {
         const message = String(cause);
@@ -575,15 +574,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
       try {
         const updated = await api.updateManagedApp(app.id, selected);
         done += 1;
-        setUpdates((previous) => ({
-          ...previous,
-          [app.id]: {
-            appId: app.id,
-            latestVersion: previous[app.id]?.latestVersion ?? updated.version ?? null,
-            updateAvailable: false,
-            error: null,
-          },
-        }));
+        setUpdates((previous) => recordUpdated(previous, updated));
       } catch (cause) {
         failed += 1;
         const message = String(cause);
@@ -688,7 +679,7 @@ export function AppsPage({ onOpenCategory }: { onOpenCategory: (category: Catego
               {checkingUpdates ? t("apps.checkingUpdates") : t("apps.checkUpdates")}
             </Button>
             <RefreshButton
-              onRefresh={load}
+              onRefresh={handleRescan}
               idleLabel={t("apps.refresh")}
               busyLabel={t("apps.refreshing")}
             />

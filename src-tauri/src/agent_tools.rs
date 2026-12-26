@@ -15,7 +15,7 @@
 //! 而防线实现（[`resolve_readable`]）就在本模块。放两处必然漂移。
 
 use crate::aggregate::write::{is_safe_relative_path, is_within_work_root};
-use crate::proc::hidden;
+use crate::proc::environment::Environment;
 use crate::retrieval::is_sensitive_path;
 use crate::upstream::{ImagePart, ToolDef, ToolInvocation, ToolResultMsg};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -703,7 +703,7 @@ async fn grep_tool(env: &ToolEnv, args: &Value) -> Result<String, String> {
         }
     }
 
-    let mut cmd = hidden("rg");
+    let mut cmd = Environment::now().command("rg");
     cmd.args([
         "--line-number",
         "--no-heading",

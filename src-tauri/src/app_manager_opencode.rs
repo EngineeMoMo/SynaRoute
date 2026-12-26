@@ -1,4 +1,5 @@
-use super::{display_name_matches, entry_candidates, same_path, uninstall_entries, UninstallEntry};
+use super::desktop::{display_name_matches, entry_candidates, uninstall_entries, UninstallEntry};
+use super::same_path;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 const GUI_NAMES: [&str; 2] = ["opencode-desktop.exe", "OpenCode.exe"];
