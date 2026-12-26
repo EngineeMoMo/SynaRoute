@@ -17,7 +17,8 @@ use std::time::Duration;
 use crate::app_manager_catalog::{
     current_platform, find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
 };
-use crate::app_manager_plan::{global_node_package, volta_record, Package};
+use crate::app_manager_plan::{global_node_package, homebrew_installation, volta_record, Package};
+use crate::app_manager_uninstall::brew_owner_matches;
 use crate::app_manager_plan_command::openclaw;
 use crate::app_manager_window::{self, Launch};
 use crate::model::CategoryType;
@@ -394,11 +395,15 @@ fn runtime_missing(output: &Output) -> bool {
         || ["node", "bun"].iter().any(|name| [format!("'{name}'"), format!("\"{name}\"")].iter().any(|named| stderr.contains(named)))
 }
 
-/// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本；Volta 装的，写在它自己的记录里。
+/// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本；Volta 装的，写在它自己的记录里；
+/// Homebrew 装的，看放它的文件夹叫什么。
 fn packaged_version(app_id: &str, program: &Path) -> Option<String> {
     let registered = installed_package(app_id, program).map(|package| package.manifest);
-    let registered = registered.or_else(|| volta_record(app_id, program).map(|(_, record)| record))?;
-    Some(registered.get("version")?.as_str()?.to_string())
+    if let Some(registered) = registered.or_else(|| volta_record(app_id, program).map(|(_, record)| record)) {
+        return Some(registered.get("version")?.as_str()?.to_string());
+    }
+    let install = homebrew_installation(&std::fs::canonicalize(program).ok()?)?;
+    install.version.filter(|_| brew_owner_matches(app_id, install.kind, &install.token))
 }
 
 fn installed_package(app_id: &str, program: &Path) -> Option<Package> {
@@ -875,6 +880,25 @@ pub(crate) mod tests {
         }
     }
 
+    /// Homebrew 装的 CodeBuddy，在慢的 Mac 上来不及回答，页面就没有版本号，也查不了更新（2026-12-26 在云端碰到）。
+    #[tokio::test]
+    async fn a_homebrew_copy_that_does_not_answer_shows_the_version_of_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("bin")).unwrap();
+        std::fs::write(tmp.path().join("bin/brew"), "").unwrap();
+        for (app_id, folder, version) in [
+            ("codebuddy", "Cellar/codebuddy-code/2.192.0_1", Some("2.192.0")),
+            ("agy", "Caskroom/antigravity-cli/1.5.31,6688508300099584", Some("1.5.31")),
+            // 启动文件是 Volta 的，文件夹名说的是 Volta 自己的版本。
+            ("codebuddy", "Cellar/volta/2.0.2", None),
+        ] {
+            let folder = tmp.path().join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let copy = failing_cli(&folder, app_id);
+            assert_eq!(probe_cli(app_id, &copy).await.version.as_deref(), version, "{}", folder.display());
+        }
+    }
+
     /// OpenClaw 自己升级时不动 npm 包，新版本放在它自己的文件夹里。看不到 node、问不了它时，
     /// 也要读出真正在用的版本，否则升级成功了还会说「版本没有变」。
     #[tokio::test]
@@ -1021,5 +1045,24 @@ pub(crate) mod tests {
         let output = run_with_timeout(&mut command, Duration::from_secs(10)).await.unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains(r#"--allow-scripts="a,b""#), "{text}");
+    }
+
+    /// 官方脚本装完以后，有的还会在命令行里提问。我们在后台运行，没有人能回答：要跳过，或者替用户选默认的，
+    /// 不能装好了还说失败。假脚本的最后一步照真的写（2026-12-26 看过这两个脚本，也在云端 Windows 上装过）。
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn an_installer_that_asks_at_the_end_still_finishes() {
+        for (app_id, script) in [
+            ("openclaw", "param([switch]$NoOnboard) if (-not $NoOnboard) { throw 'onboard needs a terminal' }; 'all done'"),
+            ("pi", "$ErrorActionPreference = 'Stop'; $answer = Read-Host 'Add it to your PATH now? [Y/n]'; if ($answer) { throw $answer }; 'all done'"),
+        ] {
+            let method = find_method(find_app(app_id).unwrap(), "powershell").unwrap();
+            // `irm` 是 Invoke-RestMethod 的别名，有同名的函数时会先用函数。
+            let command = format!("function Invoke-RestMethod {{ '{}' }}; {}", script.replace('\'', "''"), method.command);
+            let method = MethodDef { command: Box::leak(command.into_boxed_str()), ..*method };
+            let output = run_with_timeout(&mut install_command(&method), Duration::from_secs(60)).await.unwrap();
+            let said = output_text(&output);
+            assert!(output.status.success() && said.contains("all done"), "{app_id}: {said}");
+        }
     }
 }

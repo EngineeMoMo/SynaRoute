@@ -157,7 +157,8 @@ const OPENCODE_METHODS: &[MethodDef] = &[
 const OPENCLAW_METHODS: &[MethodDef] = &[
     cmd_m("curl", "curl", "sh -c 'tmp=$(mktemp) || exit; curl -fsSL \"https://openclaw.ai/install.sh\" -o \"$tmp\" && bash \"$tmp\"; status=$?; rm -f -- \"$tmp\"; exit \"$status\"'", false, UNIX),
     cmd_m("bun", "Bun", "bun add -g --trust openclaw@latest", false, UNIX),
-    ps_m("powershell", "PowerShell", "irm https://openclaw.ai/install.ps1 | iex", false, WIN),
+    // 脚本装完会接着运行 `openclaw onboard`，那一步要在终端里回答问题；我们在后台运行，让它跳过。
+    ps_m("powershell", "PowerShell", "& ([scriptblock]::Create((irm https://openclaw.ai/install.ps1))) -NoOnboard", false, WIN),
     cmd_m("npm-legacy", "npm ≤ 11.15", "npm install -g openclaw@latest", false, ALL),
     cmd_m("npm-modern", "npm 11.16+", "npm install -g openclaw@latest --allow-scripts=openclaw", true, ALL),
     cmd_m("pnpm-build", "pnpm", "pnpm add -g --allow-build=openclaw openclaw@latest", false, ALL),
@@ -171,7 +172,8 @@ const HERMES_METHODS: &[MethodDef] = &[
 
 const PI_METHODS: &[MethodDef] = &[
     cmd_m("curl", "curl", "sh -c 'tmp=$(mktemp) || exit; curl -fsSL \"https://pi.dev/install.sh\" -o \"$tmp\" && sh \"$tmp\"; status=$?; rm -f -- \"$tmp\"; exit \"$status\"'", false, UNIX),
-    ps_m("powershell", "PowerShell", "irm https://pi.dev/install.ps1 | iex", false, WIN),
+    // 脚本装完会问要不要加到 PATH，默认是要。后台没有人能回答，替用户选默认的。
+    ps_m("powershell", "PowerShell", "& { function Read-Host { '' }; irm https://pi.dev/install.ps1 | iex }", false, WIN),
     cmd_m("npm", "npm", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", true, ALL),
     cmd_m("pnpm", "pnpm", "pnpm add -g @earendil-works/pi-coding-agent", false, ALL),
     cmd_m("yarn", "Yarn", "yarn global add @earendil-works/pi-coding-agent", false, ALL),

@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::app_manager::parse_version;
 use crate::app_manager_plan_command::openclaw::release_in_use;
 use crate::app_manager_updates::npm_package_candidates;
 use crate::proc::environment::Environment;
@@ -284,6 +285,8 @@ pub(crate) struct HomebrewInstallation {
     pub brew: PathBuf,
     pub kind: &'static str,
     pub token: String,
+    /// 每个版本一个文件夹，例如 `Cellar/codebuddy-code/2.192.0_1`。
+    pub version: Option<String>,
 }
 
 fn brew_token_from_path(real: &str, marker: &str) -> Option<String> {
@@ -331,10 +334,12 @@ pub(crate) fn homebrew_installation(real: &Path) -> Option<HomebrewInstallation>
         brew_token_from_path(&text, "Cellar")?
     };
     let brew = directory.parent()?.join("bin/brew");
+    let folder = real.strip_prefix(directory).ok()?.iter().nth(1)?.to_string_lossy();
     brew.is_file().then_some(HomebrewInstallation {
         brew,
         kind,
         token,
+        version: parse_version(&folder),
     })
 }
 

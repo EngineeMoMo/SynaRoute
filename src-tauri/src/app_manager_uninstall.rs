@@ -224,7 +224,7 @@ fn brew_token(directory: &Path, real: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-fn brew_owner_matches(app_id: &str, kind: &str, token: &str) -> bool {
+pub(crate) fn brew_owner_matches(app_id: &str, kind: &str, token: &str) -> bool {
     match (app_id, kind) {
         ("claude", "cask") => matches!(token, "claude-code" | "claude-code@latest"),
         ("codex", "cask") => token == "codex",
@@ -258,8 +258,11 @@ fn brew_uninstall_command(app_id: &str, real: &Path) -> Option<String> {
     if !brew.is_file() {
         return None;
     }
+    // 删掉 cask 以后，Homebrew 会接着清理没有别的软件要用的包，那一步会自己锁住自己、报错退出，
+    // 而程序其实已经删掉了（2026-12-26 在云端 Mac 上，三个都这样）。那些包留给它下次清理。
+    let only_this = if kind == "cask" { "HOMEBREW_NO_AUTOREMOVE=1 " } else { "" };
     Some(format!(
-        "{} uninstall --{} {}",
+        "{only_this}{} uninstall --{} {}",
         quote_path(&brew)?,
         kind,
         quote_target(&token),
@@ -587,6 +590,28 @@ mod tests {
             "kimi", "dsh", "omp", "copilot", "codebuddy", "qoder",
         ] {
             assert!(!manual_commands(id).is_empty(), "{id} 缺少手动卸载命令");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn removing_a_homebrew_cask_does_not_clean_up_other_packages() {
+        use crate::app_manager_plan_command::run_shell_command;
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |file: &str| {
+            let file = tmp.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            write_script(&file, "#!/bin/sh\necho \"[$HOMEBREW_NO_AUTOREMOVE] $*\"\n");
+            file
+        };
+        write("bin/brew");
+        for (app_id, copy, ran) in [
+            ("agy", "Caskroom/antigravity-cli/1.6.4/agy", "[1] uninstall --cask antigravity-cli"),
+            ("omp", "Cellar/omp/19.8.14/bin/omp", "[] uninstall --formula omp"),
+        ] {
+            let command = plan_copy(app_id, write(copy).to_str(), false).command.expect("Homebrew 装的能自动卸载");
+            let output = run_shell_command(&command, std::time::Duration::from_secs(60)).await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), ran, "{command}");
         }
     }
 
