@@ -115,8 +115,8 @@ const CODEX_METHODS: &[MethodDef] = &[
     cmd_m("bun", "Bun", "bun install -g @openai/codex@latest", false, ALL),
 ];
 
+// Homebrew 从 2026-12-18 起停用了 gemini-cli，装不上，所以不列。以前这样装的仍能识别和卸载。
 const GEMINI_METHODS: &[MethodDef] = &[
-    cmd_m("homebrew", "Homebrew", "brew install gemini-cli", false, UNIX),
     cmd_m("macports", "MacPorts", "sudo port install gemini-cli", false, MAC),
     cmd_m("npm", "npm", "npm install -g @google/gemini-cli@latest", true, ALL),
     cmd_m("pnpm", "pnpm", "pnpm add -g @google/gemini-cli@latest", false, ALL),
@@ -420,6 +420,8 @@ mod tests {
             assert!(ids_for("omp", platform).contains(&"curl"));
             assert!(ids_for("omp", platform).contains(&"homebrew"));
             assert!(ids_for("hermes", platform).contains(&"curl"));
+            assert_eq!(ids_for("gemini", platform)[0], "npm");
+            assert!(!ids_for("gemini", platform).contains(&"homebrew"), "Homebrew 已停用 gemini-cli");
         }
         assert!(ids_for("claude-desktop", Platform::Macos).contains(&"homebrew"));
         assert!(ids_for("claude-desktop", Platform::Linux).is_empty());
