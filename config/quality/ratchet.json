@@ -16,7 +16,7 @@
     "src-tauri/src/agent_tools.rs": 929,
     "src-tauri/src/aggregate.rs": 1119,
     "src-tauri/src/balance.rs": 1018,
-    "src-tauri/src/lib.rs": 1842,
+    "src-tauri/src/lib.rs": 1834,
     "src-tauri/src/model.rs": 1841,
     "src-tauri/src/proxy.rs": 2310,
     "src-tauri/src/secret.rs": 1071,

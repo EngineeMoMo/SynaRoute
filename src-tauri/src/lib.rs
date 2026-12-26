@@ -35,7 +35,7 @@ mod secret;
 mod skills;
 mod store;
 mod tools;
-mod tray_icon; mod title_bar;
+mod tray_icon; mod title_bar; mod system_open;
 mod upstream;
 mod vendors;
 mod usage_store;
@@ -875,20 +875,12 @@ fn prepare_log_dir(state: tauri::State<AppState>) -> AppResult<String> {
 /// 还不存在的懒创建目录。
 #[tauri::command]
 fn open_log_dir(app: tauri::AppHandle, state: tauri::State<AppState>) -> AppResult<String> {
-    use tauri_plugin_shell::ShellExt;
     let dir = state.store.effective_log_dir();
     std::fs::create_dir_all(&dir).map_err(|e| {
         error::AppError::Other(format!("创建日志目录失败（{}）: {e}", dir.display()))
     })?;
     let path = dir.to_string_lossy().into_owned();
-    // `#[allow(deprecated)]`：shell 插件把 `open` 标记为 deprecated、建议改用
-    // tauri-plugin-opener。但那是**换一个插件**（新依赖 + 新权限集 + 新前端包），
-    // 而这里要修的是「按钮点了报错」这个用户可见故障 —— 换插件属独立改动，
-    // 不该和故障修复混在一次。函数本身在 2.x 全程可用，只是不再是首选。
-    // 若日后迁到 opener，删掉这个 allow 即可，编译器会重新提醒。
-    #[allow(deprecated)]
-    app.shell()
-        .open(path.clone(), None)
+    system_open::open(&app, &path)
         .map_err(|e| error::AppError::Other(format!("打开日志目录失败（{path}）: {e}")))?;
     Ok(path)
 }
@@ -1368,7 +1360,7 @@ pub fn run() {
             get_default_log_dir,
             get_effective_log_dir,
             prepare_log_dir,
-            open_log_dir,
+            open_log_dir, system_open::open_external_url,
             export_diagnostics, diagnostics::resilience::resilience_overview, tools::overview::routing_overview, store::routing::routing_policies, store::routing::save_routing_policy, store::routing::clear_routing_sessions, store::routing::routing_models, store::routing::privacy::preview_sensitive_content, store::routing::scenes::save_routing_scene, store::routing::scenes::delete_routing_scene, store::routing::scenes::preview_routing_scene, store::routing::scenes::apply_routing_scene, store::routing::scenes::sync_routing_clients,
             store::shared_config::build_shared_template, store::shared_config::preview_shared_template,
             store::shared_config::save_shared_template, store::shared_config::apply_shared_template, store::shared_config::undo_shared_template,

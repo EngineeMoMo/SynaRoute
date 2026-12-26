@@ -676,6 +676,9 @@ export const api = {
   openLogDir: () =>
     call<string>("open_log_dir", undefined, async () => "C:\\AppData\\SynaRoute\\logs"),
 
+  /** 在浏览器里打开网页。别直接调它，走 `lib/openExternal.ts`：只有 Linux 要由后端来开。 */
+  openExternalUrl: (url: string) => call<void>("open_external_url", { url }, async () => {}),
+
   /**
    * 导出诊断报告（UX#12）。返回保存路径，用户取消时返回 null。
    * 内容已脱敏且不含对话正文——后端在报告头部显式列出了包含/不包含什么。

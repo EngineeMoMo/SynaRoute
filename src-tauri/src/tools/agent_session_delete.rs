@@ -11,7 +11,7 @@ pub(super) fn ensure_stopped(client: &str) -> Result<(), String> {
     #[cfg(windows)]
     let output = crate::proc::hidden("tasklist").args(["/FO", "CSV", "/NH"]).as_std_mut().output();
     #[cfg(not(windows))]
-    let output = crate::proc::hidden("ps").args(["-A", "-o", "comm="]).as_std_mut().output();
+    let output = crate::proc::environment::Environment::now().command("ps").args(["-A", "-o", "comm="]).as_std_mut().output();
     let output = output.map_err(|error| format!("无法检查客户端进程 / Cannot inspect client processes: {error}"))?;
     if !output.status.success() { return Err("进程检查失败，未删除 / Process inspection failed; nothing deleted".into()); }
     if String::from_utf8_lossy(&output.stdout).lines().any(|line| {

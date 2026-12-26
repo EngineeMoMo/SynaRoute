@@ -5,9 +5,10 @@
 //! ripgrep……）之前，都重新读一遍登记的那一份。
 //!
 //! macOS 和 Linux 没有这样的登记，PATH 写在 shell 自己的配置文件里，那里用的还是启动时的那一份。
+//! 不过以 AppImage 运行时，那一份被它的启动脚本改过，要先还原。
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tokio::process::Command;
 
@@ -16,15 +17,24 @@ use crate::app_manager::same_path;
 type Variables = Vec<(OsString, OsString)>;
 
 pub(crate) struct Environment {
-    /// 自己启动时拿到的。
+    /// 自己启动时拿到的，AppImage 加进来的不算。
     own: Variables,
     /// 系统里现在登记的。
     registered: Variables,
+    /// AppImage 改过的变量原来的值。原来没有的是 `None`。
+    original: Vec<(OsString, Option<OsString>)>,
 }
 
 impl Environment {
     pub(crate) fn now() -> Self {
-        Self { own: std::env::vars_os().collect(), registered: registered() }
+        Self::new(std::env::vars_os().collect(), registered())
+    }
+
+    fn new(mut own: Variables, registered: Variables) -> Self {
+        let original = before_appimage(&own);
+        own.retain(|(name, _)| !original.iter().any(|(changed, _)| changed == name));
+        own.extend(original.iter().filter_map(|(name, value)| Some((name.clone(), value.clone()?))));
+        Self { own, registered, original }
     }
 
     /// 自己有的不变，登记的只用来补缺。
@@ -53,13 +63,19 @@ impl Environment {
         command
     }
 
-    /// 让要运行的程序也用上登记的这一份。调用方已经指定的不动。
+    /// 让要运行的程序也用上登记的这一份，并且看不到 AppImage 加进来的。调用方已经指定的不动。
     pub(crate) fn apply(&self, command: &mut Command) {
+        let specified: Vec<OsString> = command.as_std().get_envs().map(|(name, _)| name.to_os_string()).collect();
+        let is_specified = |name: &OsStr| specified.iter().any(|known| same_name(known, name));
+        for (name, value) in self.original.iter().filter(|(name, _)| !is_specified(name)) {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
         if self.registered.is_empty() {
             return;
         }
-        let specified: Vec<OsString> = command.as_std().get_envs().map(|(name, _)| name.to_os_string()).collect();
-        let is_specified = |name: &OsStr| specified.iter().any(|known| same_name(known, name));
         for (name, text) in &self.registered {
             if value(&self.own, name).is_none() && !is_specified(name) {
                 command.env(name, text);
@@ -69,6 +85,28 @@ impl Environment {
             command.env("PATH", path);
         }
     }
+}
+
+/// AppImage 的启动脚本设的、但从内容看不出来的变量。`APPIMAGE` 是它自己的文件：别的程序看到了，会以为
+/// 自己也是这样装的，更新时把这个文件换掉。
+const SET_BY_APPIMAGE: [&str; 5] = ["APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
+
+/// 以 AppImage 运行时，它的启动脚本把库、Python、主题的路径都指到自己的文件夹里。别的程序照着用，会因为
+/// 库太旧、找不到 Python 而跑不起来。去掉它加的那部分；去掉就空了的，当作原来没有。
+fn before_appimage(variables: &Variables) -> Vec<(OsString, Option<OsString>)> {
+    let folder = value(variables, OsStr::new("APPDIR")).and_then(OsStr::to_str).filter(|folder| folder.starts_with('/'));
+    let Some(folder) = folder else {
+        return Vec::new();
+    };
+    let restored = |(name, value): &(OsString, OsString)| {
+        if SET_BY_APPIMAGE.iter().any(|known| name == known) {
+            return Some((name.clone(), None));
+        }
+        let (added, kept): (Vec<&str>, Vec<&str>) =
+            value.to_str()?.split(':').filter(|part| !part.is_empty()).partition(|part| Path::new(part).starts_with(folder));
+        (!added.is_empty()).then(|| (name.clone(), Some(kept.join(":").into()).filter(|kept: &OsString| !kept.is_empty())))
+    };
+    variables.iter().filter_map(restored).collect()
 }
 
 /// 空的算没设。
@@ -167,17 +205,17 @@ mod tests {
             (&["/b", "", "/a", "/b/"], &[], &["/b", "/a"]),
             (&[], &["/a"], &["/a"]),
         ] {
-            let environment = Environment { own: with_path(own), registered: with_path(registered) };
+            let environment = Environment::new(with_path(own), with_path(registered));
             assert_eq!(environment.path(), expected.iter().map(PathBuf::from).collect::<Vec<_>>(), "{own:?} + {registered:?}");
         }
     }
 
     #[test]
     fn registered_variables_only_fill_the_gaps() {
-        let environment = Environment {
-            own: variables(&[("NVM_HOME", "/own"), ("VOLTA_HOME", "")]),
-            registered: variables(&[("NVM_HOME", "/later"), ("VOLTA_HOME", "/volta"), ("PNPM_HOME", "/pnpm"), ("FNM_DIR", "")]),
-        };
+        let environment = Environment::new(
+            variables(&[("NVM_HOME", "/own"), ("VOLTA_HOME", "")]),
+            variables(&[("NVM_HOME", "/later"), ("VOLTA_HOME", "/volta"), ("PNPM_HOME", "/pnpm"), ("FNM_DIR", "")]),
+        );
         for (name, expected) in [
             ("NVM_HOME", Some("/own")),
             ("VOLTA_HOME", Some("/volta")),
@@ -190,16 +228,63 @@ mod tests {
         }
     }
 
+    /// 这条命令改了哪些环境变量，按名字排好。`None` 是去掉。
+    fn changed(command: &Command) -> Vec<(String, Option<String>)> {
+        let text = |value: &OsStr| value.to_string_lossy().into_owned();
+        command.as_std().get_envs().map(|(name, value)| (text(name).to_uppercase(), value.map(text))).collect()
+    }
+
+    /// 照 v0.1.134 的 AppImage 实际设的样子写。它自己的都要去掉，用户原来的留着。
+    #[test]
+    fn programs_do_not_see_what_the_appimage_added() {
+        let own = variables(&[
+            ("APPDIR", "/tmp/.mount_x"),
+            ("APPIMAGE", "/home/a/SynaRoute.AppImage"),
+            ("GTK_PATH", "/tmp/.mount_x//usr/lib/gtk-3.0"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("HOME", "/home/a"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib/:/tmp/.mount_x/lib/:"),
+            ("PATH", "/tmp/.mount_x/usr/bin/:/tmp/.mount_x/bin/:/usr/bin:/home/a/.mount_x"),
+            ("PYTHONHOME", "/tmp/.mount_x/usr/"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_x/usr/share/:/tmp/.mount_x/usr/share:/usr/share:/var/lib/flatpak"),
+        ]);
+        let environment = Environment::new(own.clone(), Variables::new());
+        let mut command = Command::new("program");
+        command.env("GTK_THEME", "mine");
+        environment.apply(&mut command);
+        let expected = [
+            ("APPDIR", None),
+            ("APPIMAGE", None),
+            ("GTK_PATH", None),
+            ("GTK_THEME", Some("mine")),
+            ("LD_LIBRARY_PATH", None),
+            ("PATH", Some("/usr/bin:/home/a/.mount_x")),
+            ("PYTHONHOME", None),
+            ("XDG_DATA_DIRS", Some("/usr/share:/var/lib/flatpak")),
+        ];
+        assert_eq!(changed(&command), expected.map(|(name, value)| (name.to_string(), value.map(str::to_string))));
+        // 查找时用的也是还原过的。
+        for (name, value) in expected.into_iter().filter(|(name, _)| *name != "GTK_THEME") {
+            assert_eq!(environment.var(name), value.map(PathBuf::from), "{name}");
+        }
+        assert_eq!(environment.var("HOME"), Some("/home/a".into()));
+
+        // 不是以 AppImage 运行的，原样不动。
+        for folder in ["", "relative"] {
+            let mut own = own.clone();
+            own[0].1 = folder.into();
+            let mut command = Command::new("program");
+            Environment::new(own, Variables::new()).apply(&mut command);
+            assert!(changed(&command).is_empty(), "{folder:?}");
+        }
+    }
+
     #[test]
     fn a_program_gets_what_is_missing_and_the_caller_has_the_last_word() {
-        let mut environment = Environment { own: variables(&[("NVM_HOME", "/own")]), registered: with_path(&["/node"]) };
+        let mut environment = Environment::new(variables(&[("NVM_HOME", "/own")]), with_path(&["/node"]));
         environment.registered.extend(variables(&[("NVM_HOME", "/later"), ("PNPM_HOME", "/pnpm"), ("COREPACK_ENABLE_NETWORK", "1")]));
         let mut command = Command::new("program");
         command.env("COREPACK_ENABLE_NETWORK", "0");
-        let changed = |command: &Command| -> Vec<(String, Option<String>)> {
-            let text = |value: &OsStr| value.to_string_lossy().into_owned();
-            command.as_std().get_envs().map(|(name, value)| (text(name).to_uppercase(), value.map(text))).collect()
-        };
         let set = |name: &str, value: &str| (name.to_string(), Some(value.to_string()));
 
         environment.apply(&mut command);
@@ -218,13 +303,17 @@ mod tests {
         assert!(changed(&command).is_empty());
     }
 
-    /// 查找和运行用户装的程序，环境变量都从这里拿。绕开它，就又看不到后来登记的了。
+    /// 查找和运行用户装的程序，环境变量都从这里拿。绕开它，就又看不到后来登记的了，或者用上 AppImage 里的旧版库。
     #[test]
     fn programs_of_the_user_are_never_looked_up_past_this() {
         for (source, bypass) in [
             (include_str!("app_manager_search.rs"), "env::var"),
             (include_str!("app_manager_plan.rs"), "env::var"),
-            (include_str!("app_manager_plan_command.rs"), "env::var"),
+            (include_str!("app_manager_desktop.rs"), "process::Command"),
+            (include_str!("app_manager_window.rs"), "Command::new("),
+            (include_str!("system_open.rs"), "Command::new("),
+            (include_str!("tools/codex_session_guard.rs"), "hidden(\"ps\")"),
+            (include_str!("tools/agent_session_delete.rs"), "hidden(\"ps\")"),
             (include_str!("codegraph.rs"), "env::var"),
             (include_str!("decision/native_discovery.rs"), "env::var"),
             (include_str!("agent_tools.rs"), "hidden("),
@@ -235,6 +324,67 @@ mod tests {
             let code = crate::proxy::custom_headers::production_code_only(source);
             assert!(code.contains("Environment::now()") && !code.contains(bypass), "{}", source.lines().next().unwrap());
         }
+        for (source, bypass) in [
+            (include_str!("app_manager_plan_command.rs"), "env::var"),
+            (include_str!("lib.rs"), ".shell()"),
+            (include_str!("tools/codex_session_ops.rs"), ".shell()"),
+        ] {
+            assert!(!crate::proxy::custom_headers::production_code_only(source).contains(bypass), "{bypass}");
+        }
+    }
+
+    #[cfg(unix)]
+    const IN_AN_APPIMAGE: &str = "SYNAROUTE_IN_AN_APPIMAGE_TEST";
+
+    /// 以 AppImage 运行的 SynaRoute：下面那条测试照着设好环境变量再启动它。
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn process_in_an_appimage() {
+        let Some(dir) = std::env::var_os(IN_AN_APPIMAGE).map(PathBuf::from) else {
+            return;
+        };
+        let expected = format!("|||{}", std::env::var("PATH").unwrap().split_once(':').unwrap().1);
+        let mut command = crate::proc::hidden("sh");
+        command.args(["-c", "echo \"$APPDIR|$LD_LIBRARY_PATH|$PYTHONHOME|$PATH\""]);
+        let output = crate::app_manager::run_with_timeout(&mut command, std::time::Duration::from_secs(60)).await.unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+
+        #[cfg(target_os = "linux")]
+        {
+            crate::system_open::xdg_open("https://example.com/").unwrap();
+            let opened = dir.join("opened");
+            for _ in 0..600 {
+                if opened.is_file() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            assert_eq!(std::fs::read_to_string(opened).unwrap().trim(), "https://example.com/||");
+        }
+        let _ = dir;
+    }
+
+    /// 从头走一遍：自己带着 AppImage 设的环境变量，启动的程序和打开的网页都不受影响。
+    #[cfg(unix)]
+    #[test]
+    fn programs_started_from_the_appimage_use_the_systems_own_libraries() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let browser = format!("#!/bin/sh\necho \"$1|$LD_LIBRARY_PATH|$PYTHONHOME\" >'{0}.new' && mv '{0}.new' '{0}'\n", file("opened"));
+        crate::app_manager::tests::write_script(&dir.path().join("xdg-open"), &browser);
+        let name = format!("{}::process_in_an_appimage", module_path!().split_once("::").unwrap().1);
+        let output = crate::proc::hidden(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env("APPDIR", file("mount"))
+            .env("LD_LIBRARY_PATH", file("mount/usr/lib/") + ":")
+            .env("PYTHONHOME", file("mount/usr/"))
+            .env("PATH", format!("{}:{}:{}", file("mount/usr/bin/"), file(""), std::env::var("PATH").unwrap()))
+            .env(IN_AN_APPIMAGE, dir.path())
+            .as_std_mut()
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains("1 passed"), "{text}");
     }
 
     #[cfg(windows)]

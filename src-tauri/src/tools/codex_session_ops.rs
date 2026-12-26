@@ -570,16 +570,10 @@ fn exports_dir() -> Result<std::path::PathBuf, String> {
 /// 建完再打开的语义是「这里还没有东西」——那是准确且可读的。
 #[tauri::command]
 pub async fn open_codex_exports_dir(app: tauri::AppHandle) -> Result<String, String> {
-    use tauri_plugin_shell::ShellExt;
     let dir = exports_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("建导出目录失败（{}）：{e}", dir.display()))?;
     let path = dir.to_string_lossy().into_owned();
-    // `#[allow(deprecated)]` 的理由同 `open_log_dir`：换 tauri-plugin-opener 是独立改动
-    // （新依赖 + 新权限集），不该和这次的功能混在一起。函数在 2.x 全程可用。
-    #[allow(deprecated)]
-    app.shell()
-        .open(path.clone(), None)
-        .map_err(|e| format!("打开导出目录失败（{path}）：{e}"))?;
+    crate::system_open::open(&app, &path).map_err(|e| format!("打开导出目录失败（{path}）：{e}"))?;
     Ok(path)
 }
 

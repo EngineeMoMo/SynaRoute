@@ -1,7 +1,7 @@
 //! 「应用」页的卸载计划：平台化手动卸载命令表 + 仅针对已确认归属的自动卸载命令。
 //!
 //! 自动卸载只处理能验证归属的副本：Homebrew Cellar/Caskroom、Hermes 自带卸载器，
-//! 以及 npm / pnpm / bun / yarn / Vite+ 全局包（package.json 与启动器三方一致）。
+//! 以及 npm / pnpm / bun / yarn / Vite+ / Volta 全局包（装它的那一方留下的记录和启动器对得上）。
 //! 认不出安装方式时不猜测、不切换包管理器，只返回手动卸载命令。
 
 use serde::Serialize;
@@ -11,12 +11,12 @@ use crate::app_manager::{grok, same_path_text, ManagedApp};
 use crate::app_manager_catalog::{current_platform, Platform};
 use crate::app_manager_plan::{
     bun_global_package, find_manager_in_dir, infer_install_source, is_brew_managed_path,
-    manager_executable_near, npm_global_package, pnpm_global_package, vite_global_package,
-    yarn_global_package,
+    manager_executable_near, npm_global_package, pnpm_global_package, verified_volta_manager,
+    vite_global_package, volta_record, yarn_global_package,
 };
 use crate::app_manager_plan_command::{
     quote_target, render_bun_global_command, render_pnpm_global_command,
-    render_vite_global_command, render_yarn_global_command,
+    render_vite_global_command, render_volta_command, render_yarn_global_command,
 };
 #[cfg(not(windows))]
 use crate::app_manager_plan_command::shell_single_quote;
@@ -334,16 +334,26 @@ fn auto_uninstall_command(app_id: &str, path: &str, keep_service: bool) -> Optio
         return None;
     }
     let real = std::fs::canonicalize(launcher).unwrap_or_else(|_| launcher.to_path_buf());
-    if let Some(command) = brew_uninstall_command(app_id, &real) {
-        return Some(command);
-    }
-    if is_brew_managed_path(&real) {
-        return None;
+    // 先看是不是 Volta 装的：Volta 自己由 Homebrew 装时，它写的启动文件也指到 Homebrew 的文件夹里。
+    let volta = verified_volta_manager(launcher);
+    if volta.is_none() {
+        if let Some(command) = brew_uninstall_command(app_id, &real) {
+            return Some(command);
+        }
+        if is_brew_managed_path(&real) {
+            return None;
+        }
     }
     if app_id == "hermes" {
         return Some(format!("{} uninstall --yes", quote_path(launcher)?));
     }
-    let command = node_package_uninstall_command(app_id, launcher, &real)?;
+    let command = match volta {
+        Some(volta) => {
+            let args = format!("uninstall {}", quote_target(volta_record(app_id, launcher)?.0));
+            render_volta_command(launcher, &volta, &args)?
+        }
+        None => node_package_uninstall_command(app_id, launcher, &real)?,
+    };
     if app_id == "openclaw" && !keep_service {
         return openclaw_service_then(launcher, &command);
     }
@@ -415,6 +425,57 @@ mod tests {
                 assert!(package.contains("100% apps (x86)"), "{package}");
             }
         }
+    }
+
+    /// 真的运行一遍：删的是记录里的那个包，用的是这一份所在的 Volta 文件夹。文件夹名里带空格、括号和百分号。
+    #[tokio::test]
+    async fn a_volta_copy_is_removed_by_volta() {
+        use crate::app_manager_plan::tests::volta_copy;
+        use crate::app_manager_plan_command::run_shell_command;
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("100% Volta (x86)");
+        let codex = volta_copy(&home, "codex", "@openai/codex");
+        let log = tmp.path().join("ran.txt");
+        let replace_volta = |bin: &Path| {
+            let script = if cfg!(windows) {
+                format!("@echo %VOLTA_HOME% %*>\"{}\"\r\n", log.display())
+            } else {
+                format!("#!/bin/sh\necho \"$VOLTA_HOME $*\" >'{}'\n", log.display())
+            };
+            write_script(&install_cli(bin, "volta", ""), &script);
+        };
+        replace_volta(&home.join("bin"));
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut copies = vec![(home.clone(), codex)];
+        // Volta 自己由 Homebrew 装时，启动文件指到 Homebrew 的文件夹里，也仍然归 Volta 管。
+        #[cfg(unix)]
+        {
+            let cellar = tmp.path().join("homebrew/Cellar/volta/2.0.2/bin");
+            std::fs::create_dir_all(&cellar).unwrap();
+            replace_volta(&cellar);
+            let home = tmp.path().join(".volta");
+            let codex = volta_copy(&home, "codex", "@openai/codex");
+            std::fs::rename(home.join("bin/volta-shim"), cellar.join("volta-shim")).unwrap();
+            std::fs::remove_file(&codex).unwrap();
+            std::os::unix::fs::symlink(cellar.join("volta-shim"), &codex).unwrap();
+            copies.push((home, codex));
+        }
+        for (home, copy) in copies {
+            let command = plan_copy("codex", copy.to_str(), false).command.expect("Volta 装的能自动卸载");
+            let output = run_shell_command(&command, std::time::Duration::from_secs(60)).await.unwrap();
+            assert!(output.status.success(), "{command}");
+            let ran = std::fs::read_to_string(&log).unwrap();
+            assert_eq!(ran.trim_end(), format!("{} uninstall @openai/codex", home.display()));
+        }
+
+        // 记录里写的不是我们认识的包，不能替用户删。
+        let other = volta_copy(&home, "gemini", "someone-elses-gemini");
+        assert!(plan_copy("gemini", other.to_str(), false).command.is_none());
+        // OpenClaw 的后台服务照样先移除。
+        let openclaw = volta_copy(&home, "openclaw", "openclaw");
+        let command = plan_copy("openclaw", openclaw.to_str(), false).command.unwrap();
+        let steps = [" uninstall --service --yes --non-interactive && ", " uninstall "].map(|step| command.rfind(step).unwrap());
+        assert!(steps[0] < steps[1], "{command}");
     }
 
     /// 装了两处时只删选中的那一处，后台服务留给另一处用；卸到最后一处才移除服务。

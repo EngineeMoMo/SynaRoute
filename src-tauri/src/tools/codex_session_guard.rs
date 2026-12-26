@@ -59,7 +59,7 @@ pub(super) fn ensure_stopped() -> Result<(), String> {
     #[cfg(windows)]
     let result = crate::proc::hidden("tasklist").args(["/FO", "CSV", "/NH"]).as_std_mut().output();
     #[cfg(not(windows))]
-    let result = crate::proc::hidden("ps").args(["-A", "-o", "comm="]).as_std_mut().output();
+    let result = crate::proc::environment::Environment::now().command("ps").args(["-A", "-o", "comm="]).as_std_mut().output();
     let output = result.map_err(|error| format!("无法检查 Codex 运行状态，未执行写入：{error}"))?;
     if !output.status.success() {
         return Err("进程检查失败，未执行写入；请退出 Codex/ChatGPT 后重试".into());

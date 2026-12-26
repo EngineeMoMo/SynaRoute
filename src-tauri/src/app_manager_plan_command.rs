@@ -12,7 +12,7 @@ use crate::app_manager_plan::{
     bun_global_package, homebrew_installation, infer_install_source, is_brew_managed_path,
     find_manager_in_dir, is_native_executable, is_omp_standalone_install, is_standalone_codex,
     is_standard_curl_install, manager_executable_near, normalized_lower, npm_global_package,
-    pnpm_global_package, verified_volta_manager, vite_global_package, yarn_global_package,
+    pnpm_global_package, verified_volta_manager, vite_global_package, volta_home, yarn_global_package,
     HomebrewInstallation,
 };
 #[cfg(windows)]
@@ -20,7 +20,7 @@ use crate::app_manager_plan::{scoop_shim_app, scoop_update_command};
 use crate::app_manager_updates::{
     compare_semver, npm_package_candidates, npm_package_for_version, parse_semver, version_is_prerelease,
 };
-use crate::proc::{environment::Environment, hidden};
+use crate::proc::hidden;
 
 #[path = "app_manager_openclaw.rs"]
 pub(crate) mod openclaw;
@@ -433,25 +433,22 @@ fn codex_installer_update_command(launcher: &Path, real: &Path) -> Option<String
     }
 }
 
-fn render_volta_update_command(package: &str, version: &str, manager: &Path) -> Option<String> {
-    let root = Environment::now()
-        .var("VOLTA_HOME")
-        .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".volta"));
+pub(crate) fn render_volta_command(launcher: &Path, volta: &Path, action_args: &str) -> Option<String> {
+    let home = volta_home(launcher)?;
     #[cfg(windows)]
     {
-        let root_s = windows_batch_env_value(root.to_str()?);
-        let manager_q = win_quote_path_for_batch(windows_shell_compatible_path(manager).to_str()?);
+        let home_s = windows_batch_env_value(home.to_str()?);
+        let volta_q = win_quote_path_for_batch(windows_shell_compatible_path(volta).to_str()?);
         Some(format!(
-            "set \"VOLTA_HOME={root_s}\" && call {manager_q} install {package}@{version}"
+            "set \"VOLTA_HOME={home_s}\" && call {volta_q} {action_args}"
         ))
     }
     #[cfg(not(windows))]
     {
         Some(format!(
-            "VOLTA_HOME={} {} install {}",
-            shell_single_quote(root.to_str()?),
-            shell_single_quote(manager.to_str()?),
-            shell_single_quote(&format!("{package}@{version}")),
+            "VOLTA_HOME={} {} {action_args}",
+            shell_single_quote(home.to_str()?),
+            shell_single_quote(volta.to_str()?),
         ))
     }
 }
@@ -712,7 +709,8 @@ pub(crate) async fn plan_update(
     let (source, mut command) = if let Some(manager) = verified_volta_manager(launcher) {
         let package = npm_package_for_version(app_id, local_version)
             .ok_or_else(|| format!("{app_id} 没有对应的 npm 包，无法通过 Volta 升级。"))?;
-        let command = render_volta_update_command(package, target_version.unwrap_or("latest"), &manager)
+        let target = quote_target(&format!("{package}@{}", target_version.unwrap_or("latest")));
+        let command = render_volta_command(launcher, &manager, &format!("install {target}"))
             .ok_or_else(|| "无法生成 Volta 升级命令。".to_string())?;
         ("volta", command)
     } else {
@@ -910,9 +908,22 @@ pub(crate) mod tests {
             assert_eq!(plan.source, "volta");
             assert!(plan.command.contains(" install "), "{}", plan.command);
             assert_eq!(target_of(&plan.command, package), Some(&*format!("{package}@{target}")), "{}", plan.command);
+            // 装回这一份所在的文件夹，不是 Volta 默认的那个。
+            let home = format!("VOLTA_HOME={}", if cfg!(windows) { "" } else { "'" }) + tmp.path().to_str().unwrap();
+            assert!(plan.command.contains(&home), "{}", plan.command);
         }
         let error = plan_update("dsh", file("dsh").to_str().unwrap(), &runs("0.3.0-rc.3"), None).await.unwrap_err();
         assert!(error.contains("没查到能升到哪个版本"), "{error}");
+    }
+
+    /// Volta 2 在 Windows 上写的是脚本，旧版写的是程序，两种都要认得出。
+    #[tokio::test]
+    async fn a_copy_installed_by_volta_2_is_upgraded_by_volta() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copy = crate::app_manager_plan::tests::volta_copy(tmp.path(), "codex", "@openai/codex");
+        install_cli(&tmp.path().join("bin"), "volta", "2.0.2");
+        let plan = plan_update("codex", copy.to_str().unwrap(), &runs("0.179.0"), Some("0.180.0")).await.unwrap();
+        assert_eq!((plan.source.as_str(), target_of(&plan.command, "@openai/codex")), ("volta", Some("@openai/codex@0.180.0")));
     }
 
     /// 装着的比最新的还新时，升级只会换回旧的。一运行就报错的除外：装回旧一点的，也比不能用强。

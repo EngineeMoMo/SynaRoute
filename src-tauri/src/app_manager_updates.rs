@@ -809,11 +809,14 @@ pub(crate) mod tests {
         for name in ["volta", "volta-shim", "copilot"] {
             std::fs::write(file(name), "MZ").unwrap();
         }
-        let (client, asked) = offline().await;
-        let copy = file("copilot");
-        assert_eq!(latest_version_for_installation(&client, "copilot", copy.to_str().unwrap(), Some("1.0.129")).await, None);
-        let asked = asked.lock().unwrap();
-        assert!(!asked.is_empty() && asked.iter().all(|line| line.contains("registry.npmjs.org")), "{asked:?}");
+        let volta_2 = crate::app_manager_plan::tests::volta_copy(&tmp.path().join("2"), "copilot", "@github/copilot");
+        crate::app_manager::tests::install_cli(volta_2.parent().unwrap(), "volta", "2.0.2");
+        for copy in [file("copilot"), volta_2] {
+            let (client, asked) = offline().await;
+            assert_eq!(latest_version_for_installation(&client, "copilot", copy.to_str().unwrap(), Some("1.0.129")).await, None);
+            let asked = asked.lock().unwrap();
+            assert!(!asked.is_empty() && asked.iter().all(|line| line.contains("registry.npmjs.org")), "{asked:?}");
+        }
     }
 
     /// 断网时，`@latest` 一定是最新版的照常升级。Grok 的不一定是，查不到就不能装：国内镜像上它是很旧的版本。

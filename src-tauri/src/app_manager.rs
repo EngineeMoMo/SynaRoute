@@ -17,7 +17,7 @@ use std::time::Duration;
 use crate::app_manager_catalog::{
     current_platform, find_app, find_method, methods_for, visible_methods, AppDef, MethodDef, Shell, APPS,
 };
-use crate::app_manager_plan::{global_node_package, Package};
+use crate::app_manager_plan::{global_node_package, volta_record, Package};
 use crate::app_manager_plan_command::openclaw;
 use crate::app_manager_window::{self, Launch};
 use crate::model::CategoryType;
@@ -394,9 +394,11 @@ fn runtime_missing(output: &Output) -> bool {
         || ["node", "bun"].iter().any(|name| [format!("'{name}'"), format!("\"{name}\"")].iter().any(|named| stderr.contains(named)))
 }
 
-/// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本。
+/// npm、pnpm、yarn、bun 装的，包里的 package.json 登记着版本；Volta 装的，写在它自己的记录里。
 fn packaged_version(app_id: &str, program: &Path) -> Option<String> {
-    Some(installed_package(app_id, program)?.manifest.get("version")?.as_str()?.to_string())
+    let registered = installed_package(app_id, program).map(|package| package.manifest);
+    let registered = registered.or_else(|| volta_record(app_id, program).map(|(_, record)| record))?;
+    Some(registered.get("version")?.as_str()?.to_string())
 }
 
 fn installed_package(app_id: &str, program: &Path) -> Option<Package> {
@@ -408,7 +410,9 @@ pub(crate) fn parse_version(text: &str) -> Option<String> {
     text.split_whitespace().find_map(|word| {
         // `v1.2.3` 里的 v 不算在内。它前面不能还连着字母：`0.75.0-preview.1` 里的 v 是单词的一部分。
         let after_v = word.match_indices(['v', 'V']).filter(|(at, _)| !word[..*at].ends_with(char::is_alphanumeric));
-        std::iter::once(word).chain(after_v.map(|(at, _)| &word[at + 1..])).find_map(leading_version)
+        // Oh My Pi 答的是 `omp/19.8.13`。
+        let after_slash = word.rsplit_once('/').map(|(_, last)| last);
+        std::iter::once(word).chain(after_slash).chain(after_v.map(|(at, _)| &word[at + 1..])).find_map(leading_version)
     })
 }
 
@@ -564,6 +568,8 @@ pub(crate) mod tests {
             ("GitHub Copilot CLI 1.0.129.", "1.0.129"),
             ("Hermes Agent v0.9.0 (2026.4.13)", "0.9.0"),
             ("  0.9\n", "0.9"),
+            ("omp/19.8.13\n", "19.8.13"),
+            ("@scope/cli/1.2.3 linux-x64 node-v22.9.0", "1.2.3"),
             ("/home/me/.nvm/versions/node/v22.9.0/bin/node", "22.9.0"),
         ] {
             assert_eq!(parse_version(output).as_deref(), Some(version), "{output}");
@@ -736,6 +742,11 @@ pub(crate) mod tests {
         assert_eq!(both.installations, [healthy.clone(), broken.clone()]);
         assert_eq!(probe_installation(&both, &healthy).await, CliProbe { version: Some("2.1.352".into()), broken: false });
         assert_eq!(probe_installation(&both, &broken).await, installed, "切到坏的那一处");
+
+        // Volta 装的，包不在启动文件旁边。
+        let volta = crate::app_manager_plan::tests::volta_copy(&tmp.path().join("volta"), "copilot", "@github/copilot");
+        write_script(&volta, if cfg!(windows) { "@exit /b 1\r\n" } else { "#!/bin/sh\nexit 1\n" });
+        assert_eq!(probe_cli("copilot", &volta).await, CliProbe { version: Some("1.0.0".into()), broken: true });
     }
 
     /// 升级命令成功，不等于那一处能用了：Claude Code 的主程序是可选依赖，没下载到时 npm 照样报成功。

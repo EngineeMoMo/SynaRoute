@@ -222,10 +222,16 @@ pub(crate) fn is_omp_standalone_install(launcher: &Path, real: &Path) -> bool {
 // Volta / Homebrew / Scoop
 // ---------------------------------------------------------------------------
 
+/// Volta 装的每个程序，启动文件都由它来写。确实是它写的，就返回它的主程序。
 pub(crate) fn verified_volta_manager(launcher: &Path) -> Option<PathBuf> {
     let bin = launcher.parent()?;
     if !bin.file_name()?.to_str()?.eq_ignore_ascii_case("bin") || !launcher.is_file() {
         return None;
+    }
+    // Volta 2 在 Windows 上写的是脚本，内容都一样；它的主程序在另一个文件夹里，那个文件夹登记在 PATH 里。
+    #[cfg(windows)]
+    if shim_text_lower(launcher).is_some_and(|text| text.lines().any(|line| line.trim() == "volta run %~n0 %*")) {
+        return manager_executable_near(launcher, "volta");
     }
     #[cfg(windows)]
     let names = ("volta.exe", "volta-shim.exe");
@@ -258,6 +264,20 @@ pub(crate) fn verified_volta_manager(launcher: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// 启动文件所在的 Volta 文件夹。没设 `VOLTA_HOME` 时，各个系统的默认位置不一样，所以不去猜。
+pub(crate) fn volta_home(launcher: &Path) -> Option<&Path> {
+    launcher.parent()?.parent()
+}
+
+/// Volta 记着每个命令来自哪个包、是哪个版本。返回包名和整份记录。
+pub(crate) fn volta_record(app_id: &str, launcher: &Path) -> Option<(&'static str, serde_json::Value)> {
+    let record = format!("tools/user/bins/{}.json", launcher.file_stem()?.to_str()?);
+    let record = install_json(&volta_home(launcher)?.join(record))?;
+    let name = record.get("package")?.as_str()?;
+    let package = npm_package_candidates(app_id).into_iter().find(|candidate| *candidate == name)?;
+    Some((package, record))
 }
 
 pub(crate) struct HomebrewInstallation {
@@ -806,8 +826,29 @@ pub(crate) fn global_node_package(app_id: &str, launcher: &Path, real: &Path) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// 照 Volta 2 的样子装一个命令，返回它的启动文件。主程序由调用方放进 `bin`。
+    pub(crate) fn volta_copy(home: &Path, command: &str, package: &str) -> PathBuf {
+        let [bin, records] = ["bin", "tools/user/bins"].map(|folder| home.join(folder));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&records).unwrap();
+        let record = format!(r#"{{"name":"{command}","package":"{package}","version":"1.0.0","manager":"Npm"}}"#);
+        std::fs::write(records.join(format!("{command}.json")), record).unwrap();
+        #[cfg(windows)]
+        {
+            let launcher = bin.join(format!("{command}.cmd"));
+            std::fs::write(&launcher, "@echo off\nvolta run %~n0 %*\n").unwrap();
+            launcher
+        }
+        #[cfg(unix)]
+        {
+            std::fs::write(bin.join("volta-shim"), "shim").unwrap();
+            std::os::unix::fs::symlink(bin.join("volta-shim"), bin.join(command)).unwrap();
+            bin.join(command)
+        }
+    }
 
     /// 找错了文件夹，用 Yarn 装的那一份就认不出是谁装的，不能升级，也不能卸载。
     #[test]

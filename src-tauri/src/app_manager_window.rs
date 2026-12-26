@@ -189,14 +189,6 @@ async fn start(command: &mut Command) -> std::io::Result<()> {
     if let Some(home) = dirs::home_dir() {
         command.current_dir(home);
     }
-    if let Some(folder) = std::env::var("APPDIR").ok().filter(|folder| folder.starts_with('/')) {
-        for (name, value) in without_folder(std::env::vars(), &folder) {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
-    }
     let mut child = command.spawn()?;
     if let Ok(status) = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await {
         let status = status?;
@@ -205,19 +197,6 @@ async fn start(command: &mut Command) -> std::io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// 以 AppImage 运行时，它的启动脚本把库、主题的路径都指到自己的文件夹里。别的程序照着用会打不开，
-/// 要从这些变量里去掉；去掉就空了的，不传（`None`）。
-#[cfg(any(unix, test))]
-fn without_folder(variables: impl Iterator<Item = (String, String)>, folder: &str) -> Vec<(String, Option<String>)> {
-    variables
-        .filter(|(_, value)| value.contains(folder))
-        .map(|(name, value)| {
-            let kept: Vec<&str> = value.split(':').filter(|part| !Path::new(part).starts_with(folder)).collect();
-            (name, Some(kept.join(":")).filter(|kept| !kept.is_empty()))
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -340,20 +319,5 @@ mod tests {
         assert_eq!(failed, "一打开就退出了，exit status: 1");
         let missing = start(&mut Command::new("synaroute-no-such-terminal")).await.unwrap_err();
         assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
-    }
-
-    /// AppImage 自己的路径都要去掉，用户原来的留着。
-    #[test]
-    fn paths_inside_the_appimage_are_not_passed_on() {
-        let variables = [
-            ("XDG_DATA_DIRS", "/tmp/.mount_x/usr/share:/usr/share"),
-            ("GTK_PATH", "/tmp/.mount_x/usr/lib/gtk-3.0"),
-            ("PATH", "/usr/bin:/tmp/.mount_x/usr/bin:/home/a/.mount_x"),
-            ("HOME", "/home/a"),
-        ];
-        let variables = variables.iter().map(|(name, value)| (name.to_string(), value.to_string()));
-        let cleaned = without_folder(variables, "/tmp/.mount_x");
-        let cleaned: Vec<_> = cleaned.iter().map(|(name, value)| (name.as_str(), value.as_deref())).collect();
-        assert_eq!(cleaned, [("XDG_DATA_DIRS", Some("/usr/share")), ("GTK_PATH", None), ("PATH", Some("/usr/bin:/home/a/.mount_x"))]);
     }
 }

@@ -90,12 +90,19 @@ pub(crate) async fn dirs() -> Vec<PathBuf> {
 fn tidy(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::with_capacity(dirs.len());
     for dir in dirs {
-        let dir: PathBuf = dir.components().collect();
+        let dir: PathBuf = merged_sbin(&dir).unwrap_or(dir).components().collect();
         if !out.iter().any(|known| same_path(known, &dir)) {
             out.push(dir);
         }
     }
     out
+}
+
+/// Arch、Fedora 这些系统把 `sbin` 并进了 `bin`，只留下一个链接。从链接找到的也按 `bin` 算：
+/// 认是谁装的，要看文件夹叫什么。真有单独的 `sbin` 时不动。
+fn merged_sbin(dir: &Path) -> Option<PathBuf> {
+    let real = (cfg!(unix) && dir.ends_with("sbin")).then(|| std::fs::canonicalize(dir).ok()).flatten()?;
+    real.ends_with("bin").then_some(real)
 }
 
 fn for_platform(platform: Platform, env: &Env) -> Vec<PathBuf> {
@@ -422,6 +429,20 @@ mod tests {
         let given = ["/home/me/.local/bin", "/home/me/.local/bin/", "/home/me/bin"].map(PathBuf::from).to_vec();
         let shown: Vec<String> = tidy(given).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
         assert_eq!(shown, ["/home/me/.local/bin", "/home/me/bin"].map(|dir| dir.replace('/', std::path::MAIN_SEPARATOR_STR)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_sbin_that_is_only_a_link_counts_as_the_bin_it_points_to() {
+        let root = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(root.path()).unwrap();
+        for dir in ["merged/bin", "split/sbin", "split/bin"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink("bin", root.join("merged/sbin")).unwrap();
+        let given = ["merged/sbin", "merged/bin", "split/sbin", "split/bin", "missing/sbin"].map(|dir| root.join(dir));
+        let expected = ["merged/bin", "split/sbin", "split/bin", "missing/sbin"].map(|dir| root.join(dir));
+        assert_eq!(tidy(given.to_vec()), expected);
     }
 
     #[test]

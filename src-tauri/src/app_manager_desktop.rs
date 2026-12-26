@@ -339,7 +339,8 @@ fn deb_version(root: &Path, package: &str) -> Option<String> {
 
 /// Fedora 一系登记在数据库里，只能问 rpm。别的系统上没有这个命令，或者答不上来。
 fn rpm_version(package: &str) -> Option<String> {
-    let output = std::process::Command::new("rpm").args(["-q", "--qf", "%{VERSION}\n", package]).output().ok()?;
+    let mut rpm = crate::proc::environment::Environment::now().command("rpm");
+    let output = rpm.args(["-q", "--qf", "%{VERSION}\n", package]).as_std_mut().output().ok()?;
     let version = String::from_utf8_lossy(&output.stdout).lines().next()?.to_string();
     output.status.success().then_some(version)
 }

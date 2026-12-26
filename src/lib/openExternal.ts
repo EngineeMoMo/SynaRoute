@@ -1,3 +1,5 @@
+import { api } from "@/lib/bridge";
+
 /**
  * 用系统默认浏览器打开一个 http(s) 链接。
  *
@@ -13,12 +15,15 @@
  *
  * 只接受 http/https：其余 scheme（file:、自定义协议）交给这里等于把
  * 「用默认程序打开任意东西」的能力暴露给页面逻辑，收益为零。
+ *
+ * Linux 上由后端来开：插件启动的浏览器会拿到 AppImage 里的旧版库，可能一启动就退出。
  */
 export async function openExternalUrl(url: string): Promise<void> {
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) {
     throw new Error(`拒绝打开非 http(s) 链接：${trimmed || "(空)"}`);
   }
+  if (/Linux/i.test(navigator.platform)) return api.openExternalUrl(trimmed);
   const { open } = await import("@tauri-apps/plugin-shell");
   await open(trimmed);
 }
