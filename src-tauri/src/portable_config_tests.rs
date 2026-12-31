@@ -40,6 +40,7 @@ fn configured() -> Store {
         categories: BTreeMap::from([(
             CategoryType::Codex,
             CategoryPolicy {
+                advanced: Default::default(),
                 affinity: AffinityMode::Session,
                 privacy: PrivacyConfig {
                     mode: PrivacyMode::Block,
@@ -217,6 +218,22 @@ fn legacy_v2_digest_is_checked_before_defaults_and_replace_resets_missing_polici
         .is_empty());
     legacy["payload"]["settings"]["theme"] = serde_json::json!("tampered");
     assert!(parse_and_verify(&serde_json::to_vec(&legacy).unwrap()).is_err());
+}
+
+#[test]
+fn advanced_settings_merge_and_validate_references() {
+    use crate::store::routing::dispatch::{Profile, Strategy};
+    let source = configured();
+    let mut incoming = build_export(&source, "test", None).unwrap().0.payload;
+    let mut base = source.snapshot_config();
+    let Some(RoutingConfig::Known(ref mut settings)) = incoming.routing else { panic!() };
+    let options = &mut settings.categories.get_mut(&CategoryType::Codex).unwrap().advanced;
+    options.strategy = Strategy::Pace;
+    options.profiles.insert("provider".into(), Profile { hours: 24, capacity: 1234, ..Default::default() });
+    crate::portable::config::apply(&mut base, &incoming, ImportMode::Merge).unwrap();
+    assert_eq!(base.routing.settings().unwrap().categories[&CategoryType::Codex].advanced.strategy, Strategy::Pace);
+    base.keys.clear();
+    assert!(crate::portable::config::apply(&mut base, &incoming, ImportMode::Merge).is_err());
 }
 
 #[test]

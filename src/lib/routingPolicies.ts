@@ -1,4 +1,4 @@
-import type { CategoryType } from "@/types";
+import type { CategoryType, Protocol } from "@/types";
 
 export type AffinityMode = "off" | "turn" | "session" | "cache";
 export type PrivacyMode = "off" | "warn" | "block" | "redact";
@@ -23,6 +23,7 @@ export interface RouteGroup {
   fallbackModels: string[];
 }
 export interface CategoryPolicy {
+  advanced?: import("./agentHub").Advanced;
   affinity: AffinityMode;
   privacy: PrivacyConfig;
   groups: RouteGroup[];
@@ -49,7 +50,7 @@ export interface RoutingActivity {
   blocked: number;
   checked: number;
 }
-export interface RoutingKeyOption { id: string; name: string; enabled: boolean; models: string[] }
+export interface RoutingKeyOption { id: string; name: string; enabled: boolean; protocol: Protocol; models: string[] }
 export interface RoutingCategoryView {
   categoryId: CategoryType;
   policy: CategoryPolicy;

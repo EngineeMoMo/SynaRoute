@@ -448,7 +448,10 @@ pub async fn run_stdio() {
         // 以及「期间排了几条请求」暴露出来。
         diag(&format!("recv method={method}"));
 
-        let resp = match super::local_static_response(method, &params) {
+        let remote_list = if method == "tools/list" && caller.is_some() {
+            tokio::time::timeout(std::time::Duration::from_secs(2), forward_to_main("tools/list", params.clone(), caller)).await.ok().and_then(Result::ok)
+        } else { None };
+        let resp = match remote_list.map(Ok).or_else(|| super::local_static_response(method, &params)) {
             // 握手/列举/心跳/资源探测：本地静态响应（与 HTTP dispatch 共用同一表），
             // 不依赖主应用是否已启动，保证客户端启动即能完成握手、看到 synaroute_ai。
             Some(Ok(result)) => super::rpc_ok(id, result),
@@ -468,6 +471,7 @@ pub async fn run_stdio() {
                 // 给一个后台任务（见 `CANCEL_GRACE_SECS`），而 `tokio::pin!` 只给出
                 // `Pin<&mut F>`，借着栈上的局部量、不满足 `spawn` 的 `'static`。
                 // 代价是一次堆分配，对一次最长 600s 的调用可以忽略。
+                let aggregate = params["name"] == "synaroute_ai";
                 let mut fwd = Box::pin(forward_tool_call_to_main(params, caller));
                 // 进度心跳（仅当客户端给了令牌，见 `progress_token`）。第一跳排在
                 // `PROGRESS_TICK_SECS` 之后 —— `interval` 的首跳会立即完成，
@@ -534,6 +538,11 @@ pub async fn run_stdio() {
                 // 在处理下一条请求，插一行进去会把流撕开（表现是「工具突然全坏」）。
                 // 它唯一的输出是 `diag`（另一个文件，只追加）。
                 if cancelled.is_some() {
+                    if !aggregate {
+                        diag("local MCP forward cancelled by peer");
+                        drop(fwd);
+                        continue;
+                    }
                     diag(&format!(
                         "forward cancelled by peer method={method} {ms}ms（不写响应；\
                          后台最多再等 {CANCEL_GRACE_SECS}s 让结果落进日志页）"
@@ -590,6 +599,10 @@ async fn forward_tool_call_to_main(
     params: Value,
     caller: Option<CategoryType>,
 ) -> Result<Value, String> {
+    forward_to_main("tools/call", params, caller).await
+}
+
+async fn forward_to_main(method: &str, params: Value, caller: Option<CategoryType>) -> Result<Value, String> {
     let port = discover_main_mcp_port()
         .await
         .ok_or_else(|| "未找到运行中的 SynaRoute 主程序，请先启动 SynaRoute 桌面应用".to_string())?;
@@ -598,13 +611,14 @@ async fn forward_tool_call_to_main(
     let body = json!({
         "jsonrpc": "2.0",
         "id": 1,
-        "method": "tools/call",
+        "method": method,
         "params": params,
     });
     // 聚合可能耗时较久（多模型并行 + 决策者），给足超时。
     // 目标恒为本机主应用：系统代理（尤其远端代理）连不到我们这台机器的 127.0.0.1。
     let client = reqwest::Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(FORWARD_TIMEOUT_SECS))
         .build()
         .map_err(|e| format!("构造 HTTP 客户端失败: {e}"))?;

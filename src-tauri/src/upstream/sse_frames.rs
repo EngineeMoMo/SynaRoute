@@ -84,7 +84,7 @@ impl Status {
         }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         self.terminal |= match protocol {
-            Protocol::OpenaiChat => kind == "synaroute.chat.done" || event.get("choices")
+            Protocol::OpenaiChat | Protocol::Gemini => kind == "synaroute.chat.done" || event.get("choices")
                 .and_then(Value::as_array).is_some_and(|choices| choices.iter().any(|choice|
                     choice.get("finish_reason").and_then(Value::as_str).is_some_and(|reason| !reason.is_empty()))),
             Protocol::Anthropic => kind == "message_stop",
@@ -136,7 +136,7 @@ pub(crate) fn failure(protocol: Protocol) -> String {
     let message = "Upstream SSE stream is invalid or ended without a valid completion event";
     match protocol {
         Protocol::Anthropic => format!("event: error\ndata: {}\n\n", json!({"type":"error","error":{"type":"api_error","message":message}})),
-        Protocol::OpenaiChat => format!("data: {}\n\n", json!({"error":{"type":"api_error","message":message}})),
+        Protocol::OpenaiChat | Protocol::Gemini => format!("data: {}\n\n", json!({"error":{"type":"api_error","message":message}})),
         Protocol::OpenaiResponses => format!("event: response.failed\ndata: {}\n\n", json!({"type":"response.failed","response":{"object":"response","status":"failed","error":{"code":"api_error","message":message}}})),
     }
 }

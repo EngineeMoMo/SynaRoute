@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Trash2, RefreshCw, FolderGit2, ArchiveRestore, Stethoscope, Settings2, FolderOpen, Download } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { lazy, Suspense } from "react";
+const AgentLibrary = lazy(() => import("@/components/AgentLibrary").then(module => ({ default: module.AgentLibrary })));
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -27,7 +29,7 @@ export function SkillsPage() {
   const clearToast = useStore((state) => state.clearToast);
   const [catalog, setCatalog] = useState<SkillCatalog | null>(null);
   const [repos, setRepos] = useState<SkillRepo[]>([]);
-  const [tab, setTab] = useState<"installed" | "discover">("installed");
+  const [tab, setTab] = useState<"installed" | "discover" | "library">("installed");
   const [modal, setModal] = useState<"repos" | "backups" | "settings" | "unmanaged" | "desktop" | "preview" | "doctor" | null>(null);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"all" | "local" | "remote">("all");
@@ -158,7 +160,7 @@ export function SkillsPage() {
       <SkillActionButton activity="import" variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickDirectory(); if (path) setCatalog(await api.importSkill(path, targets)); }, false, "import", t("skills.importing"))}><FolderOpen size={14} aria-hidden />{t("skills.import")}</SkillActionButton>
       <SkillActionButton activity="zip" size="sm" disabled={busy} onClick={() => void run(async () => { const path = await api.pickSkillZip(); if (path) await batchResult(await api.installSkillZip(path, targets)); }, false, "zip", t("skills.installing"))}><Download size={14} aria-hidden />{t("skills.zip")}</SkillActionButton>
     </>} tabs={<div className="flex flex-wrap items-end justify-between gap-x-4">
-        <Tabs id="skills" label={t("skills.title")} value={tab} disabled={busy} items={(["installed", "discover"] as const).map((value) => ({ value, label: t(`skills.${value}`) }))}
+        <Tabs id="skills" label={t("skills.title")} value={tab} disabled={busy} items={(["installed", "discover", "library"] as const).map((value) => ({ value, label: t(`skills.${value}`) }))}
           onChange={(value) => { setTab(value); setFailures([]); setReport(null); setError(null); if (value === "discover" && discoverySource === "repos" && !discovery) void run(() => findSkills(0, false), false, "search", t("skills.searching")); }} />
         <div className="flex flex-wrap pb-1">
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setModal("repos"); setError(null); setFailures([]); }}><FolderGit2 size={14} aria-hidden />{t("skills.repos")}</Button>
@@ -170,6 +172,8 @@ export function SkillsPage() {
     <div className="sr-page-body space-y-3">
       {!modal && <SkillActivity />}
       {feedback}
+      {tab === "library" && <div {...tabPanelProps("skills", tab)}><Suspense fallback={t("skills.loading")}><AgentLibrary skills={catalog?.skills ?? []} /></Suspense></div>}
+      {tab !== "library" && <>
       {catalog?.warnings.map((warning) => <InlineAlert key={warning} tone="warning">{warning}</InlineAlert>)}
       <div className="sr-group space-y-1 px-4 py-3.5">
       <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
@@ -231,6 +235,7 @@ export function SkillsPage() {
         </div>; })}</div>
         {discoverySource === "search" && discovery && <div className="flex items-center justify-center gap-3"><SkillActionButton activity="previous" variant="outline" size="sm" disabled={busy || offset === 0} onClick={() => void run(() => findSkills(Math.max(0, offset - 20)), false, "previous", t("skills.searching"))}>{t("skills.previous")}</SkillActionButton><span className="text-xs">{t("skills.page", { n: offset / 20 + 1 })}</span><SkillActionButton activity="next" variant="outline" size="sm" disabled={busy || (discovery.skills.length < 20 && offset + discovery.skills.length >= discovery.totalCount)} onClick={() => void run(() => findSkills(offset + 20), false, "next", t("skills.searching"))}>{t("skills.next")}</SkillActionButton></div>}
       </>}</div>
+      </>}
     </div>
     {modal && <SkillDialog title={t(modal === "unmanaged" ? "skills.import" : `skills.${modal}`)} busy={busy || !!confirm} onClose={() => setModal(null)}>
       <SkillActivity />

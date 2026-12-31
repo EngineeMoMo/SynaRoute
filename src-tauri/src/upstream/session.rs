@@ -351,7 +351,7 @@ pub struct ToolSession {
 impl ToolSession {
     /// 以一条 user 消息开局（可含图片）。
     pub fn new(protocol: Protocol, prompt: &MultimodalPrompt) -> Self {
-        let content = if protocol.is_openai() {
+        let content = if protocol.intermediate().is_openai() {
             openai_user_content(prompt)
         } else {
             anthropic_user_content(prompt)
@@ -387,7 +387,7 @@ impl ToolSession {
         }
         if !tools.is_empty() {
             // 按本协议实际会发出的形状算：两家的工具声明字段名/嵌套不同，字符数也不同。
-            let decl = if self.protocol.is_openai() {
+            let decl = if self.protocol.intermediate().is_openai() {
                 openai_tools(tools)
             } else {
                 anthropic_tools(tools)
@@ -407,7 +407,7 @@ impl ToolSession {
         if results.is_empty() {
             return;
         }
-        if self.protocol.is_openai() {
+        if self.protocol.intermediate().is_openai() {
             // OpenAI：一条结果一条 `role:"tool"` 消息。协议里**没有** is_error 字段，
             // 故把错误标记写进正文 —— 否则模型看不出这次调用是失败的，会拿错误文本当数据用。
             for r in results {
@@ -548,7 +548,7 @@ impl ToolSession {
     /// Anthropic 侧**合并进上一条 user 消息**而不是新开一条：紧邻的两条 user 消息在部分
     /// 网关/版本上会被判为角色未交替而 400。OpenAI 侧 `tool` 之后接 `user` 是合法的，直接新增。
     pub fn push_user_note(&mut self, note: &str) {
-        if !self.protocol.is_openai() {
+        if !self.protocol.intermediate().is_openai() {
             if let Some(last) = self.messages.last_mut() {
                 if last.get("role").and_then(|r| r.as_str()) == Some("user") {
                     if let Some(arr) = last.get_mut("content").and_then(|c| c.as_array_mut()) {
@@ -610,7 +610,7 @@ impl ToolSession {
     ) -> AppResult<TurnOutcome> {
         let (key, model) = (p.key, p.model);
         let client = build_client(key)?;
-        let openai = self.protocol.is_openai();
+        let openai = self.protocol.intermediate().is_openai();
         let url = if openai {
             join_endpoint(&key.base_url, "/v1/chat/completions")
         } else {
@@ -658,6 +658,7 @@ impl ToolSession {
             inject_anthropic_cache(&mut payload, !tools.is_empty());
         }
 
+        let url = crate::proxy::gemini::prepare(key, model, &mut payload, url)?;
         let send = |body: &Value| {
             let mut req = client.post(&url).json(body).timeout(p.request_timeout);
             if !openai {
@@ -680,7 +681,7 @@ impl ToolSession {
         // 同 text_completion：先读文本再解析，否则上游回 HTML 错误页时只能看到笼统的
         // 「error decoding response body」，看不出上游到底说了什么。
         let raw = super::response_body::text(resp).await?;
-        let label = if openai { "OpenAI" } else { "Anthropic" };
+        let label = if key.protocol == Protocol::Gemini { "Gemini" } else if openai { "OpenAI" } else { "Anthropic" };
 
         // 自愈：带了缓存字段、上游回 400、且响应体确认是缓存问题 → 去掉缓存重发一次,
         // 并记住该端点以后不再带。判据保守(见 looks_like_cache_rejection),不吞真正的 400。
@@ -745,6 +746,7 @@ impl ToolSession {
         }
         // 记 token 用量(含 cache_read/cache_creation)。命中缓存时 cache_read 会显著大于 0,
         // 即可在日志徽标里看到「缓存生效了」——这是本次改动可证伪的验收点。
+        let raw = crate::proxy::gemini::normalize_text(key, model, raw)?;
         record_usage_from_raw(&raw);
         let parsed = if openai {
             parse_openai_turn(&raw)
@@ -808,7 +810,7 @@ mod tests {
         for (i, &n) in sizes.iter().enumerate() {
             let id = format!("call_{i}");
             // assistant 那条：形状按协议区分（trim 只读 role/tool_result，assistant 内容不重要）
-            let assistant = if protocol.is_openai() {
+            let assistant = if protocol.intermediate().is_openai() {
                 json!({ "role": "assistant", "content": null,
                         "tool_calls": [{ "id": &id, "type": "function",
                                          "function": { "name": "read_file", "arguments": "{}" } }] })

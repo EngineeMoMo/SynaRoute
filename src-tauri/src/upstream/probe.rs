@@ -38,7 +38,15 @@ pub async fn health_probe(key: &ProviderKey, secret: &str) -> (bool, u64, Option
         .into_iter()
         .next()
         .unwrap_or_else(|| key.base_url.trim_end_matches('/').to_string());
-    let mut req = apply_models_auth(client.get(&url).timeout(fast_timeout(key)), secret);
+    let native = key.protocol == crate::model::Protocol::Gemini;
+    let url = if native {
+        match crate::proxy::gemini::models_url(key) {
+            Ok(endpoint) => endpoint,
+            Err(error) => return (false, 0, Some(error.to_string())),
+        }
+    } else { url };
+    let request = client.get(&url).timeout(fast_timeout(key));
+    let mut req = if native { super::client::apply_auth(request, key, secret) } else { apply_models_auth(request, secret) };
     // Anthropic 真实 API 的 GET /v1/models 需带版本头，否则 400（不影响健康判定，但让
     // 有效 Key 能拿到真实 200 与准确延迟）。
     //

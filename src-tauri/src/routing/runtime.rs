@@ -29,6 +29,8 @@ pub struct TurnState {
 }
 #[derive(Clone, Debug)]
 pub struct Lease {
+    pub durable: Option<String>,
+    pub cache_profiles: BTreeMap<String, super::dispatch::Profile>,
     pub session: String,
     pub turn: String,
     pub generation: u64,
@@ -56,6 +58,11 @@ pub struct CachedDecision { pub rule: Option<String>, pub expires: Instant }
 
 #[derive(Default)]
 pub struct Runtime {
+    pub(crate) gemini_signatures: Arc<crate::proxy::gemini::SignatureCache>,
+    pub history_failed: AtomicBool,
+    pub traces: Mutex<BTreeMap<CategoryType, super::simulator::Trace>>,
+    pub library: super::library::Library,
+    pub insights: super::insights::Insights,
     pub edit: ReentrantMutex<()>,
     pub sessions: Mutex<HashMap<(CategoryType, String), TurnState>>,
     pub(super) responses: Mutex<HashMap<(CategoryType, String, String), super::continuations::ObservedResponse>>,
@@ -77,6 +84,9 @@ pub struct PendingScene {
 }
 
 impl Runtime {
+    pub fn open(config: &std::path::Path) -> Self {
+        Self { insights: super::insights::Insights::open(config), library: super::library::Library::open(config), ..Default::default() }
+    }
     pub fn upstream_revision(&self, category: CategoryType) -> u64 {
         self.upstream_revisions.lock().get(&category).copied().unwrap_or_default()
     }
@@ -89,7 +99,17 @@ impl Runtime {
     }
     pub fn next(&self) -> u64 { self.sequence.fetch_add(1, Ordering::Relaxed) + 1 }
     pub fn reset(&self, category: CategoryType) {
-        self.sessions.lock().retain(|(cat, _), _| *cat != category);
+        self.clear(category, true);
+    }
+    pub fn clear_live(&self, category: CategoryType) {
+        self.clear(category, false);
+    }
+    fn clear(&self, category: CategoryType, persistent: bool) {
+        let mut sessions = self.sessions.lock();
+        sessions.retain(|(cat, _), _| *cat != category);
+        if persistent { self.insights.reset(category); }
+        drop(sessions);
+        self.gemini_signatures.clear(category);
         self.responses.lock().retain(|(cat, _, _), _| *cat != category);
         self.activities.lock().remove(&category);
     }
@@ -113,7 +133,18 @@ impl Runtime {
             if !matches!(mode, AffinityMode::Session | AffinityMode::Cache) { state.binding = None; }
         }
         state.touched = Instant::now();
-        Some(Lease { session: session.into(), turn: turn.into(), generation: state.generation, category, ticket: self.next(), failed: Arc::new(AtomicBool::new(false)), upstream: None })
+        Some(Lease { session: session.into(), turn: turn.into(), generation: state.generation, category, ticket: self.next(), failed: Arc::new(AtomicBool::new(false)), upstream: None, durable: None, cache_profiles: BTreeMap::new() })
+    }
+    pub fn restore_cache(&self, lease: &Lease) {
+        let Some(fingerprint) = &lease.durable else { return; };
+        let mut sessions = self.sessions.lock();
+        let Some(state) = sessions.get_mut(&(lease.category, lease.session.clone())) else { return; };
+        if state.binding.is_some() || state.generation != lease.generation { return; }
+        let Some(warm) = self.insights.restore(&lease.session, lease.category, fingerprint) else { return; };
+        let left = warm.expires.saturating_sub(super::insights::now_ms());
+        if !(1..=86_400_000).contains(&left) { return; }
+        state.binding = Some(Binding { key_id: warm.key, real_model: warm.model, ticket: 0,
+            cache_tokens: warm.tokens, cache_until: Some(Instant::now() + Duration::from_millis(left as u64)) });
     }
     pub fn state(&self, lease: &Lease) -> Option<TurnState> {
         self.sessions.lock().get(&(lease.category, lease.session.clone()))
@@ -132,6 +163,7 @@ impl Runtime {
                 && state.binding.as_ref().is_none_or(|b| b.ticket <= lease.ticket) {
                 if lease.failed.load(Ordering::Acquire) { return; }
                 state.previous_model = state.model.clone();
+                if lease.durable.is_some() { self.insights.remember(&lease.session, None); }
                 state.binding = Some(Binding { key_id: key_id.into(), real_model: real_model.into(), ticket: lease.ticket, cache_tokens: 0, cache_until: None });
             }
         }
@@ -144,8 +176,18 @@ impl Runtime {
         if state.generation != lease.generation || state.turn != lease.turn || binding.ticket != lease.ticket || lease.failed.load(Ordering::Acquire) {
             return;
         }
+        let profile = lease.cache_profiles.get(&binding.key_id);
+        let cache_tokens = if cache_tokens == 0 && profile.is_some_and(|item| item.infer_write) { usage.input } else { cache_tokens };
+        let ttl = profile.filter(|item| item.cache_minutes > 0).map_or(CACHE_AFFINITY_COLD_TTL,
+            |item| Duration::from_secs(u64::from(item.cache_minutes) * 60));
         binding.cache_tokens = cache_tokens;
-        binding.cache_until = (cache_tokens >= CACHE_AFFINITY_MIN_TOKENS).then(|| Instant::now() + CACHE_AFFINITY_COLD_TTL);
+        binding.cache_until = (cache_tokens >= CACHE_AFFINITY_MIN_TOKENS).then(|| Instant::now() + ttl);
+        if let Some(fingerprint) = &lease.durable {
+            self.insights.remember(&lease.session, binding.cache_until.filter(|_| binding.real_model.len() <= 512).map(|_| super::insights::Warm {
+                category: lease.category, key: binding.key_id.clone(), model: binding.real_model.clone(), fingerprint: fingerprint.clone(),
+                tokens: cache_tokens, expires: super::insights::now_ms() + ttl.as_millis() as i64,
+            }));
+        }
     }
     pub fn cache_binding_is_warm(&self, lease: &Lease) -> bool {
         self.sessions.lock().get(&(lease.category, lease.session.clone()))
@@ -159,6 +201,7 @@ impl Runtime {
         if let Some(state) = self.sessions.lock().get_mut(&(lease.category, lease.session.clone())) {
             if state.generation == lease.generation && state.binding.as_ref().is_some_and(|b| b.ticket == lease.ticket) {
                 state.binding = None;
+                if lease.durable.is_some() { self.insights.remember(&lease.session, None); }
             }
         }
     }
@@ -167,6 +210,7 @@ impl Runtime {
             if state.generation == lease.generation && state.turn == lease.turn
                 && state.binding.as_ref().is_some_and(|b| b.key_id == key_id && b.ticket <= lease.ticket) {
                 state.binding = None;
+                if lease.durable.is_some() { self.insights.remember(&lease.session, None); }
             }
         }
     }

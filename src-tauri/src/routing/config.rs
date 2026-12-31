@@ -19,6 +19,31 @@ impl Default for RoutingConfig {
     fn default() -> Self { Self::Known(Box::default()) }
 }
 impl RoutingConfig {
+    pub fn key_changed(&mut self, previous: &ProviderKey, next: &ProviderKey) {
+        if previous.category_id != next.category_id { return self.forget_key(&previous.id); }
+        if previous.protocol == next.protocol { return; }
+        let Self::Known(settings) = self else { return; };
+        if settings.version != 1 { return; }
+        if let Some(profile) = settings.categories.get_mut(&next.category_id).and_then(|policy| policy.advanced.profiles.get_mut(&next.id)).filter(|profile| profile.gemini) {
+            profile.gemini = false;
+            settings.revision = settings.revision.saturating_add(1);
+        }
+    }
+
+    pub fn forget_key(&mut self, id: &str) {
+        let Self::Known(settings) = self else { return; };
+        if settings.version != 1 { return; }
+        let mut changed = false;
+        for policy in settings.categories.values_mut() {
+            changed |= policy.advanced.profiles.remove(id).is_some();
+            let rules = &mut policy.advanced.extensions;
+            let count = rules.len();
+            rules.retain(|rule| rule.key_id != id);
+            changed |= count != rules.len();
+        }
+        if changed { settings.revision = settings.revision.saturating_add(1); }
+    }
+
     pub fn settings(&self) -> AppResult<&Settings> {
         match self {
             Self::Known(settings) if settings.version == 1 => Ok(settings),
@@ -70,6 +95,8 @@ impl Default for PrivacyConfig {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct CategoryPolicy {
+    #[serde(skip_serializing_if = "super::dispatch::Options::is_default")]
+    pub advanced: super::dispatch::Options,
     pub affinity: AffinityMode,
     pub privacy: PrivacyConfig,
     pub groups: Vec<RouteGroup>,
@@ -131,6 +158,7 @@ pub fn valid_effort(value: &str) -> bool {
 
 impl CategoryPolicy {
     pub fn validate(&self) -> AppResult<()> {
+        self.advanced.validate()?;
         let p = &self.privacy;
         if self.groups.len() > MAX_GROUPS || p.term_count > 100
             || p.terms_secret.as_ref().is_some_and(|s| !s.starts_with(TERMS_PREFIX) || s.len() > 100)

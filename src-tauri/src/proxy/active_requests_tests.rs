@@ -162,7 +162,7 @@ async fn sse_errors_redact_provider_credentials_before_downstream_and_event_logs
         let guard = begin(&store, "stream-redaction");
         let response = bounded(reqwest::Client::builder().no_proxy().build().unwrap().get(&upstream.url).send()).await.unwrap();
         let response = super::super::streaming::response(response, bounded(concurrency::acquire(&id)).await,
-            &store, CategoryType::ClaudeCli, &key, secret, "model", "model", upstream_protocol, None, None, guard.control()).unwrap();
+            &store, CategoryType::ClaudeCli, &key, secret, "model", "model", upstream_protocol, None, None, None, Default::default(), guard.control()).unwrap();
         upstream.release.notify_one();
         let bytes = bounded(response.into_body().collect()).await.unwrap().to_bytes();
         assert!(!String::from_utf8_lossy(&bytes).contains(secret));
@@ -320,11 +320,14 @@ async fn proxy(store: Arc<Store>) -> Proxy {
     let gate_key = uuid::Uuid::new_v4().to_string();
     let task = tokio::spawn(async move {
         loop {
-            let Ok((socket, _)) = listener.accept().await else { break; };
+            let Ok((socket, peer)) = listener.accept().await else { break; };
             let store = store.clone();
             let gate_key = gate_key.clone();
             tokio::spawn(async move {
-                let service = service_fn(move |req: Request<Incoming>| super::super::handle_request(store.clone(), CategoryType::ClaudeCli, gate_key.clone(), req));
+                let service = service_fn(move |mut req: Request<Incoming>| {
+                    req.extensions_mut().insert(crate::store::routing::identity::VerifiedPeer(peer.ip()));
+                    super::super::handle_request(store.clone(), CategoryType::ClaudeCli, gate_key.clone(), req)
+                });
                 let _ = crate::http_ingress::http1().serve_connection(TokioIo::new(socket), service).await;
             });
         }
@@ -340,6 +343,7 @@ fn add_key(s: &Arc<Store>, url: &str, protocol: Protocol, priority: i32) -> Stri
 }
 fn send(url: &str, stream: bool) -> impl Future<Output=reqwest::Result<reqwest::Response>> {
     reqwest::Client::builder().no_proxy().build().unwrap().post(format!("{url}/v1/messages"))
+        .header("x-synaroute-session-id", "active-test")
         .json(&json!({"model":"m","max_tokens":64,"stream":stream,"messages":[{"role":"user","content":"test"}]})).send()
 }
 async fn active_row(s: &Arc<Store>) -> Snapshot {
@@ -412,6 +416,9 @@ async fn live_stream_stop_preserves_usage_and_never_touches_health() {
     for (protocol, start) in [(Protocol::Anthropic, ANTHROPIC_START), (Protocol::OpenaiChat, CHAT_START)] {
         let s = store(); let upstream = mock(Some(start), None, true, false).await;
         let id = add_key(&s, &upstream.url, protocol, 0);
+        let mut policy = crate::store::routing::config::CategoryPolicy::default();
+        policy.advanced.sessions = true;
+        crate::store::routing::save_policy(&s, CategoryType::ClaudeCli, policy, None, 0).unwrap();
         // Preexisting failures must neither increase nor decay on an operator stop.
         crate::health::record_live_failure(&s, &id);
         let h_before = s.get_key(&id).unwrap().health;
@@ -437,6 +444,14 @@ async fn live_stream_stop_preserves_usage_and_never_touches_health() {
         assert!(!crate::health::quota_window::active(&id));
         let usage: u64 = s.list_events(CategoryType::ClaudeCli).iter().filter_map(|e| e.usage).map(|u| u.input).sum();
         assert_eq!(usage, 7, "received usage must be settled exactly once on cancellation");
+        s.flush_usage_if_dirty();
+        let path = std::path::PathBuf::from(s.config_path_display()).with_file_name("routing-insights.json");
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let bill = &data["report"]["rows"][0];
+        assert_eq!(bill["cancelled"], 1);
+        assert_eq!(bill["interrupted"], 0);
+        assert_eq!(bill["missing"], 0);
+        assert_eq!(bill["usage"]["input"], 7);
     }
 }
 
@@ -497,7 +512,7 @@ async fn operator_stop_preserves_existing_binding_even_after_an_error_event() {
     let guard = begin(&s, "binding-request"); let control = guard.control();
     let response = bounded(reqwest::Client::builder().no_proxy().build().unwrap().post(&upstream.url).send()).await.unwrap();
     let response = super::super::streaming::response(response, bounded(concurrency::acquire(&id)).await,
-        &s, CategoryType::ClaudeCli, &key, "", "m", "m", Protocol::Anthropic, None, Some(lease.clone()), control).unwrap();
+        &s, CategoryType::ClaudeCli, &key, "", "m", "m", Protocol::Anthropic, None, None, Some(lease.clone()), Default::default(), control).unwrap();
     let mut downstream = relay(response, guard, Protocol::Anthropic).into_body();
     assert!(bounded(downstream.frame()).await.unwrap().unwrap().is_data());
     s.active_requests.stop(CategoryType::ClaudeCli, "binding-request");
@@ -518,7 +533,7 @@ async fn completed_translation_releases_permit_before_final_frame_is_consumed() 
     let response = bounded(reqwest::Client::builder().no_proxy().build().unwrap().post(&upstream.url).send()).await.unwrap();
     let translator = crate::upstream::SseTranslator::new(crate::upstream::sse_direction(Protocol::OpenaiChat, Protocol::Anthropic).unwrap());
     let mut body = super::super::streaming::response(response, bounded(concurrency::acquire(&id)).await,
-        &s, CategoryType::ClaudeCli, &key, "", "m", "m", Protocol::OpenaiChat, Some(translator), None, guard.control()).unwrap().into_body();
+        &s, CategoryType::ClaudeCli, &key, "", "m", "m", Protocol::OpenaiChat, Some(translator), None, None, Default::default(), guard.control()).unwrap().into_body();
     upstream.release.notify_one();
     // Consume until the generated terminal frame; retain the body without polling its EOF.
     loop {
@@ -548,7 +563,7 @@ async fn clean_eof_without_terminal_and_named_errors_fail_health_on_raw_and_tran
                 let translator = crate::upstream::sse_direction(downstream, upstream_protocol).map(crate::upstream::SseTranslator::new);
                 let response = bounded(reqwest::Client::builder().no_proxy().build().unwrap().get(&upstream.url).send()).await.unwrap();
                 let response = super::super::streaming::response(response, bounded(concurrency::acquire(&key_id)).await,
-                    &store, CategoryType::ClaudeCli, &key, "", "model", "model", downstream, translator, None, control.clone()).unwrap();
+                    &store, CategoryType::ClaudeCli, &key, "", "model", "model", downstream, translator, None, None, Default::default(), control.clone()).unwrap();
                 upstream.release.notify_one();
                 let bytes = bounded(response.into_body().collect()).await.unwrap().to_bytes();
                 let text = String::from_utf8_lossy(&bytes);

@@ -83,7 +83,7 @@ pub(in crate::tools) struct Assembled {
 /// `rel_path` 已由调用方做过路径遏制（`resolve_in_home`）；本函数为祖先**再做一次**
 /// —— `history_base.thread_id` 来自文件内容，也就是我们不控制的数据。
 pub(in crate::tools) fn assemble(home: &Path, path: &Path) -> Result<Assembled, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("读取失败：{e}"))?;
+    let text = files::read_to_string(path).map_err(|e| format!("读取失败：{e}"))?;
     let mut it = text.lines();
     let first_line = it.next().unwrap_or_default().to_string();
     let own: Vec<String> = it.map(str::to_string).collect();
@@ -161,7 +161,7 @@ fn collect_ancestors(
     // （`ordinal < end_ordinal_exclusive`），而 rollout 可以到几十 MB（`codex_session_fs.rs`
     // 与 `codex_session_view.rs` 都为同一个理由设了上限 / 用流式）。分叉点靠前时，
     // 整份读入等于为了 50 行去加载几十 MB。
-    let file = std::fs::File::open(&parent)
+    let file = files::open_rollout(&parent)
         .map_err(|e| format!("读不了上一段对话的记录（thread {}）：{e}", short(base.thread_id)))?;
     let mut reader = std::io::BufReader::new(file);
     let mut first = String::new();

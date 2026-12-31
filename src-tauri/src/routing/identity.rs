@@ -8,6 +8,7 @@ pub struct VerifiedPeer(pub IpAddr);
 
 #[derive(Clone, Default)]
 pub struct Hints {
+    pub before_masking: Option<(String, String)>,
     peer: Option<IpAddr>,
     explicit: Option<String>,
     branch: Option<String>,
@@ -27,8 +28,22 @@ fn header(headers: &HeaderMap, key: &str) -> Option<String> {
 }
 
 impl Hints {
+    pub fn local(&self) -> bool { self.peer.is_some_and(|peer| peer.is_loopback()) }
+    pub(crate) fn tool_scope(&self, body: &Value, category: CategoryType, protocol: Protocol) -> Option<String> {
+        let peer = self.peer?.to_canonical();
+        let session = client_session(self, body, category);
+        let anonymous = if session.is_none() {
+            let messages = if protocol == Protocol::OpenaiResponses { &body["input"] } else { &body["messages"] };
+            let first = messages.as_str().map(str::to_owned).or_else(|| messages.as_array()?.iter()
+                .filter(|message| message["role"] == "user").find_map(|message| user_text(&message["content"])));
+            first.map(|text| super::hash_bytes(text.as_bytes()))
+        } else { None };
+        let scope = (category, protocol, peer, &self.branch, session, anonymous);
+        Some(super::hash_bytes(&serde_json::to_vec(&scope).ok()?))
+    }
     pub fn from_request<B>(req: &Request<B>) -> Self {
         Self {
+            before_masking: None,
             peer: req.extensions().get::<VerifiedPeer>().map(|p| p.0),
             explicit: header(req.headers(), "x-synaroute-session-id"),
             branch: header(req.headers(), "x-synaroute-branch-id"),
@@ -65,22 +80,26 @@ fn ignored_input(text: &str) -> bool {
 }
 
 fn protocol_name(protocol: Protocol) -> &'static str {
-    match protocol { Protocol::Anthropic => "anthropic", Protocol::OpenaiChat => "chat", Protocol::OpenaiResponses => "responses" }
+    match protocol { Protocol::Anthropic => "anthropic", Protocol::Gemini => "gemini", Protocol::OpenaiChat => "chat", Protocol::OpenaiResponses => "responses" }
 }
 
-pub fn identify(hints: &Hints, body: &Value, category: CategoryType, protocol: Protocol) -> Option<Identity> {
-    let peer = hints.peer?;
+fn client_session(hints: &Hints, body: &Value, category: CategoryType) -> Option<(String, &'static str)> {
     let metadata = body.get("metadata").and_then(|m| m.get("user_id")).and_then(Value::as_str)
         .and_then(|s| (s.len() <= 4096).then_some(s))
         .and_then(|s| serde_json::from_str::<Value>(s).ok());
-    let (id, source) = if let Some(id) = hints.explicit.clone() { (id, "explicit") }
+    Some(if let Some(id) = hints.explicit.clone() { (id, "explicit") }
     else if category == CategoryType::Codex { (hints.codex.clone()?, "native") }
     else if category.explicit_config() { return None; }
     else {
         let payload_id = metadata.as_ref().and_then(|m| m["session_id"].as_str()).and_then(identifier);
         if let (Some(a), Some(b)) = (&hints.claude, &payload_id) { if a != b { return None; } }
         (hints.claude.clone().or(payload_id)?, "native")
-    };
+    })
+}
+
+pub fn identify(hints: &Hints, body: &Value, category: CategoryType, protocol: Protocol) -> Option<Identity> {
+    let peer = hints.peer?;
+    let (id, source) = client_session(hints, body, category)?;
     let owned;
     let messages = if let Some(messages) = body["messages"].as_array() { messages }
         else if let Some(input) = body["input"].as_array() { input }
@@ -113,6 +132,7 @@ pub fn identify(hints: &Hints, body: &Value, category: CategoryType, protocol: P
     } else { super::hash_bytes(&serde_json::to_vec(&(user_count, latest.as_ref()?.1)).ok()?) };
     let new_turn = latest.as_ref().is_some_and(|(index, _, _)| index + 1 == messages.len());
     let prompt = latest.map(|(_, _, prompt)| prompt).filter(|prompt| !prompt.trim().is_empty() && prompt.len() <= 24_000);
+    let (session, turn) = hints.before_masking.clone().unwrap_or((session, turn));
     Some(Identity { session, turn, position: user_count, new_turn, prompt, source })
 }
 

@@ -7,19 +7,13 @@ export type { CategoryType, Lang };
 export type * from "./lib/skillsTypes";
 
 /** 上游协议 */
-export type Protocol = "anthropic" | "openai_chat" | "openai_responses";
+export type Protocol = "anthropic" | "openai_chat" | "openai_responses" | "gemini";
 
 /** 协议的展示名（UI 徽标/卡片用）。 */
-export function protocolLabel(p: Protocol): string {
-  switch (p) {
-    case "anthropic":
-      return "Anthropic";
-    case "openai_chat":
-      return "OpenAI Chat";
-    case "openai_responses":
-      return "OpenAI Responses";
-  }
-}
+export const PROTOCOL_LABEL: Record<Protocol, string> = {
+  gemini: "Gemini", anthropic: "Anthropic", openai_chat: "OpenAI Chat", openai_responses: "OpenAI Responses",
+};
+export function protocolLabel(protocol: Protocol): string { return PROTOCOL_LABEL[protocol]; }
 
 /** 厂商预设模型条目（取自 cc-switch 的 modelCatalog）：上游不暴露模型接口时供一键导入 */
 export interface PresetModel {

@@ -9,7 +9,7 @@ pub struct Snapshot {
     identities: BTreeMap<String, String>,
 }
 
-fn identity(key: &ProviderKey, secret: Option<&str>) -> String {
+pub(crate) fn identity(key: &ProviderKey, secret: Option<&str>) -> String {
     let bytes = Zeroizing::new(serde_json::to_vec(&(
         &key.id, &key.base_url, key.protocol, crate::proxy::custom_headers::headers_for(key), secret,
     )).expect("upstream identity is serializable"));
@@ -32,6 +32,9 @@ impl Snapshot {
 
     pub fn fingerprint(&self, config: &str) -> String {
         super::hash_bytes(&serde_json::to_vec(&(config, self.revision, &self.identities)).expect("routing identity is serializable"))
+    }
+    pub fn durable(&self, config: &str) -> String {
+        super::hash_bytes(&serde_json::to_vec(&(config, &self.identities)).expect("routing identity is serializable"))
     }
 }
 

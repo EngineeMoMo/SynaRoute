@@ -106,12 +106,28 @@ fn rewrite_line(line: &str, mapping: &HashMap<String, String>) -> Result<String,
 }
 
 pub(super) fn analyze(path: &Path) -> Result<Analysis, String> {
-    let source = File::open(path).map_err(|error| format!("无法读取会话：{error}"))?;
+    let source = files::open_rollout(path).map_err(|error| format!("无法读取会话：{error}"))?;
     analyze_reader(&mut BufReader::new(source))
 }
 
 pub(super) fn apply(path: &Path, backup: &Path, expected: &Analysis) -> Result<usize, String> {
     if expected.mapping.is_empty() { return Ok(0); }
+    if files::compressed(path) {
+        if let Some(parent) = backup.parent() { fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
+        let mut saved = OpenOptions::new().write(true).create_new(true).open(backup).map_err(|error| error.to_string())?;
+        let mut original = File::open(path).map_err(|error| error.to_string())?;
+        std::io::copy(&mut original, &mut saved).and_then(|_| saved.sync_all()).map_err(|error| error.to_string())?;
+        files::rewrite_checked(path, |mut reader, output| {
+            let mut digest = Sha256::new();
+            while let Some(line) = read_line(&mut reader).map_err(std::io::Error::other)? {
+                digest.update(line.as_bytes());
+                output.write_all(rewrite_line(&line, &expected.mapping).map_err(std::io::Error::other)?.as_bytes())?;
+            }
+            if format!("{:x}", digest.finalize()) != expected.digest { return Err(std::io::Error::other("会话内容已变化")); }
+            Ok(())
+        }, &mut || Ok(())).map_err(|error| error.to_string())?;
+        return Ok(expected.mapping.len());
+    }
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]

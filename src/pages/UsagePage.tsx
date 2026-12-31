@@ -12,6 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Metric } from "@/components/ui/Metric";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SessionBills } from "@/components/routing/SessionBills";
 import { Section } from "@/components/ui/Section";
 
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -250,6 +251,7 @@ export function UsagePage() {
       />
 
       <div className="sr-page-body space-y-6">
+        <SessionBills keys={rows ?? []} />
         {(error || notice || overBudgetKeys.length > 0) && (
           <div className="space-y-2">
             {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}

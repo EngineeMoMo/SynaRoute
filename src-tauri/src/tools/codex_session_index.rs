@@ -53,7 +53,7 @@ pub(super) fn snapshot(home: &Path) -> Snapshot {
             let Ok(kind) = entry.file_type() else { snapshot.2 += 1; continue; };
             let path = entry.path();
             if kind.is_dir() { walk(&path, depth + 1, archived, snapshot); }
-            else if kind.is_file() && entry.file_name().to_string_lossy().starts_with("rollout-") && path.extension().is_some_and(|extension| extension == "jsonl") {
+            else if kind.is_file() && super::files::is_rollout(&entry.file_name().to_string_lossy()) {
                 let Ok(metadata) = entry.metadata() else { snapshot.2 += 1; continue; };
                 snapshot.0.push((path.clone(), archived));
                 snapshot.1.push(Stamp { path, length: metadata.len(), modified: metadata.modified().ok(), created: metadata.created().ok() });

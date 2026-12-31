@@ -1,6 +1,23 @@
 use serde_json::Value;
 use std::ops::{Deref, DerefMut};
 
+pub(super) fn trace(payload: &Value) -> String {
+    let mut sanitized;
+    let signed = payload["contents"].as_array().into_iter().flatten()
+        .flat_map(|message| message["parts"].as_array().into_iter().flatten())
+        .any(|part| part.get("thoughtSignature").is_some());
+    let body = if signed {
+        sanitized = payload.clone();
+        for message in sanitized["contents"].as_array_mut().into_iter().flatten() {
+            for part in message.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Some(signature) = part.get_mut("thoughtSignature") { *signature = Value::String("***".into()); }
+            }
+        }
+        &sanitized
+    } else { payload };
+    serde_json::to_string_pretty(body).unwrap_or_else(|_| body.to_string())
+}
+
 pub(super) enum AttemptBody<'request> {
     Borrowed { value: &'request mut Value, saved: Vec<(&'static str, Option<Value>)> },
     Owned(Value),

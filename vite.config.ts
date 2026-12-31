@@ -26,6 +26,7 @@ export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       output: {
+        manualChunks: { react: ["react", "react-dom"] },
         // 每次构建注入唯一构建号,使产物 chunk 文件名每次都不同——从物理上杜绝
         // WebView2/浏览器按文件名命中旧缓存导致「重开加载旧界面(Key 数陈旧)」。
         // 浏览器缓存按 URL 命中,文件名每次唯一则用户机器缓存里绝无此名,必加载最新前端。

@@ -218,7 +218,7 @@ fn stopped_frame(protocol: Protocol, sse: bool) -> std::io::Result<Frame<Bytes>>
     let error = json!({"type":"request_cancelled", "code":"request_cancelled", "message":STOP_MESSAGE});
     let (event, payload) = match protocol {
         Protocol::Anthropic => ("event: error\n", json!({"type":"error","error":error})),
-        Protocol::OpenaiChat => ("", json!({"error":error})),
+        Protocol::OpenaiChat | Protocol::Gemini => ("", json!({"error":error})),
         Protocol::OpenaiResponses => ("event: response.failed\n", json!({"type":"response.failed","response":{"object":"response","status":"failed","error":error}})),
     };
     Ok(Frame::data(Bytes::from(format!("{event}data: {payload}\n\n"))))

@@ -316,7 +316,7 @@ struct Signals {
 fn probe(down: Protocol, raw: &str) -> Signals {
     let has = |pat: &str| raw.contains(pat);
     match down {
-        Protocol::OpenaiChat => Signals {
+        Protocol::OpenaiChat | Protocol::Gemini => Signals {
             text: has(r#""content":""#) && !has(r#""content":"""#),
             reasoning: has("reasoning_content"),
             tool: has("tool_calls"),

@@ -524,7 +524,7 @@ pub fn output_budget(
 ) -> Result<Option<u32>, String> {
     match key.protocol {
         // 可选字段 → 不发，由上游自己决定自然长度。
-        Protocol::OpenaiChat | Protocol::OpenaiResponses => Ok(None),
+        Protocol::OpenaiChat | Protocol::Gemini | Protocol::OpenaiResponses => Ok(None),
         Protocol::Anthropic => anthropic_required_max_tokens(
             model,
             key.context_window_of_real(model),

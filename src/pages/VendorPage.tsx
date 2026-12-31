@@ -161,6 +161,7 @@ export function VendorPage() {
               >
                 <option value="anthropic">Anthropic</option>
                 <option value="openai_chat">OpenAI Chat</option>
+                <option value="gemini">Gemini</option>
                 <option value="openai_responses">OpenAI Responses</option>
               </select>
             </Field>

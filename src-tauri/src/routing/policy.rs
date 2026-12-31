@@ -5,7 +5,11 @@ use serde_json::Value;
 use std::{sync::Arc, time::Instant};
 
 #[derive(Clone, Default)]
-pub struct Decision { pub model: String, pub lease: Option<Lease>, pub keep_key: bool, affinity: AffinityMode, continuation: Option<super::runtime::Binding> }
+pub struct Decision {
+    pub model: String, pub lease: Option<Lease>, pub keep_key: bool,
+    pub meter: super::dispatch::Meter,
+    affinity: AffinityMode, continuation: Option<super::runtime::Binding>,
+}
 
 fn reject(status: StatusCode, message: &str) -> Box<Response<ResBody>> {
     let mut response = Response::new(crate::proxy::full_body(bytes::Bytes::from(serde_json::json!({"type":"error","error":{"type":"routing_policy_error","message":message}}).to_string())));
@@ -23,16 +27,28 @@ pub async fn prepare(store: &Arc<Store>, category: CategoryType, body: &Value, p
     let settings = super::settings(store).map_err(|_| reject(StatusCode::SERVICE_UNAVAILABLE, "路由策略无法加载，请打开 SynaRoute 检查配置；请求未发送"))?;
     let policy = settings.categories.get(&category).cloned().unwrap_or_default();
     let automatic = super::config::is_auto_id(baseline);
-    if policy.affinity == AffinityMode::Off && policy.privacy.mode == PrivacyMode::Off && !automatic {
-        return Ok(Decision { model:baseline.into(), lease:None, keep_key:false, affinity:AffinityMode::Off, continuation:None });
+    if policy.affinity == AffinityMode::Off && policy.privacy.mode == PrivacyMode::Off && !automatic && policy.advanced.is_default() {
+        return Ok(Decision { model:baseline.into(), ..Default::default() });
     }
-    privacy::enforce(store, category, body, protocol, &policy.privacy)
-        .map_err(|_| reject(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容防护已拦截请求或无法完成检查，未发送给任何模型；请到 SynaRoute 路由策略查看状态"))?;
+    if policy.privacy.mode != PrivacyMode::Off {
+        privacy::enforce(store, category, body, protocol, &policy.privacy)
+            .map_err(|_| reject(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容防护已拦截请求或无法完成检查，未发送给任何模型；请到 SynaRoute 路由策略查看状态"))?;
+    }
     let identity = identity::identify(hints, body, category, protocol);
+    let meter = super::dispatch::Meter {
+        project: if policy.advanced.sessions { store.routing_runtime.library.project_tag() } else { None },
+        session: identity.as_ref().filter(|_| policy.advanced.sessions).map(|id| id.session.clone()),
+        turn: identity.as_ref().map(|id| format!("{}:{}", id.session, id.turn)),
+        options: policy.advanced, ..Default::default()
+    };
+    if policy.affinity == AffinityMode::Off && !automatic && policy.privacy.mode == PrivacyMode::Off {
+        return Ok(Decision { model: baseline.into(), meter, ..Default::default() });
+    }
     let keys = store.enabled_keys_sorted(category);
     let upstream = super::upstream_identity::Snapshot::capture(store, category, &keys)
         .map_err(|_| reject(StatusCode::SERVICE_UNAVAILABLE, "无法确认上游身份，请解锁密钥库并重试"))?;
-    let fingerprint = upstream.fingerprint(&catalog::fingerprint(&keys, store.get_settings().active_models.get(&category), settings.revision, baseline));
+    let config_hash = catalog::fingerprint(&keys, store.get_settings().active_models.get(&category), settings.revision, baseline);
+    let fingerprint = upstream.fingerprint(&config_hash);
     let previous = body.get("previous_response_id").filter(|value| !value.is_null());
     let continuation = if protocol == Protocol::OpenaiResponses {
         identity.as_ref().and_then(|identity| previous.and_then(Value::as_str)
@@ -45,7 +61,16 @@ pub async fn prepare(store: &Arc<Store>, category: CategoryType, body: &Value, p
         identity.as_ref().and_then(|id| store.routing_runtime.begin(category, &id.session, &id.turn,
             continuation.as_ref().map_or(id.position, |response| response.position.saturating_add(1)), &fingerprint, policy.affinity))
     } else { None };
-    if let Some(lease) = &mut lease { lease.upstream = Some(upstream); }
+    if let Some(lease) = &mut lease {
+        if policy.affinity == AffinityMode::Cache {
+            lease.cache_profiles = meter.options.profiles.clone();
+            if meter.options.persist_cache && previous.is_none() {
+                lease.durable = Some(upstream.durable(&config_hash));
+                store.routing_runtime.restore_cache(lease);
+            }
+        }
+        lease.upstream = Some(upstream);
+    }
     let (model, reason) = if automatic {
         let group = catalog::resolve_group(&policy.groups, baseline).ok_or_else(|| reject(StatusCode::NOT_FOUND, "自动路由入口已关闭或删除，请刷新客户端模型列表或选择真实模型"))?;
         if let Some(response) = &continuation {
@@ -74,15 +99,22 @@ pub async fn prepare(store: &Arc<Store>, category: CategoryType, body: &Value, p
         activity.identity = identity.as_ref().map(|id| id.source).unwrap_or("unidentified").into();
         activity.selection = reason.into(); activity.selected_model = Some(model.clone()); activity.kept_key = None;
     });
-    Ok(Decision { model, lease, keep_key: policy.affinity != AffinityMode::Off, affinity: policy.affinity, continuation: continuation.map(|response| response.binding) })
+    Ok(Decision { model, lease, meter, keep_key: policy.affinity != AffinityMode::Off, affinity: policy.affinity, continuation: continuation.map(|response| response.binding) })
 }
 
 impl Decision {
     pub fn rank(&self, store: &Store, candidates: &mut Vec<ProviderKey>) {
+        self.rank_inner(store, candidates);
+        if let Some(first) = candidates.first() {
+            self.meter.trace(store, first.category_id, &self.model, candidates, self.continuation.is_some());
+        }
+    }
+    fn rank_inner(&self, store: &Store, candidates: &mut Vec<ProviderKey>) {
         if let Some(binding) = &self.continuation {
             candidates.retain(|key| key.id == binding.key_id && key.resolve_model(&self.model) == binding.real_model);
             return;
         }
+        self.meter.rank(store, &self.model, candidates);
         if !self.keep_key { return; }
         let Some(lease) = &self.lease else { return; };
         if self.affinity == AffinityMode::Cache && !store.routing_runtime.cache_binding_is_warm(lease) { return; }
@@ -98,6 +130,7 @@ impl Decision {
         store.routing_runtime.update(lease.category, |activity| activity.kept_key = Some(binding.key_id));
     }
     pub fn served(&self, store: &Store, key: &ProviderKey, real: &str) {
+        self.meter.selected(store, key);
         if let Some(lease) = &self.lease { store.routing_runtime.served(lease, &key.id, real); }
     }
     pub fn observe_usage(&self, store: &Store, usage: Option<&crate::model::TokenUsage>) {
@@ -113,6 +146,7 @@ impl Decision {
         }
     }
     pub fn failed_candidate(&self, store: &Store, key: &ProviderKey) {
+        self.meter.failed(store, key);
         if let Some(lease) = &self.lease { store.routing_runtime.forget_key(lease, &key.id); }
     }
 }

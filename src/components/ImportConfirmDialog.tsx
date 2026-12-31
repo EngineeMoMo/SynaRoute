@@ -8,7 +8,7 @@ import { useT } from "@/lib/useT";
 import { ROUTING_CATEGORIES as CATEGORIES } from "@/lib/clientCategories";
 import { protocolLabel, type CategoryType, type Protocol } from "@/types";
 
-const PROTOCOLS: Protocol[] = ["anthropic", "openai_chat", "openai_responses"];
+const PROTOCOLS: Protocol[] = ["anthropic", "openai_chat", "openai_responses", "gemini"];
 
 /**
  * synaroute:// 深链接一键导入的确认框。

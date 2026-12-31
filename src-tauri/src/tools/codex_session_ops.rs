@@ -558,6 +558,45 @@ fn exports_dir() -> Result<std::path::PathBuf, String> {
     Ok(crate::store::data_dir::app_data_dir().map_err(|e| e.to_string())?.join("exports"))
 }
 
+#[tauri::command]
+pub async fn memory_source(rel_path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = super::super::codex_paths::codex_home().map_err(|error| error.to_string())?;
+        let path = resolve_in_home(&home, &rel_path).filter(|path| path.starts_with(home.join("sessions")) || path.starts_with(home.join("archived_sessions")))
+            .filter(|path| path.file_name().and_then(|name| name.to_str()).and_then(files::thread_id_from_filename).is_some())
+            .ok_or("请选择有效的会话文件")?;
+        crate::skills::files::check_ancestors(&path).map_err(|error| error.to_string())?;
+        let reader = std::io::BufReader::new(files::open_rollout(&path).map_err(|error| error.to_string())?);
+        extract_preferences(reader)
+    }).await.map_err(|error| error.to_string())?
+}
+
+fn extract_preferences(reader: impl std::io::BufRead) -> Result<Vec<String>, String> {
+    use crate::store::routing::{config::PrivacyConfig, detectors};
+    use std::io::BufRead;
+    let config = PrivacyConfig { emails: true, phones: true, ..Default::default() };
+    let mut results = Vec::new();
+    let pattern = regex::Regex::new(r"(?i)记住|偏好|约定|始终|不要|请用|必须|优先|默认|remember|prefer|always|never|convention|please use").map_err(|error| error.to_string())?;
+    for line in reader.take(32 * 1024 * 1024).lines() {
+        let line = line.map_err(|error| error.to_string())?;
+        if line.len() > 256_000 { continue; }
+        let Ok(record) = serde_json::from_str::<Value>(&line) else { continue; };
+        let payload = &record["payload"];
+        if record["type"] != "response_item" || payload["role"] != "user" || payload["type"] != "message" { continue; }
+        let text = collect_text(payload.get("content"));
+        if !matches!(classify_user_text("user", text.trim()), UserText::Real) { continue; }
+        let mut code = false;
+        for sentence in text.lines().map(str::trim) {
+            if sentence.starts_with("```") || sentence.starts_with("~~~") { code = !code; continue; }
+            if code || sentence.len() > 960 || !pattern.is_match(sentence) { continue; }
+            let scan = detectors::scan(sentence, &config, &[]);
+            if !scan.limited && scan.findings.is_empty() { results.push(sentence.to_owned()); }
+            if results.len() >= 24 { return Ok(results); }
+        }
+    }
+    Ok(results)
+}
+
 /// 在系统文件管理器里打开导出目录，返回打开的绝对路径（供 UI 回显）。
 ///
 /// 🔴 **必须由 Rust 端打开**，理由与 `open_log_dir` 逐字相同：shell 插件对**来自 JS** 的
@@ -580,6 +619,13 @@ pub async fn open_codex_exports_dir(app: tauri::AppHandle) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preference_candidates_only_use_explicit_non_sensitive_user_text() {
+        let rows = [("user", "请用中文回答"), ("assistant", "always hidden"), ("user", "prefer me@example.org"), ("user", "```\nalways code\n```")];
+        let raw = rows.map(|(role, content)| serde_json::json!({"type":"response_item","payload":{"type":"message","role":role,"content":content}}).to_string()).join("\n");
+        assert_eq!(extract_preferences(raw.as_bytes()).unwrap(), ["请用中文回答"]);
+    }
 
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

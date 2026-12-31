@@ -209,6 +209,7 @@ mod tests {
     fn ok_outcome(body: &str) -> ForwardOutcome {
         ForwardOutcome {
             bytes: Bytes::from(body.to_string()),
+            upstream_usage: None,
             url: "https://api.example.com/v1/messages".into(),
             real_model: "claude-opus-4-5".into(),
             request_body: String::new(),

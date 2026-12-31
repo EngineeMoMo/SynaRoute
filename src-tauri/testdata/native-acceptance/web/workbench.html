@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>SynaRoute workbench acceptance</title>
+<script>
+window.addEventListener("DOMContentLoaded", async () => {
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  const report = {};
+  const history = (action, name = "", scope = "", expected = "") => invoke("config_history", { action, name, scope, expected });
+  const library = (catalog = null) => invoke("agent_library", { catalog });
+  try {
+    const routes = await invoke("simulate_route", { category: "codex", model: "fixture", tokens: 42, sticky: null,
+      draft: { advanced: { extensions: [{ id: "prefer", keyId: "alternate", modelPrefix: "fi", effect: "prefer", enabled: true }] } } });
+    report.simulate = routes.saved[0].id === "native" && routes.draft[0].id === "alternate" && routes.latest === null;
+    const bill = await invoke("routing_insights", { clear: false, summary: false });
+    const summary = await invoke("routing_insights", { clear: false, summary: true });
+    report.bills = bill.rows.length === 1 && bill.rows[0].usage.input === 50 && bill.rows[0].unpriced === 1 && !summary.rows.length;
+    const initial = await library();
+    const path = initial.workspaces[0].path;
+    await invoke("activate_workspace", { path, revision: initial.revision, token: null });
+    const active = await library();
+    report.project = active.activeProject === path;
+    active.entries.push({ id: "pref", kind: "memory", title: "Preference", markdown: "Use English", clients: ["codex"], project: path, archived: false, pinned: false });
+    active.servers.push({ name: "demo", url: "stdio", enabled: false, project: path, clients: [], tools: [], limits: { seconds: 8, parallel: 1, confirm: true } });
+    const saved = await library(active);
+    const [name] = await history("save");
+    saved.entries[0].markdown = "Use Chinese";
+    await library(saved);
+    const versions = await history("memory", "pref");
+    report.memory = versions.versions[0].content.markdown === "Use English";
+    const preview = await history("preview", name, "library");
+    await history("restore", name, "library", preview.token);
+    const restored = await library();
+    report.history = restored.entries[0].markdown === "Use English" && !preview.after.servers;
+    report.mcp = restored.servers[0].limits.confirm && Object.keys(await invoke("agent_service_stats")).length === 0;
+  } catch (error) { report.error = String(error); }
+  await invoke("probe_done", { report });
+});
+</script>

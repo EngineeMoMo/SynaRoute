@@ -51,7 +51,7 @@ pub async fn text_completion(
             }
             // 大脑聚合成员探测走 Chat Completions；Responses 上游此处也用 Chat 形态发最小请求
             // （聚合成员探测为尽力而为，非主转发路径）。
-            Protocol::OpenaiChat | Protocol::OpenaiResponses => {
+            Protocol::OpenaiChat | Protocol::Gemini | Protocol::OpenaiResponses => {
                 openai_chat(&client, key, secret, model, prompt, max_tokens, request_timeout).await
             }
         };
@@ -248,6 +248,7 @@ async fn openai_chat(
         payload["max_tokens"] = json!(n);
     }
     crate::store::decision::apply_effort(key, model, &mut payload);
+    let url = crate::proxy::gemini::prepare(key, model, &mut payload, url)?;
     let mut req = client.post(&url).json(&payload).timeout(request_timeout);
     req = apply_auth(req, key, secret);
     req = apply_client_identity(req, key.protocol);
@@ -265,8 +266,8 @@ async fn openai_chat(
             retry_after,
         ));
     }
+    let raw = crate::proxy::gemini::normalize_text(key, model, raw)?;
     record_usage_from_raw(&raw);
-    // 解析失败：状态码是 2xx，显式带上以免被当成「连接层失败」而白重试。
     let text = parse_openai_text(&raw).ok_or_else(|| {
         AppError::upstream_http(
             status.as_u16(),

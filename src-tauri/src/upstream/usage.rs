@@ -64,6 +64,20 @@ fn parse_usage_object(u: &Value) -> Option<TokenUsage> {
     (!usage.is_empty()).then_some(usage)
 }
 
+pub(crate) fn gemini_usage(metadata: &Value) -> Option<TokenUsage> {
+    let prompt = metadata["promptTokenCount"].as_u64();
+    let completion = metadata["candidatesTokenCount"].as_u64();
+    let thoughts = metadata["thoughtsTokenCount"].as_u64();
+    if prompt.is_none() && completion.is_none() && thoughts.is_none() { return None; }
+    let total = prompt.unwrap_or_default();
+    let cache_read = metadata["cachedContentTokenCount"].as_u64().unwrap_or_default().min(total);
+    Some(TokenUsage {
+        input: total - cache_read, cache_read,
+        output: completion.unwrap_or_default().saturating_add(thoughts.unwrap_or_default()),
+        cache_creation: 0,
+    })
+}
+
 /// 从上游响应体里提取 token 用量。
 ///
 /// 支持顶层 `usage`、Anthropic 的 `message.usage`，以及 OpenAI Responses 的
@@ -77,6 +91,7 @@ pub fn extract_usage(body: &Value) -> Option<TokenUsage> {
     .into_iter()
     .flatten()
     .find_map(parse_usage_object)
+    .or_else(|| gemini_usage(body.get("usageMetadata")?).filter(|amount| !amount.is_empty()))
 }
 
 /// 按字段取较大者合入累加器。

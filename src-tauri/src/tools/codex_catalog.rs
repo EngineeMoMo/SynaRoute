@@ -240,12 +240,10 @@ const DEFAULT_EFFORT: &str = "medium";
 /// ⚠️ 「在册」= [`owners_of`] 筛过的那一组（**认识该模型的 Key**），不是全池。
 /// 空列表仍返回 `false`（没有 Key 就没有依据）。
 fn effort_reaches_upstream(keys: &[&ProviderKey]) -> bool {
-    // 目前三种协议都送得到，故只剩「有没有 Key」这一条。**刻意保留这个函数与那张表** ——
-    // 日后若新增一种压根送不出 effort 的上游形态，这里是唯一该加分支的地方，
-    // 而不是回到「按 protocol 猜上游认不认」。
     !keys.is_empty()
         && keys.iter().all(|k| match k.protocol {
             Protocol::Anthropic | Protocol::OpenaiResponses | Protocol::OpenaiChat => true,
+            Protocol::Gemini => false,
         })
 }
 
@@ -750,7 +748,7 @@ pub(super) fn apply_note(models: &[String], keys: &[ProviderKey]) -> String {
         .count();
     let effort = if n_chat > 0 {
         format!(
-            "；推理强度档位已全部声明，但其中 {n_chat} 条 Key 走 Chat Completions 协议 ——\
+            "；其中 {n_chat} 条 Key 走 Chat Completions 协议 ——\
              档位在那些 Key 上是否生效取决于上游（部分供应商只有「思考开/关」、会忽略它）"
         )
     } else {
@@ -1083,7 +1081,7 @@ mod tests {
     /// Responses 原样透传、Chat 区间转换成顶层 `reasoning_effort`），故都声明。
     /// 上游认不认是上游的事 —— 详见 [`effort_reaches_upstream`] 的代价对比。
     #[test]
-    fn every_protocol_declares_all_four_levels() {
+    fn protocols_that_forward_effort_declare_all_four_levels() {
         let anth = key(Protocol::Anthropic, &[("m", None)]);
         let chat = key(Protocol::OpenaiChat, &[("m", None)]);
         let resp = key(Protocol::OpenaiResponses, &[("m", None)]);
@@ -1102,6 +1100,19 @@ mod tests {
             "混合池仍要声明 —— 原口径在这里返回空，那正是用户报的回退"
         );
         assert!(effort_levels_for("m", &[]).is_empty(), "没有 Key 就没有依据");
+    }
+
+    #[test]
+    fn gemini_hides_unsupported_effort_only_for_models_it_can_serve() {
+        let gemini = key(Protocol::Gemini, &[("gemini", None), ("shared", None)]);
+        let chat = key(Protocol::OpenaiChat, &[("chat", None), ("shared", None)]);
+        let keys = [gemini, chat];
+        for name in ["gemini", "shared"] {
+            let entry = one(&[name], &keys);
+            assert_eq!(entry["supported_reasoning_levels"], json!([]));
+            assert_eq!(entry["default_reasoning_level"], Value::Null);
+        }
+        assert_eq!(effort_levels_for("chat", &keys).len(), EFFORT_LEVELS.len());
     }
 
     /// 🔴 **`owners_of` 那一维没有变**：不服务该模型的 Key 不参与判定。
@@ -1182,10 +1193,6 @@ mod tests {
     }
 
     /// 无档位时 `default_reasoning_level` 必须是 `null`，不能留一个指向空列表的默认值。
-    ///
-    /// ⚠️ **夹具换过一次（2026-09-07）**：原先用一条 Chat Key 造「空档位」，而 Chat 现在也
-    /// 声明四档了（见 [`effort_reaches_upstream`] 的反转）。空档位如今**只有一个来源** ——
-    /// 压根没有 Key。判据本身没变，它守的是「两个字段必须同进同退」。
     #[test]
     fn no_levels_means_no_default_level() {
         let e = one(&["glm-4.6"], &[]);

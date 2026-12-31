@@ -8,6 +8,7 @@
 //!   worktree 功能时此文件才有路径。普通对话不落盘 cwd，检测不到属预期限制。）
 
 use crate::error::AppResult;
+use crate::tools::codex::codex_sessions::{is_rollout, read_rollout};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -117,7 +118,7 @@ fn latest_jsonl_in_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 fn extract_cwd_from_jsonl(path: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(path).ok()?;
+    let content = read_rollout(path).ok()?;
     // 从最后一行向前找，优先返回最近一次 cwd
     for line in content.lines().rev() {
         let line = line.trim();
@@ -251,9 +252,13 @@ fn scan_codex() -> Vec<RecentWorkdir> {
     let Some(root) = codex_sessions_dir() else {
         return vec![];
     };
+    scan_codex_at(&root)
+}
+
+fn scan_codex_at(root: &Path) -> Vec<RecentWorkdir> {
     // 结构：YYYY/MM/DD/rollout-*.jsonl
     let mut files: Vec<PathBuf> = vec![];
-    collect_jsonl_recursive(&root, &mut files, 4);
+    collect_jsonl_recursive(root, &mut files, 4);
 
     // 按 mtime 排序，只取最近 50 个 session（性能上界）
     files.sort_by_key(|p| std::cmp::Reverse(mtime_ms(p)));
@@ -282,10 +287,24 @@ fn collect_jsonl_recursive(dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
     };
     for e in entries.flatten() {
         let p = e.path();
-        if p.is_dir() {
+        let Ok(kind) = e.file_type() else { continue; };
+        if kind.is_dir() {
             collect_jsonl_recursive(&p, out, depth - 1);
-        } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl") {
+        } else if kind.is_file() && is_rollout(&e.file_name().to_string_lossy()) {
             out.push(p);
         }
     }
+}
+
+#[test]
+fn recent_codex_directories_include_compressed_rollouts_and_skip_bad_frames() {
+    let root = tempfile::tempdir().unwrap();
+    let day = root.path().join("2026/12/30");
+    std::fs::create_dir_all(&day).unwrap();
+    let content = b"{\"payload\":{\"cwd\":\"D:/first\"}}\n{\"payload\":{\"cwd\":\"D:/last\"}}\n";
+    std::fs::write(day.join("rollout-good.jsonl.zst"), zstd::encode_all(content.as_slice(), 1).unwrap()).unwrap();
+    std::fs::write(day.join("rollout-bad.jsonl.zst"), content).unwrap();
+    let recent = scan_codex_at(root.path());
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].path, normalize_path("D:/last"));
 }

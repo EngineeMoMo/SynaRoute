@@ -146,7 +146,7 @@ pub(crate) fn apply(
                 .active_models
                 .retain(|_, model| !crate::store::routing::config::is_auto_id(model));
         }
-        return validate_routing(Some(&config.routing));
+        return validate_merged(config);
     }
     if let Some(decisions) = &payload.decision {
         config.decision.extend(decisions.clone());
@@ -160,6 +160,19 @@ pub(crate) fn apply(
                     let current = local.categories.entry(*category).or_default();
                     current.affinity = policy.affinity;
                     current.privacy = policy.privacy.clone();
+                    if !policy.advanced.is_default() {
+                        let previous = &current.advanced;
+                        let mut next = policy.advanced.clone();
+                        for (id, profile) in &previous.profiles {
+                            next.profiles.entry(id.clone()).or_insert_with(|| profile.clone());
+                        }
+                        for rule in &previous.extensions {
+                            if !next.extensions.iter().any(|item| item.id == rule.id) {
+                                next.extensions.push(rule.clone());
+                            }
+                        }
+                        current.advanced = next;
+                    }
                     for group in &policy.groups {
                         if let Some(previous) = current
                             .groups
@@ -188,7 +201,18 @@ pub(crate) fn apply(
             _ => config.routing = incoming.clone(),
         }
     }
-    validate_routing(Some(&config.routing))
+    validate_merged(config)
+}
+
+fn validate_merged(config: &mut AppConfig) -> AppResult<()> {
+    crate::store::routing::history::migrate_gemini(config);
+    validate_routing(Some(&config.routing))?;
+    if let Ok(settings) = config.routing.settings() {
+        for (category, policy) in &settings.categories {
+            policy.advanced.validate_targets(&config.keys, *category)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn reset_runtime(store: &crate::store::Store) {

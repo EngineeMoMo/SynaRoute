@@ -1,7 +1,7 @@
 pub mod commands;
 mod doctor;
 pub mod export;
-mod files;
+pub(crate) mod files;
 mod link;
 mod manager;
 mod model;

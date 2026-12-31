@@ -95,6 +95,7 @@ pub use session::{
 };
 pub use endpoint::join_endpoint;
 pub use usage::{extract_usage, extract_usage_from_sse, with_usage, TokenUsage};
+pub(crate) use usage::gemini_usage;
 
 /// 上游给的 `tool_calls[].index` → 我们内部的槽位下标。**越界返回 `None`，调用方必须跳过。**
 ///
@@ -447,7 +448,8 @@ mod tests {
              成立的唯一依据。改成别的条件就得同时把那个 expect 换成真正的错误处理"
         );
         assert!(
-            prod.contains("let resp_meta = (downstream != key.protocol)"),
+            prod.contains("let resp_meta = (downstream != key.protocol.intermediate())")
+                && prod.contains("let same_protocol = downstream == key.protocol.intermediate();"),
             "resp_meta 必须由「跨协议」这同一个条件派生 —— 那是它那处 expect 的唯一依据"
         );
     }
@@ -567,7 +569,7 @@ data: [DONE]\n";
 
     #[test]
     fn protocol_capabilities_cover_all_variants() {
-        use crate::model::AuthScheme;
+        use crate::model::protocol::AuthScheme;
         // 全变体清单：加变体后这里会因为 ALL 长度断言失败而被发现
         let all = [Protocol::Anthropic, Protocol::OpenaiChat, Protocol::OpenaiResponses];
         assert_eq!(all.len(), 3, "新增 Protocol 变体后，请逐项确认下面各能力方法的取值");

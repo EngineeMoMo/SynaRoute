@@ -50,7 +50,7 @@ const MAX_DEPTH: usize = 6;
 /// （`base_instructions` 内嵌在里面），而 rollout 整体可以到几十 MB。
 pub(in crate::tools) fn read_first_line(path: &Path) -> io::Result<String> {
     let mut line = String::new();
-    BufReader::new(File::open(path)?).read_line(&mut line)?;
+    BufReader::new(open_rollout(path)?).read_line(&mut line)?;
     Ok(line)
 }
 
@@ -83,6 +83,10 @@ pub(in crate::tools) fn collect_rollouts_checked(home: &Path) -> (Vec<(PathBuf, 
     (out, failures)
 }
 
+pub(crate) fn is_rollout(name: &str) -> bool {
+    name.starts_with("rollout-") && (name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
+}
+
 fn walk(dir: &Path, depth: usize, archived: bool, out: &mut Vec<(PathBuf, bool)>, failures: &mut usize) {
     if depth > MAX_DEPTH {
         *failures += 1;
@@ -98,8 +102,7 @@ fn walk(dir: &Path, depth: usize, archived: bool, out: &mut Vec<(PathBuf, bool)>
         match entry.file_type() {
             Ok(t) if t.is_dir() => walk(&path, depth + 1, archived, out, failures),
             Ok(t) if t.is_file() => {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+                if is_rollout(&entry.file_name().to_string_lossy()) {
                     out.push((path, archived));
                 }
             }
@@ -191,6 +194,38 @@ pub(in crate::tools) struct RewriteInfo {
 const ENCRYPTED_MARK: &[u8] = b"encrypted_content";
 const SOURCE_CHANGED: &str = "会话在同步期间发生变化，未覆盖新内容，请重新同步";
 
+pub(super) fn compressed(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "zst")
+}
+
+struct Limited<R> { reader: R, left: usize }
+
+impl<R: Read> Read for Limited<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let size = buf.len().min(self.left + 1);
+        let count = self.reader.read(&mut buf[..size])?;
+        self.left = self.left.checked_sub(count).ok_or_else(|| io::Error::other("压缩会话解压后超过 256 MiB"))?;
+        Ok(count)
+    }
+}
+
+fn decode(path: &Path, source: File) -> io::Result<Box<dyn Read>> {
+    if !compressed(path) { return Ok(Box::new(source)); }
+    let mut reader = zstd::Decoder::new(source)?;
+    reader.window_log_max(27)?;
+    Ok(Box::new(Limited { reader, left: 256 * 1024 * 1024 }))
+}
+
+pub(super) fn open_rollout(path: &Path) -> io::Result<Box<dyn Read>> {
+    decode(path, File::open(path)?)
+}
+
+pub(crate) fn read_to_string(path: &Path) -> io::Result<String> {
+    let mut text = String::new();
+    open_rollout(path)?.read_to_string(&mut text)?;
+    Ok(text)
+}
+
 /// 一边读一边找 `encrypted_content`。**保留上一块尾部** `PAT.len()-1` 字节再拼着找，
 /// 否则标记恰好跨在两次 `read` 的边界上就会漏（那种漏是静默的：报告说「没有加密内容」）。
 struct Sniff<R> {
@@ -261,10 +296,16 @@ pub(super) fn rewrite_checked(
         }
         let source = options.open(path)?;
         let metadata = source.metadata()?;
-        let mut sniff = Sniff { inner: source, tail: Vec::new(), found: false, digest: Sha256::new() };
+        let mut sniff = Sniff { inner: decode(path, source)?, tail: Vec::new(), found: false, digest: Sha256::new() };
         let mut dst = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         let mut writer = io::BufWriter::new(&mut dst);
-        transform(&mut BufReader::new(&mut sniff), &mut writer)?;
+        if compressed(path) {
+            let mut encoder = zstd::Encoder::new(&mut writer, 3)?;
+            transform(&mut BufReader::new(&mut sniff), &mut encoder)?;
+            encoder.finish()?;
+        } else {
+            transform(&mut BufReader::new(&mut sniff), &mut writer)?;
+        }
         writer.flush()?;
         drop(writer);
         info.had_encrypted_content = sniff.found;
@@ -276,7 +317,7 @@ pub(super) fn rewrite_checked(
         dst.sync_all()?;
         drop(dst);
         before_replace()?;
-        let mut current = BufReader::new(File::open(path)?);
+        let mut current = BufReader::new(open_rollout(path)?);
         let mut current_digest = Sha256::new();
         loop {
             let buffer = current.fill_buf()?;
@@ -371,7 +412,7 @@ pub(in crate::tools) fn display_path(value: &str) -> String {
 ///
 /// 理由见模块头（fork 子会话的首行 `payload.id` 是**父**会话的 id，拿它去 DELETE 会删错行）。
 pub(in crate::tools) fn thread_id_from_filename(name: &str) -> Option<String> {
-    let stem = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let stem = name.strip_suffix(".zst").unwrap_or(name).strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
     // `str::len()` 是字节数，不能直接 `&stem[len-36..]`：带中文/emoji 的手工改名会把
     // 偏移落在 UTF-8 续接字节上并 panic。先按字符找起点，再让 ASCII UUID 判据决定收不收。
     let start = stem.char_indices().rev().nth(35)?.0;
@@ -458,6 +499,28 @@ fn prune_backups(dir: &Path, keep: Keep) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compressed_rollouts_preserve_format_and_reject_broken_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = format!("rollout-test-{id}.jsonl.zst");
+        let path = sessions.join(&name);
+        let raw = b"one\r\n{\"encrypted_content\":true}\n";
+        fs::write(&path, zstd::encode_all(raw.as_slice(), 1).unwrap()).unwrap();
+        assert_eq!(collect_rollouts(dir.path()).len(), 1);
+        assert_eq!(thread_id_from_filename(&name).as_deref(), Some(id.as_str()));
+        assert_eq!(read_first_line(&path).unwrap(), "one\r\n");
+        assert!(replace_first_line(&path, "one\r\n", "two\r\n").unwrap().had_encrypted_content);
+        assert_eq!(read_to_string(&path).unwrap(), "two\r\n{\"encrypted_content\":true}\n");
+        let mut data = fs::read(&path).unwrap();
+        data.pop();
+        fs::write(&path, &data).unwrap();
+        assert!(replace_first_line(&path, "two\r\n", "three\r\n").is_err());
+        assert_eq!(fs::read(&path).unwrap(), data);
+    }
 
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

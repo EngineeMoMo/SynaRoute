@@ -109,3 +109,7 @@ jobs:
       - name: Native WebView CSP acceptance
         working-directory: ./src-tauri
         run: cargo test --locked --features native-acceptance,custom-protocol --test security_webview -- --ignored --nocapture --test-threads=1
+
+      - name: Native workbench IPC acceptance
+        working-directory: ./src-tauri
+        run: cargo test --locked --features native-acceptance,custom-protocol --test native_acceptance -- real_webview_workbench --ignored --nocapture --test-threads=1

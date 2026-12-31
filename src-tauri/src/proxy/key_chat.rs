@@ -114,7 +114,7 @@ async fn send(
     let mut body =
         json!({"model": model, "messages": messages, "stream": false, "max_tokens": 2048});
     super::apply_key_params(&mut body, &key.params, key.protocol);
-    let mut body = crate::upstream::convert_request_owned(body, Protocol::OpenaiChat, key.protocol);
+    let mut body = crate::upstream::convert_request_owned(body, Protocol::OpenaiChat, key.protocol.intermediate());
     if key.protocol.is_openai() {
         body["store"] = json!(false);
     }
@@ -126,10 +126,11 @@ async fn send(
     }
     let endpoint = match key.protocol {
         Protocol::Anthropic => "/v1/messages",
-        Protocol::OpenaiChat => "/v1/chat/completions",
+        Protocol::OpenaiChat | Protocol::Gemini => "/v1/chat/completions",
         Protocol::OpenaiResponses => "/v1/responses",
     };
     let url = crate::upstream::join_endpoint(&key.base_url, endpoint);
+    let url = super::gemini::prepare(key, model, &mut body, url)?;
     let timeout =
         crate::upstream::key_timeout(key).clamp(Duration::from_secs(1), Duration::from_secs(120));
     let client = crate::upstream::decoding_client_for(&url);
@@ -180,9 +181,10 @@ async fn send(
             format!("HTTP {status}: {message}"),
         ));
     }
+    let parsed = super::gemini::normalize(key, model, parsed)?;
     let chat = crate::upstream::convert_response_ext(
         &parsed,
-        key.protocol,
+        key.protocol.intermediate(),
         Protocol::OpenaiChat,
         &Default::default(),
         &Default::default(),

@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
@@ -133,7 +132,7 @@ impl Plan {
     }
 
     pub(super) fn read(path: &Path) -> io::Result<Self> {
-        walk(path, &mut BufReader::new(File::open(path)?), &mut io::sink(), &BTreeMap::new())
+        walk(path, &mut BufReader::new(files::open_rollout(path)?), &mut io::sink(), &BTreeMap::new())
     }
 
     fn slots(&self) -> impl Iterator<Item = (Slot, &Record)> {
@@ -267,4 +266,27 @@ pub(super) fn restore(path: &Path, entry: &ManifestEntry, target: &str, fallback
             }
         }
     }).map(|result| result.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compressed_provider_switch_and_restore_preserve_messages() {
+        let root = tempfile::tempdir().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = root.path().join(format!("rollout-2026-{id}.jsonl.zst"));
+        let message = "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"hello\"}}\r\n";
+        let source = format!("{}\r\n{message}", serde_json::json!({"type":"session_meta","payload":{"id":id,"model_provider":"original"}}));
+        std::fs::write(&path, zstd::encode_all(source.as_bytes(), 1).unwrap()).unwrap();
+        let plan = Plan::read(&path).unwrap();
+        assert!(plan.matches("original") && plan.has_user_event);
+        let entry = ManifestEntry { rel_path: String::new(), thread_id: id, original_provider: "original".into(), records: plan.records.clone(), settings_records: None };
+        assert!(plan.sync(&path, "local").unwrap().is_some());
+        assert!(Plan::read(&path).unwrap().matches("local"));
+        assert!(restore(&path, &entry, "local", "").unwrap());
+        assert!(Plan::read(&path).unwrap().matches("original"));
+        assert_eq!(files::read_to_string(&path).unwrap(), source);
+    }
 }

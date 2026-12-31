@@ -72,6 +72,7 @@ pub fn save(store: &Store, mut scene: Scene, revision: u64) -> AppResult<()> {
     scene.validate()?;
     let current = store.snapshot_config();
     let mut check = current.clone(); transform(&mut check, &scene.routes)?;
+    super::history::automatic(store, "scene");
     store.mutate_and_persist(|cfg| {
         let mut settings = cfg.routing.settings()?.clone();
         if settings.revision != revision { return Err(invalid("场景或策略已变化，请刷新后重试")); }
@@ -119,6 +120,10 @@ pub struct Applied { pub view: super::View, pub sync: Vec<SyncResult>, pub chang
 
 pub fn apply(store: &Store, proxy: &ProxyManager, token: &str) -> AppResult<Applied> {
     let _edit = store.routing_runtime.edit.lock();
+    apply_checked(store, proxy, token, None)
+}
+
+fn apply_checked(store: &Store, proxy: &ProxyManager, token: &str, workspace: Option<super::library::Catalog>) -> AppResult<Applied> {
     let plan = store.routing_runtime.previews.lock().remove(token).ok_or_else(|| invalid("预览不存在或已使用，请重新预览"))?;
     let before = store.snapshot_config();
     if plan.expires <= Instant::now() || plan.fingerprint != fingerprint(&before) { return Err(invalid("配置在预览后已变化或预览过期，请重新预览")); }
@@ -137,12 +142,16 @@ pub fn apply(store: &Store, proxy: &ProxyManager, token: &str) -> AppResult<Appl
         crate::secret::atomic_write(&path, &serde_json::to_vec_pretty(&before)?)?;
         Some(path.display().to_string())
     } else { None };
-    if changed {
+    if changed { super::history::automatic(store, "scene"); }
+    let commit = || {
+        if !changed { return Ok(()); }
         store.mutate_and_persist(|cfg| {
             if fingerprint(cfg) != plan.fingerprint { return Err(invalid("配置已经变化，请重新预览")); }
             transform(cfg, &plan.routes)
-        })?;
-    }
+        })
+    };
+    if let Some(catalog) = workspace { store.routing_runtime.library.save_with(catalog, commit)?; }
+    else { commit()?; }
     let mut sync = Vec::new();
     for files in plan.files {
         sync.push(files.apply(cfg_path.parent().ok_or_else(|| invalid("数据目录不可用"))?));
@@ -150,6 +159,35 @@ pub fn apply(store: &Store, proxy: &ProxyManager, token: &str) -> AppResult<Appl
     for category in categories { store.routing_runtime.reset(category); }
     crate::events::emit(crate::events::Topic::Settings, None);
     Ok(Applied { view:super::view(store)?, sync, changed, backup_path:backup })
+}
+
+fn activate(store: &Store, proxy: &ProxyManager, path: String, revision: u64, token: Option<&str>) -> AppResult<Vec<SyncResult>> {
+    let _edit = store.routing_runtime.edit.lock();
+    let library = &store.routing_runtime.library;
+    let mut catalog = library.catalog()?;
+    if revision != catalog.revision { return Err(invalid("项目已变化，请重新预览")); }
+    let workspace = catalog.workspaces.iter().find(|item| item.path == path).ok_or_else(|| invalid("项目不存在"))?;
+    if !std::path::Path::new(&path).is_dir() { return Err(invalid("项目目录不存在")); }
+    crate::skills::files::check_ancestors(std::path::Path::new(&path))?;
+    match (&workspace.scene, token) {
+        (None, None) => {},
+        (Some(scene), Some(token)) if store.routing_runtime.previews.lock().get(token).is_some_and(|plan| &plan.scene_id == scene) => {},
+        _ => return Err(invalid("场景预览与所选项目不匹配")),
+    }
+    let changed = catalog.active_project.as_ref() != Some(&path);
+    catalog.active_project = Some(path);
+    if let Some(token) = token { return Ok(apply_checked(store, proxy, token, changed.then_some(catalog))?.sync); }
+    if changed { library.save(catalog)?; }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn activate_workspace(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, path: String, revision: u64, token: Option<String>) -> AppResult<Vec<SyncResult>> {
+    let store = state.store.clone();
+    let proxy = state.proxy.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || activate(&store, &proxy, path, revision, token.as_deref())).await.map_err(|_| invalid("切换项目中断"))??;
+    let _ = crate::rebuild_tray(&app);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -162,6 +200,7 @@ pub async fn delete_routing_scene(state: tauri::State<'_, crate::AppState>, scen
     let store = state.store.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _edit = store.routing_runtime.edit.lock();
+        super::history::automatic(&store, "scene");
         store.mutate_and_persist(|cfg| {
             let mut settings = cfg.routing.settings()?.clone();
             if settings.revision != revision { return Err(invalid("场景已经变化，请刷新")); }
@@ -195,6 +234,30 @@ mod tests {
     use super::*;
     use crate::model::{ModelInfo, ProviderKey};
     use std::sync::Arc;
+    #[test]
+    fn workspace_checks_previews_before_writing_and_rolls_back_failed_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::new_at(dir.path().join("config.json"), dir.path().join("secrets.enc")).unwrap());
+        let proxy = ProxyManager::new(store.clone());
+        let scene = Scene { id: uuid::Uuid::new_v4().to_string(), name: "Work".into(), routes: vec![SceneRoute { category_id: CategoryType::ClaudeCli, ..Default::default() }] };
+        save(&store, scene.clone(), 0).unwrap();
+        let path = dir.path().display().to_string();
+        let library = &store.routing_runtime.library;
+        let mut initial = library.catalog().unwrap();
+        initial.workspaces.push(super::super::library::Workspace { path: path.clone(), scene: Some(scene.id.clone()), skills: vec![], budget_cents: 100 });
+        let initial = library.save(initial).unwrap();
+        let target = super::super::library::Catalog { active_project: Some(path.clone()), ..initial.clone() };
+        let mut expired = preview(&store, &proxy, &scene.id).unwrap();
+        store.routing_runtime.previews.lock().get_mut(&expired.token).unwrap().expires = Instant::now() - Duration::from_secs(1);
+        assert!(activate(&store, &proxy, path.clone(), initial.revision, Some(&expired.token)).is_err());
+        assert_eq!(library.catalog().unwrap(), initial);
+        assert!(library.save_with(target, || Err(invalid("failure"))).is_err());
+        assert_eq!(super::super::library::Library::open(&dir.path().join("config.json")).catalog().unwrap(), initial);
+        expired = preview(&store, &proxy, &scene.id).unwrap();
+        assert!(activate(&store, &proxy, path.clone(), initial.revision + 1, Some(&expired.token)).is_err());
+        activate(&store, &proxy, path.clone(), initial.revision, Some(&expired.token)).unwrap();
+        assert_eq!(library.catalog().unwrap().active_project, Some(path));
+    }
     #[test]
     fn routing_matrix_multicategory_validation_is_atomic() {
         let mut cfg = AppConfig::default();

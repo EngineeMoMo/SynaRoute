@@ -51,16 +51,7 @@ interface KeyEditorProps {
   onSaved?: (saved: ProviderKey) => void;
 }
 
-/**
- * 协议下拉里的显示名。刻意提到模块作用域：它是常量，放组件里每次渲染都要重建一个对象。
- * 与下拉的三个 `<option>` 文案保持一致 —— 提示条说「看起来是 X 协议」，用户要能在
- * 下拉里找到同名的那一项。
- */
-const PROTOCOL_LABEL: Record<Protocol, string> = {
-  anthropic: "Anthropic",
-  openai_chat: "OpenAI Chat",
-  openai_responses: "OpenAI Responses",
-};
+import { PROTOCOL_LABEL } from "@/types";
 
 /**
  * 余额查询的预设模板（对齐 cc-switch 界面上那排按钮）。
@@ -259,6 +250,7 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
     // 第一优先：端点路径（协议的标志性特征，各家 SDK 里写死的那几条）
     if (u.includes("/messages")) return "anthropic";
     if (u.includes("/responses")) return "openai_responses";
+    if (u.includes("generativelanguage.googleapis.com") && !u.includes("/openai")) return "gemini";
     if (u.includes("/chat/completions") || u.includes("/completions")) return "openai_chat";
     // 兜底：路径无特征（多数中转商只给到 `https://x.com/v1`）时才看域名关键词
     if (u.includes("anthropic") || u.includes("claude")) return "anthropic";
@@ -698,6 +690,7 @@ export function KeyEditor({ category, initial, onClose, onSaved, leaveGuard }: K
                 >
                   <option value="anthropic">Anthropic</option>
                   <option value="openai_chat">OpenAI Chat</option>
+                  <option value="gemini">Gemini</option>
                   <option value="openai_responses">OpenAI Responses</option>
                 </select>
               </Field>

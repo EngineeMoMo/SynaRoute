@@ -1,3 +1,10 @@
+#[cfg(any(target_os = "linux", all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
+#[test]
+#[ignore = "requires a native WebView and display"]
+fn real_webview_workbench() {
+    synaroute_lib::native_acceptance::workbench::run();
+}
+
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 #[test]
 #[ignore = "requires a fresh isolated home, WebView2 and the verified offline model"]

@@ -18,6 +18,7 @@ import { PortSettings } from "@/components/PortSettings";
 import { UpdateSettings } from "@/components/UpdateSettings";
 import { MasterPasswordToggle } from "@/components/MasterPasswordToggle";
 import { BackupImportPreview } from "@/components/BackupImportPreview";
+import { ConfigHistory } from "@/components/ConfigHistory";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AppearanceSettings } from "@/components/AppearanceSettings";
 import { SettingsJumpMenu } from "@/components/SettingsJumpMenu";
@@ -35,7 +36,8 @@ import type {
   ImportReport,
   MasterPasswordState,
 } from "@/types";
-import { RefreshCw, BookOpen, Copy, Check, X, Upload, Download } from "lucide-react";
+import { RefreshCw, BookOpen, X, Upload, Download } from "lucide-react";
+import { WizardCode } from "@/components/WizardCode";
 
 /** 设置页。区块顺序与 SettingsJumpMenu 一致；能独立的都拆成了自己的组件。 */
 export function SettingsPage() {
@@ -530,6 +532,7 @@ export function SettingsPage() {
         {/* 配置导入导出（FR-021）。密钥段走用户口令加密而非 DPAPI 密文——后者绑当前
             Windows 账户、换机解不出，照搬等于导出一份用不了的文件。 */}
         <Section id="settings-backup" title={t("settings.backup")} className="space-y-2">
+          <ConfigHistory reload={reloadAfterImport} />
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
               <Download size={14} aria-hidden />{t("settings.export")}
@@ -651,32 +654,6 @@ function WizardStep({ n, title, children }: { n: number; title: string; children
         <h3 className="mb-1.5 font-semibold">{title}</h3>
         {children}
       </div>
-    </div>
-  );
-}
-
-function WizardCode({ text }: { text: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    });
-  };
-  return (
-    <div className="relative">
-      <pre className="sr-code overflow-x-auto whitespace-pre-wrap break-all pr-10 font-mono text-xs leading-relaxed text-text-primary">
-        {text}
-      </pre>
-      <button
-        onClick={copy}
-        className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-[7px] text-text-secondary hover:bg-surface-hover hover:text-text-primary"
-        title={t("common.copy")}
-        aria-label={t("common.copy")}
-      >
-        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-      </button>
     </div>
   );
 }

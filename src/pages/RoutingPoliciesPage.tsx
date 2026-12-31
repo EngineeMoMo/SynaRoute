@@ -10,6 +10,8 @@ import { Section } from "@/components/ui/Section";
 import { Tabs, tabPanelProps } from "@/components/ui/Tabs";
 import { SceneProfilesPanel } from "@/components/SceneProfilesPanel";
 import { SessionAffinityPanel } from "@/components/SessionAffinityPanel";
+import { lazy, Suspense } from "react";
+const DispatchPanel = lazy(() => import("@/components/routing/DispatchPanel").then(module => ({ default: module.DispatchPanel })));
 import { IntentRoutingPanel } from "@/components/IntentRoutingPanel";
 import { SensitiveContentPanel } from "@/components/SensitiveContentPanel";
 import { RoutingSyncResults } from "@/components/routing/RoutingFields";
@@ -80,7 +82,7 @@ export function RoutingPoliciesPage() {
       title={t("nav.policies")}
       description={t("routing.description")}
       actions={<RefreshButton onRefresh={refresh} disabled={loading || busy} idleLabel={t("common.refresh")} busyLabel={t("usage.refreshing")} />}
-      tabs={<Tabs id="routing" label={t("nav.policies")} value={tab} disabled={busy} onChange={setTab} items={["scenes", "affinity", "intent", "privacy"].map((value) => ({ value, label: t(`routing.${value}`) }))} />}
+      tabs={<Tabs id="routing" label={t("nav.policies")} value={tab} disabled={busy} onChange={setTab} items={["scenes", "affinity", "dispatch", "intent", "privacy"].map((value) => ({ value, label: t(`routing.${value}`) }))} />}
     />
     <div className="sr-page-body pb-3.5">
       {(failed || error || note || sync.length > 0) && <div className="space-y-3 pb-3">
@@ -110,6 +112,7 @@ export function RoutingPoliciesPage() {
           </div>
           <div className="space-y-7">
           {row && policy && <>
+            {tab === "dispatch" && <Suspense fallback="…"><DispatchPanel key={category} policy={policy} row={row} busy={busy} change={change} /></Suspense>}
             <div hidden={tab !== "affinity"}><SessionAffinityPanel value={policy.affinity} onChange={(affinity) => change({ ...policy, affinity })} busy={busy} onClear={() => run(async () => { await api.clearRoutingSessions(category); setNote(t("routing.affinity.cleared")); void refresh(); })} /></div>
             <div hidden={tab !== "intent"}><IntentRoutingPanel key={category} row={row} groups={policy.groups} onChange={(groups) => change({ ...policy, groups })} busy={busy} onError={onError} /></div>
             <div hidden={tab !== "privacy"}><SensitiveContentPanel key={category} category={category} value={policy.privacy} onChange={(privacy) => change({ ...policy, privacy })} terms={terms} onTermsChange={(next) => { change(policy); setTerms(next); }} locked={data.vaultLocked} busy={busy} onError={onError} /></div>

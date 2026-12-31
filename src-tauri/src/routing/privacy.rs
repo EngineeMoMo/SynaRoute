@@ -91,7 +91,7 @@ fn collect_text(body: &Value, protocol: Protocol, merge_blocks: bool) -> AppResu
     let mut unscanned = false;
     let fields: &[&str] = match protocol {
         Protocol::Anthropic => &["system", "messages", "tools"],
-        Protocol::OpenaiChat => &["messages", "tools", "functions"],
+        Protocol::OpenaiChat | Protocol::Gemini => &["messages", "tools", "functions"],
         Protocol::OpenaiResponses => &["instructions", "input", "tools"],
     };
     for field in fields {
@@ -184,7 +184,7 @@ pub fn prepare_request(store: &Store, category: CategoryType, body: &Value, prot
                 let mut next = body.clone();
                 let fields: &[&str] = match protocol {
                     Protocol::Anthropic => &["system", "messages", "tools"],
-                    Protocol::OpenaiChat => &["messages", "tools", "functions"],
+                    Protocol::OpenaiChat | Protocol::Gemini => &["messages", "tools", "functions"],
                     Protocol::OpenaiResponses => &["instructions", "input", "tools"],
                 };
                 let object = next.as_object_mut().ok_or_else(|| invalid("请求不是有效的 JSON 对象，无法执行敏感内容遮罩"))?;

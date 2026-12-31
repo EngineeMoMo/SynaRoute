@@ -31,6 +31,8 @@ mod logging;
 mod security_tests;
 #[cfg(test)]
 mod regression_tests;
+pub(crate) mod hub;
+pub(crate) mod managed;
 
 use crate::aggregate;
 use crate::model::CategoryType;
@@ -324,6 +326,7 @@ impl McpManager {
     }
 
     pub fn stop(&self) {
+        self.store.routing_runtime.library.processes.stop_all();
         let mut running = self.running.lock();
         if running.take().is_some() {
             // 端口文件与「服务在监听」绑定：停了就删，别留个指向死端口的文件误导 stdio 子进程。
@@ -505,6 +508,14 @@ async fn dispatch(
     params: Value,
     caller: McpCaller,
 ) -> Result<Value, (i64, String)> {
+    if let McpCaller::Bound(category) = caller {
+        if method == "tools/list" && !store.routing_runtime.library.allowed(category).is_empty() {
+            return Ok(hub::schema());
+        }
+        if method == "tools/call" && matches!(params["name"].as_str(), Some("synaroute_find_tools" | "synaroute_call_tool")) {
+            return hub::dispatch(store, category, &params).await;
+        }
+    }
     match local_static_response(method, &params) {
         Some(res) => res,
         // tools/call：HTTP 路径本地执行（主应用持有真实配置）。

@@ -12,6 +12,8 @@ type Upstream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send 
 const WINDOW: usize = 8192;
 
 struct State {
+    gemini: Option<super::gemini::Stream>,
+    meter: crate::store::routing::dispatch::Meter,
     upstream: Upstream, translator: Option<SseTranslator>, finished: bool,
     head: Vec<u8>, tail: Vec<u8>, errored: bool, eof: bool,
     monitor: Option<crate::upstream::sse_frames::Monitor>,
@@ -41,10 +43,17 @@ impl State {
     fn saw_error(&self) -> bool {
         self.errored || self.eof && self.redactor.pending() || self.translator.as_ref().is_some_and(SseTranslator::failed)
             || self.monitor.as_ref().is_some_and(|monitor| monitor.failed(self.eof))
+            || self.eof && self.gemini.as_ref().is_some_and(super::gemini::Stream::incomplete)
     }
 }
 impl Drop for State {
     fn drop(&mut self) {
+        use crate::store::routing::dispatch::Outcome;
+        if self.gemini.as_ref().is_some_and(|stream| stream.declined) {
+            crate::store::routing::policy::stream_end(&self.store, &self.lease, true);
+            self.store.append_event(self.category, "error", Some(&self.key_id), "Gemini 按内容策略拒绝流式请求，未切换 Key");
+            return;
+        }
         let errored = self.saw_error();
         if !matches!(self.active.end(), Some(End::Operator | End::Disconnected)) && (self.errored || (self.eof && self.monitor.is_some())) {
             crate::health::record_stream_end(&self.store, self.category, &self.key_id, &self.requested_model, &self.real_model, errored);
@@ -55,6 +64,12 @@ impl Drop for State {
             raw.push('\n'); raw.push_str(&String::from_utf8_lossy(&self.tail));
             crate::upstream::extract_usage_from_sse(&raw)
         };
+        self.meter.outcome = match self.active.end() {
+            Some(End::Operator) => Outcome::Cancelled,
+            Some(End::Complete) if !errored => Outcome::Complete,
+            _ => Outcome::Interrupted,
+        };
+        self.meter.settle(&self.store, self.category, &self.key_id, &self.real_model, usage);
         if let Some(u) = usage {
             if let Some(lease) = &self.lease {
                 self.store.routing_runtime.record_cache_usage(lease, &u);
@@ -69,8 +84,8 @@ impl Drop for State {
 pub(super) fn response(
     resp: reqwest::Response, permit: tokio::sync::OwnedSemaphorePermit, store: &Arc<Store>,
     category: CategoryType, key: &ProviderKey, secret: &str, requested_model: &str, real_model: &str,
-    downstream: Protocol, translator: Option<SseTranslator>,
-    lease: Option<crate::store::routing::runtime::Lease>, active: Control,
+    downstream: Protocol, translator: Option<SseTranslator>, gemini: Option<super::gemini::Stream>,
+    lease: Option<crate::store::routing::runtime::Lease>, meter: crate::store::routing::dispatch::Meter, active: Control,
 ) -> crate::error::AppResult<Response<ResBody>> {
     let translated = translator.is_some();
     let content_type = resp.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("text/event-stream").to_owned();
@@ -88,14 +103,29 @@ pub(super) fn response(
         if let Ok(bytes) = chunk { counter.received(bytes.len()); }
     }), permit);
     let state = State { upstream, translator, finished: false, head: Vec::new(), tail: Vec::new(),
+        gemini,
         errored: false, eof: false, monitor, redactor: super::stream_redaction::Redactor::new(key, secret), store: store.clone(), category, key_id: key.id.clone(),
-        requested_model: requested_model.into(), real_model: real_model.into(), lease, active,
+        requested_model: requested_model.into(), real_model: real_model.into(), lease, meter, active,
         native_response: key.protocol == Protocol::OpenaiResponses && downstream == key.protocol };
     let stream = futures_util::stream::unfold(state, move |mut st| async move {
         if st.finished { return None; }
         loop {
             match st.upstream.next().await {
                 Some(Ok(bytes)) => {
+                    let bytes = match st.gemini.as_mut().map(|native| native.push(&bytes, &st.real_model)) {
+                        None => bytes,
+                        Some(Ok(frame)) => frame,
+                        Some(Err(_)) => {
+                            st.upstream = Box::pin(futures_util::stream::empty());
+                            st.errored = true;
+                            st.finished = true;
+                            st.active.finish(End::UpstreamError);
+                            if st.gemini.as_ref().is_some_and(|stream| stream.declined) {
+                                return Some((Ok(super::gemini::refusal_frame(downstream)), st));
+                            }
+                            return Some((Ok(Bytes::from(crate::upstream::sse_frames::failure(downstream))), st));
+                        }
+                    };
                     let bytes = Bytes::from(st.redactor.push(&bytes));
                     let consumed = st.observe(&bytes);
                     let output = match &mut st.translator {

@@ -40,6 +40,7 @@ impl Fixture {
                             count.fetch_add(1, Ordering::SeqCst);
                             tokio::time::sleep(delay).await;
                             let body = match protocol {
+                                Protocol::Gemini => json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":answer}]}}]}),
                                 Protocol::Anthropic => json!({"content":[{"type":"text","text":answer}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":3}}),
                                 Protocol::OpenaiChat => json!({"choices":[{"message":{"content":answer},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":3}}),
                                 Protocol::OpenaiResponses => json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":answer}]}],"usage":{"input_tokens":11,"output_tokens":3}}),

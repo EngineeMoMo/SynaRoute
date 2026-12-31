@@ -760,7 +760,7 @@ async fn check_for_updates(app: tauri::AppHandle) -> AppResult<service::UpdateCh
 
 /// 下载并安装已检测到的更新（需先 check 到 available）。安装后由插件触发重启。
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> AppResult<String> {
+async fn install_update(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> AppResult<String> {
     use tauri_plugin_updater::UpdaterExt;
     let updater = app
         .updater()
@@ -770,7 +770,7 @@ async fn install_update(app: tauri::AppHandle) -> AppResult<String> {
         .await
         .map_err(|e| error::AppError::Other(service::friendly_updater_error(&e.to_string())))?
         .ok_or_else(|| error::AppError::Other("当前已是最新版本，无需安装".into()))?;
-    let ver = update.version.clone();
+    let ver = update.version.clone(); store::routing::history::automatic(&state.store, "upgrade");
     update
         .download_and_install(|_chunk, _total| {}, || {})
         .await
@@ -1365,9 +1365,9 @@ pub fn run() {
             store::shared_config::build_shared_template, store::shared_config::preview_shared_template,
             store::shared_config::save_shared_template, store::shared_config::apply_shared_template, store::shared_config::undo_shared_template,
             portable::export_config, portable::sanitize::sanitize_legacy_backup,
-            pick_and_preview_import,
-            apply_import_config,
-            count_orphan_secrets,
+            pick_and_preview_import, store::routing::insights::routing_insights, store::routing::library::agent_library, store::routing::library::sync_agent_library, mcp::hub::probe_agent_server, mcp::managed::manage_agent_server, store::routing::simulator::simulate_route,
+            apply_import_config, store::routing::history::config_history, mcp::hub::agent_service_stats, store::routing::scenes::activate_workspace,
+            count_orphan_secrets, store::routing::insights::save_cost_report, tools::codex::codex_sessions::ops::memory_source,
             prune_orphan_secrets,
             list_vendors,
             upsert_vendor,

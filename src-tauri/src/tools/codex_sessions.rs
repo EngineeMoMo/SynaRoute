@@ -38,9 +38,8 @@ const MANIFEST_FILE: &str = "codex-session-providers.json";
 
 // 文件层的原语都在 [`files`] 里。这里再导出一次，让 [`ops`]/[`view`]/[`sync`] 与本模块
 // 用同一个名字 —— 各处 `files::` 前缀写法不一致时，「到底哪份实现」会变成一个要查的问题。
-pub(in crate::tools) use files::{
-    collect_rollouts, read_first_line, rel_of, resolve_in_home, split_eol,
-};
+pub(in crate::tools) use files::{collect_rollouts, read_first_line, rel_of, resolve_in_home, split_eol};
+pub(crate) use files::{is_rollout, read_to_string as read_rollout};
 
 // 🔴 `SQL_CHUNK` 的重导出**不能**带 `#[cfg(test)]`：`ops` 与 `catalog` 两个兄弟模块的
 // **生产**代码按 `super::SQL_CHUNK` 用它。带 cfg 的表现极具迷惑性 —— `cargo test --lib`

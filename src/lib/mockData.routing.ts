@@ -14,7 +14,7 @@ export function createRoutingMock(readKeys: (category: CategoryType) => Provider
   const view = (): RoutingPolicyView => ({ revision, vaultLocked: false, scenes: structuredClone(scenes), categories: ROUTING_CATEGORIES.map((categoryId) => {
     const keys = readKeys(categoryId);
     const policy = structuredClone(policies.get(categoryId) ?? defaultRoutingPolicy());
-    return { categoryId, policy, keys: keys.map((k) => ({ id: k.id, name: k.name, enabled: k.enabled, models: k.models.map((m) => m.realName) })), models: discoverableModels(keys.filter((k) => k.enabled)), current: selections.get(categoryId) ?? { categoryId, primaryKeyId: keys.find((k) => k.enabled)?.id ?? null, model: null, effort: null, affinity: policy.affinity, privacyMode: policy.privacy.mode, groupStrategies: Object.fromEntries(policy.groups.map((group) => [group.id, group.strategy])) }, issues: [], activity: null };
+    return { categoryId, policy, keys: keys.map((k) => ({ id: k.id, name: k.name, enabled: k.enabled, protocol: k.protocol, models: k.models.map((m) => m.realName) })), models: discoverableModels(keys.filter((k) => k.enabled)), current: selections.get(categoryId) ?? { categoryId, primaryKeyId: keys.find((k) => k.enabled)?.id ?? null, model: null, effort: null, affinity: policy.affinity, privacyMode: policy.privacy.mode, groupStrategies: Object.fromEntries(policy.groups.map((group) => [group.id, group.strategy])) }, issues: [], activity: null };
   }) });
   const sync = (categories: CategoryType[]): RoutingSyncResult[] => categories.map((categoryId) => ({ categoryId, status: "stopped", message: "Browser preview: no client files changed.", backupDir: null }));
   return {

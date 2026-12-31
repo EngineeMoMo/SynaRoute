@@ -21,6 +21,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
+mod history;
 #[path = "secret_backup.rs"] mod backup;
 #[cfg(test)]
 #[path = "credential_fixture.rs"] mod credential_fixture;
@@ -200,9 +201,7 @@ impl SecretStore {
     }
 
     /// 主口令模式但本次进程尚未解锁 → 取不到任何密钥。
-    pub fn is_locked(&self) -> bool {
-        self.is_master_mode() && self.vault_key.is_none()
-    }
+    pub fn is_locked(&self) -> bool { self.is_master_mode() && self.vault_key.is_none() }
 
     pub fn master_state(&self) -> MasterPasswordState {
         MasterPasswordState {

@@ -286,7 +286,7 @@ fn clip(s: &str) -> String {
 /// `response_item` + `payload.type == "message"` + `role == "user"`。`developer` / `system`
 /// 一律不算 —— 那是 Desktop 注入的 app-context，拿它当标题等于每条会话都叫同一个名字。
 fn first_user_message(path: &Path) -> Option<String> {
-    let f = std::fs::File::open(path).ok()?;
+    let f = files::open_rollout(path).ok()?;
     let mut reader = BufReader::new(f);
     let mut line = String::new();
     // 首行单独吃掉（不解析）。

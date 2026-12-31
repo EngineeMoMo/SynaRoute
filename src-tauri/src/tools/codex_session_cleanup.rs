@@ -27,9 +27,8 @@ fn collect_files(directory: &Path, depth: usize, ids: &mut BTreeSet<String>) -> 
         } else if kind.is_file() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            let normalized = name.strip_suffix(".zst").unwrap_or(&name);
-            if normalized.starts_with("rollout-") && normalized.ends_with(".jsonl") {
-                let id = files::thread_id_from_filename(normalized)
+            if files::is_rollout(&name) {
+                let id = files::thread_id_from_filename(&name)
                     .ok_or_else(|| io::Error::other("无法识别现有会话文件的标识"))?;
                 ids.insert(id);
             }

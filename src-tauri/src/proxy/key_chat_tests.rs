@@ -183,6 +183,7 @@ fn store(url: &str, protocol: Protocol) -> (tempfile::TempDir, Arc<Store>, ChatR
 async fn all_protocols_preserve_multiturn_history_and_use_only_selected_key() {
     let _serial = SERIAL.lock().await;
     for protocol in [
+        Protocol::Gemini,
         Protocol::Anthropic,
         Protocol::OpenaiChat,
         Protocol::OpenaiResponses,
@@ -190,6 +191,7 @@ async fn all_protocols_preserve_multiturn_history_and_use_only_selected_key() {
         let reply_text =
             "synthetic-reply synthetic-selected-credential synthetic-header-credential";
         let (path, reply) = match protocol {
+            Protocol::Gemini => ("/v1beta/models/test-model:generateContent", json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":reply_text}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":4}})),
             Protocol::Anthropic => (
                 "/v1/messages",
                 json!({"type":"message", "role":"assistant", "content":[{"type":"text","text":reply_text}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":4}}),
@@ -222,13 +224,15 @@ async fn all_protocols_preserve_multiturn_history_and_use_only_selected_key() {
                 .header_value("synthetic-selected-credential")
         );
         assert_eq!(captured.headers["X-Tenant"], "synthetic-header-credential");
-        let messages = if protocol == Protocol::OpenaiResponses {
+        let messages = if protocol == Protocol::Gemini {
+            &captured.body["contents"]
+        } else if protocol == Protocol::OpenaiResponses {
             &captured.body["input"]
         } else {
             &captured.body["messages"]
         };
         assert_eq!(messages.as_array().unwrap().len(), 3);
-        assert_eq!(messages[1]["role"], "assistant");
+        assert_eq!(messages[1]["role"], if protocol == Protocol::Gemini { "model" } else { "assistant" });
         assert!(messages.to_string().contains("synthetic-follow-up"));
         if protocol.is_openai() {
             assert_eq!(captured.body["store"], false);

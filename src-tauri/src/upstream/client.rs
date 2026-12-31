@@ -215,6 +215,10 @@ pub(super) fn build_client(key: &ProviderKey) -> AppResult<reqwest::Client> {
 
 /// 按协议带**默认身份头**的自建请求客户端（协议两种 × 直连/系统代理两种，各缓存一个）。
 fn identity_client(protocol: Protocol, direct: bool) -> reqwest::Client {
+    if protocol == Protocol::Gemini {
+        static GOOGLE: [std::sync::OnceLock<reqwest::Client>; 2] = [const { std::sync::OnceLock::new() }; 2];
+        return cached(&GOOGLE[usize::from(direct)], direct, || base_builder().gzip(true).brotli(true).deflate(true));
+    }
     static CELLS: [std::sync::OnceLock<reqwest::Client>; 4] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     let cell = &CELLS[usize::from(protocol.is_openai()) * 2 + usize::from(direct)];
@@ -321,6 +325,7 @@ fn read_system_overrides() -> String {
 ///    的两种用法，不存在「改了一处忘了另一处」。
 fn identity_headers(protocol: Protocol) -> reqwest::header::HeaderMap {
     let mut h = reqwest::header::HeaderMap::new();
+    if protocol == Protocol::Gemini { return h; }
     if protocol.is_openai() {
         // Codex CLI 风格 UA + originator 头——中转渠道的 client_restricted 检测通常查这两者里的
         // `codex_cli_rs` 标识；缺失即被判 detected:unknown 而 403。

@@ -29,6 +29,8 @@ use tokio::task::JoinHandle;
 #[path = "model_pool.rs"] pub(crate) mod model_pool; // 对外模型并集 + 模型感知路由；来由见该文件模块注释
 #[path = "proxy/soft_error.rs"] mod soft_error; // 非流式「200 包着错误」的降级；调用**必须**排在 outcome.ok 守卫之前（有判据钉着），来由见该文件模块注释
 #[path = "proxy/codex_images.rs"] mod codex_images;
+pub(crate) mod gemini;
+mod contacts;
 pub(crate) mod active_requests; mod streaming; mod stream_redaction; pub(crate) mod key_chat; mod request_body;
 // 对外可选模型集的**唯一**实现。re-export 而不是留一层包装函数：包装函数会让
 // 「proxy.rs 生产段里不许有第二份并集实现」那条源码级判据失去意义。
@@ -308,7 +310,7 @@ impl ProxyManager {
     }
 
     pub fn stop(&self, category: CategoryType) {
-        self.store.routing_runtime.reset(category);
+        self.store.routing_runtime.clear_live(category);
         let was_running = {
             let mut running = self.running.lock();
             *running.revisions.entry(category).or_default() += 1;
@@ -330,7 +332,7 @@ impl ProxyManager {
     }
 
     pub fn stop_all(&self) -> usize {
-        for category in CategoryType::ALL { self.store.routing_runtime.reset(category); }
+        for category in CategoryType::ALL { self.store.routing_runtime.clear_live(category); }
         let mut running = self.running.lock();
         for category in CategoryType::ALL { *running.revisions.entry(category).or_default() += 1; }
         let handles: Vec<RunningProxy> = running.entries.drain().map(|(_, p)| p).collect();
@@ -429,7 +431,7 @@ async fn handle_request_inner(
     if let Err(status) = crate::http_ingress::check_json_request(req.method(), req.headers()) {
         return Ok(error_resp(status, "该端点仅支持 JSON POST 请求"));
     }
-    let route_hints = crate::store::routing::identity::Hints::from_request(&req);
+    let mut route_hints = crate::store::routing::identity::Hints::from_request(&req);
     let body_bytes = match crate::http_ingress::read_body(req.into_body(), crate::http_ingress::PROXY_BODY_LIMIT).await {
         Ok(c) => c,
         Err(status) => return Ok(error_resp(status, "请求体过大、读取超时或服务繁忙")),
@@ -454,16 +456,10 @@ async fn handle_request_inner(
     // 下游请求协议（按 path 判定）：/messages=Anthropic，/responses=OpenAI Responses，否则 Chat。
     let downstream = downstream_protocol(&path);
 
-    let privacy_config = crate::store::routing::settings(&store)
-        .ok()
-        .and_then(|settings| settings.categories.get(&category).map(|policy| policy.privacy.clone()))
-        .unwrap_or_default();
-    if privacy_config.mode == crate::store::routing::config::PrivacyMode::Redact {
-        match crate::store::routing::privacy::prepare_request(&store, category, &req_json, downstream, &privacy_config) {
-            Ok((masked, _)) => req_json = masked,
-            Err(_) => return Ok(error_resp(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容无法安全遮罩，未发送给任何模型；请检查路由策略")),
-        }
-    }
+    let contacts = match contacts::prepare(&store, category, &mut req_json, downstream, &mut route_hints) {
+        Ok(contacts) => contacts,
+        Err(_) => return Ok(error_resp(StatusCode::UNPROCESSABLE_ENTITY, "敏感内容无法安全遮罩，未发送给任何模型；请检查路由策略")),
+    };
 
     // 空客户端探测不应发给上游或污染熔断状态；合法的 count_tokens 请求保留。
     if is_contentless_probe(&req_json) {
@@ -507,6 +503,9 @@ async fn handle_request_inner(
     let requested_model = route.model.clone(); let (mut candidates, used_breaker_fallback) = store.candidates_for(category, &requested_model);
     let gate_key = model_gate_key(&gate_key, &requested_model);
     route.rank(&store, &mut candidates);
+    let gemini_session = if downstream != Protocol::OpenaiChat && candidates.iter().any(|key| gemini::enabled(&route.meter, key)) {
+        route_hints.tool_scope(&req_json, category, downstream)
+    } else { None };
 
     if candidates.is_empty() {
         return Ok(error_resp(
@@ -596,6 +595,7 @@ async fn handle_request_inner(
                        usage: Option<crate::upstream::TokenUsage>| {
         route.served(store, key, &real_model);
         route.observe_usage(store, usage.as_ref());
+        if !streaming { route.meter.settle(store, category, &key.id, &real_model, usage); }
         store.route_profiles.record(key, &requested_model, &real_model, streaming, true, Some(status), elapsed);
         let detail = fmt_success_detail(
             &key.name,
@@ -637,10 +637,10 @@ async fn handle_request_inner(
                        url: String,
                        real_model: String,
                        request_body: String,
-                       response_body: String,
+                       response_body: &str,
                        status: Option<u16>,
                        ok: bool| {
-        if !ok { route.failed_candidate(store, key); }
+        if !ok { route.failed_candidate(store, key); route.meter.failed_usage(store, key, &real_model, response_body); }
         store.route_profiles.record(key, &requested_model, &real_model, wants_stream, ok, status, elapsed);
         if !req_log {
             return;
@@ -674,7 +674,7 @@ async fn handle_request_inner(
             requested_model: requested_model.clone(),
             real_model,
             request_body: cap(&request_body),
-            response_body: cap(&response_body),
+            response_body: cap(response_body),
             status,
             latency_ms: elapsed,
             ok,
@@ -700,8 +700,8 @@ async fn handle_request_inner(
     // 流式可走真流式的条件：同协议直通，或跨协议但有受支持的 SSE 翻译方向。
     // 其余跨协议组合（无翻译器）才跳过，交给故障转移找同协议 Key。
     let can_stream = |k: &ProviderKey| {
-        downstream == k.protocol
-            || crate::upstream::sse_direction(downstream, k.protocol).is_some()
+        downstream == k.protocol.intermediate()
+            || crate::upstream::sse_direction(downstream, k.protocol.intermediate()).is_some()
     };
 
     let mut last_err = String::new();
@@ -893,7 +893,7 @@ async fn handle_request_inner(
         // 先探上游状态码：非 2xx 则照常切换下一个 Key（首字节尚未发出，切换安全）；
         // 2xx 则把上游 SSE 流原样转给下游，正确设置 content-type，直接返回（不再切换）。
         if wants_stream && can_stream(key) {
-            match try_stream_to_key(&store, category, key, &path, &mut req_json, &requested_model, &fwd_headers, req_log, remaining, route.lease.clone(), &active)
+            match try_stream_to_key(&store, category, key, &path, &mut req_json, &requested_model, &fwd_headers, req_log, remaining, &route, gemini_session.as_deref(), &active)
                 .await
             {
                 Ok(StreamAttempt::Streaming { resp, url, real_model, request_body }) => {
@@ -948,7 +948,7 @@ async fn handle_request_inner(
                         // （聚合走的是非流式路径，那里有完整 usage，见 aggregate。）
                         None,
                     );
-                    return Ok(resp);
+                    return Ok(contacts.stream(resp, downstream));
                 }
                 // 上游非 2xx：记录并切下一个
                 Ok(StreamAttempt::HttpError {
@@ -987,7 +987,7 @@ async fn handle_request_inner(
                     record_failure_by_scope(&store, key, status, &real_model);
                     // 请求体记的是**发往上游的那份**（跨协议时与 downstream_body 完全不同）。
                     // 界面标签写着「上游请求」，此前却填 downstream_body —— 见 HttpError 变体的说明。
-                    log_request(&store, key, elapsed, url, real_model, upstream_request_body, body, Some(status), false);
+                    log_request(&store, key, elapsed, url, real_model, upstream_request_body, &body, Some(status), false);
                     log_failover(
                         &store,
                         key,
@@ -1016,7 +1016,7 @@ async fn handle_request_inner(
                     // 连接层失败永远拿不到 Retry-After（没有响应头可读）→ 恒属「恢复时间未知」。
                     saw_transient_without_hint = saw_transient_without_hint || !is_config_err;
                     config_error = is_config_err;
-                    log_request(&store, key, elapsed, String::new(), key.resolve_model(&requested_model), downstream_body.clone(), last_err.clone(), None, false);
+                    log_request(&store, key, elapsed, String::new(), key.resolve_model(&requested_model), downstream_body.clone(), &last_err, None, false);
                     // 被我们自己的预算掐短的尝试不计熔断（见 budget_truncated_attempt）。
                     // 排队超时同理：掐它的是本模块自己的信号量，不是上游。
                     if !is_config_err
@@ -1055,7 +1055,7 @@ async fn handle_request_inner(
         }
 
         let result =
-            forward_to_key(&store, category, key, &path, &mut req_json, &requested_model, &fwd_headers, req_log, remaining, route.lease.as_ref(), &active)
+            forward_to_key(&store, category, key, &path, &mut req_json, &requested_model, &fwd_headers, req_log, remaining, &route, gemini_session.as_deref(), &active)
                 .await;
         let elapsed = started.elapsed().as_millis() as u64;
         // 诊断头：本次尝试耗时。放在这里（三个分支之前）而不是各分支里 ——
@@ -1081,7 +1081,7 @@ async fn handle_request_inner(
                 // extract_usage 里归一）。上游没给用量时返回 None，日志如实不显示。
                 let parsed_body = serde_json::from_slice::<Value>(&outcome.bytes).ok();
                 if let Some(body) = &parsed_body { route.observe_response(&store, key, &outcome.real_model, downstream, body); }
-                let usage = parsed_body.as_ref().and_then(crate::upstream::extract_usage);
+                let usage = outcome.upstream_usage.or_else(|| parsed_body.as_ref().and_then(crate::upstream::extract_usage));
                 // 检测截断：finish_reason:"length"（OpenAI）/ stop_reason:"max_tokens"（Anthropic）
                 let was_truncated = parsed_body.as_ref().and_then(|v| {
                     crate::upstream::is_truncated_response(v).then_some(true)
@@ -1106,7 +1106,7 @@ async fn handle_request_inner(
                     was_truncated,
                     usage,
                 );
-                return Ok(json_resp(StatusCode::OK, bytes));
+                return Ok(json_resp(StatusCode::OK, contacts.reply(bytes, downstream)));
             }
             // 上游有响应但非 2xx：记完整快照（含上游返回的真实错误体），再切下一个
             Ok(outcome) => {
@@ -1119,8 +1119,6 @@ async fn handle_request_inner(
                 // 按字节截会切裂多字节序列）。
                 let resp_cow = String::from_utf8_lossy(&outcome.bytes);
                 let snippet: String = resp_cow.trim().chars().take(400).collect();
-                // 完整响应体只在开关开启时落成 String（唯一去向是下面的 log_request）。
-                let resp_text = if req_log { resp_cow.into_owned() } else { String::new() };
                 last_err = if snippet.is_empty() {
                     format!("HTTP {}", outcome.status)
                 } else {
@@ -1140,7 +1138,6 @@ async fn handle_request_inner(
                 // 复位理由同流式 HttpError 分支（config_error 只反映最后一次失败的性质）。
                 config_error = false;
                 // 解构取走三个 String，消掉三次 clone（本分支对 outcome 的最后一次使用）。
-                // 必须放在 `resp_cow` 用完之后：它借用了 `outcome.bytes`。
                 let ForwardOutcome { url, real_model, request_body, status, .. } = outcome;
                 // 分层记账放在 log_request **之前**（同流式分支）：那一行会 move 掉 `real_model`，
                 // 而模型锁的键就是它。
@@ -1152,7 +1149,7 @@ async fn handle_request_inner(
                     url,
                     real_model,
                     request_body,
-                    resp_text,
+                    &resp_cow,
                     Some(status),
                     false,
                 );
@@ -1186,7 +1183,7 @@ async fn handle_request_inner(
                     String::new(),
                     key.resolve_model(&requested_model),
                     downstream_body.clone(),
-                    last_err.clone(),
+                    &last_err,
                     None,
                     false,
                 );
@@ -1344,7 +1341,7 @@ fn http_error_attempt(
         // 与成功路径同一口径：开关关闭时不构造（pretty-print 整个请求体不便宜）。
         // 失败路径**比成功路径更需要**这份快照 —— 排 400/422 靠的就是核对我们到底发了什么。
         request_body: if req_log {
-            serde_json::to_string_pretty(payload).unwrap_or_else(|_| payload.to_string())
+            request_body::trace(payload)
         } else {
             String::new()
         },
@@ -1371,7 +1368,8 @@ async fn try_stream_to_key(
     // 转发 SSE，就完全不再受它约束——流式刻意不设总超时，掐断会把长回答截断，
     // 那是本项目明确的设计判断（见下方 send() 处的注释）。
     budget_left: Option<std::time::Duration>,
-    route_lease: Option<crate::store::routing::runtime::Lease>,
+    route: &crate::store::routing::policy::Decision,
+    gemini_session: Option<&str>,
     active: &active_requests::Control,
 ) -> AppResult<StreamAttempt> {
     // 走 secret_for：DPAPI 模式带进程内解密缓存，免掉每请求每候选一次 CryptUnprotectData
@@ -1382,7 +1380,7 @@ async fn try_stream_to_key(
     // 武装短路窗口 + 计入熔断，客户端据此无限退避重试 —— 而这个问题**永不自愈**
     // （密钥根本没存进去，或主口令未解锁），用户还会以为是中转站过载、方向完全错。
     // Invalid 走硬错误分支：原样回 400、不熔断好 Key、不退避，把可行动原因直接摆给客户端。
-    let secret = crate::store::routing::upstream_identity::secret_for_request(store, key, route_lease.as_ref())?
+    let secret = crate::store::routing::upstream_identity::secret_for_request(store, key, route.lease.as_ref())?
         .ok_or_else(|| {
             AppError::Invalid(format!(
                 "Key「{}」没有可用的密钥：请在 Key 编辑器里填写 API 密钥并保存（若已启用主口令，请先解锁后重试）。",
@@ -1395,7 +1393,7 @@ async fn try_stream_to_key(
 
     let downstream = downstream_protocol(path);
     // SSE 翻译方向：同协议为 None（原样透传）；跨协议按方向重组事件流。
-    let sse_dir = crate::upstream::sse_direction(downstream, key.protocol);
+    let sse_dir = crate::upstream::sse_direction(downstream, key.protocol.intermediate());
 
     // 响应侧翻译需要的工具元数据必须在消费 req_json 之前收集（只在跨协议时）：
     // ToolMeta 统一展开顶层 tools / additional_tools / tool_search_output，覆盖
@@ -1404,17 +1402,17 @@ async fn try_stream_to_key(
 
     // 下游协议 → 上游 Key 协议：请求体按需转换。
     //
-    let mut payload = request_body::AttemptBody::new(req_json, downstream == key.protocol);
+    let mut payload = request_body::AttemptBody::new(req_json, downstream == key.protocol.intermediate());
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("model".into(), Value::String(real_model.clone()));
     }
-    inject_default_effort(store, category, &mut payload, downstream, key.protocol);
+    inject_default_effort(store, category, &mut payload, downstream, key.protocol.intermediate());
     // Key 上配的 temperature / top_p（下游没显式给才注入）；输出 token 上限绝不补写。
     // count_tokens 等非补全子路径不注入（那些端点的 schema 不含采样字段，注了会被上游 400）。
     if path_takes_sampling_params(path) {
-        apply_key_params(&mut payload, &key.params, key.protocol);
+        apply_key_params(&mut payload, &key.params, key.protocol.intermediate());
     }
-    payload.convert(downstream, key.protocol);
+    payload.convert(downstream, key.protocol.intermediate());
 
     // OpenAI→Anthropic 跨协议时，Anthropic 的 max_tokens 虽必填，但客户端可能没给（OpenAI
     // 允许省略）。转换器不知道目标 Key/真实模型，绝不能在里面回退 4096；这里才有完整信息，
@@ -1429,16 +1427,13 @@ async fn try_stream_to_key(
         // （为什么绝不能发给上游，见 `strip_pending_effort` 自己的文档）。
         crate::upstream::strip_pending_effort(&mut payload);
     }
-    crate::upstream::validate_tools_for(key.protocol, &payload)?;
+    crate::upstream::validate_tools_for(key.protocol.intermediate(), &payload)?;
     // 跨协议转换出来的 Anthropic 请求打 prompt-caching 断点（省长会话重发；判据见函数文档）。
     let cache_injection = inject_cache_if_converted(&mut payload, downstream, key);
-    // 跨协议：退回上游协议的补全端点。
-    let resource_path: std::borrow::Cow<str> = if downstream == key.protocol {
-        std::borrow::Cow::Borrowed(path)
-    } else {
-        std::borrow::Cow::Borrowed(key.protocol.completion_path())
-    };
-    let url = crate::upstream::join_endpoint(&key.base_url, &resource_path);
+    let resource_path = if downstream == key.protocol.intermediate() { path } else { key.protocol.intermediate().completion_path() };
+    let signatures = gemini::Signatures::bind(store, gemini_session, key, &real_model, &secret);
+    let (url, adapter) = gemini::wire(&route.meter, key, &real_model, resource_path, true, &mut payload, signatures)?;
+    let native = adapter.is_some();
 
     // 流式：用共享客户端（连接池复用，含 connect_timeout），不设总超时，避免长回答被掐断。
     let client = crate::upstream::shared_client_for(&url);
@@ -1450,7 +1445,8 @@ async fn try_stream_to_key(
     // 首发与「同 Key 重试」逐字节同构：都走这个闭包（reqwest 的 RequestBuilder 不可复用，
     // 每次必须重建）。见下方 budget 400 整流处的重发。
     let send_once = |body: &Value| {
-        apply_upstream_headers(client.post(&url).json(body), key, &secret, fwd_headers, &real_model).send()
+        let builder = client.post(&url).json(body);
+        if native { gemini::headers(builder, key, &secret) } else { apply_upstream_headers(builder, key, &secret, fwd_headers, &real_model) }.send()
     };
 
     // 探头阶段超时 = min(Key 自身超时, 故障转移剩余预算)，与非流式的 `effective_to` 同口径。
@@ -1516,7 +1512,7 @@ async fn try_stream_to_key(
         let body = read_err_body(resp).await;
         // 整流链（同 Key 立即重试）：预算 400 或图片 400，命中任一就改 payload 重发一次。
         // `||` 短路保证每趟最多一个命中、只重发一次（详见非流式路径同款说明）。
-        if tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), body.as_bytes()).is_none()
+        if !native && tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), body.as_bytes()).is_none()
             && (crate::upstream::rectify_thinking_budget(status.as_u16(), &body, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &body, &mut payload, store, category, key)
             || crate::upstream::rectify_reasoning_replay(status.as_u16(), &body, &mut payload, store, category, key)
@@ -1540,12 +1536,12 @@ async fn try_stream_to_key(
         crate::upstream::SseTranslator::with_meta(dir, meta)
     });
     let response = streaming::response(resp, permit, store, category, key, secret.as_str(), requested_model, &real_model,
-        downstream, translator, route_lease, active.clone())?;
+        downstream, translator, adapter, route.lease.clone(), route.meter.clone(), active.clone())?;
 
     // 转换后发往上游的请求体快照（供调用模型日志核对 reasoning→thinking 等映射）。
     // 开关关闭时不构造——理由同 `forward_to_key` 内同名变量（三处同进同退）。
     let request_body = if req_log {
-        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+        request_body::trace(&payload)
     } else {
         String::new()
     };
@@ -1559,6 +1555,7 @@ async fn try_stream_to_key(
 
 struct ForwardOutcome {
     bytes: Bytes,
+    upstream_usage: Option<crate::model::TokenUsage>,
     url: String,
     real_model: String,
     request_body: String,
@@ -1635,7 +1632,7 @@ fn ensure_anthropic_output_budget(
 }
 
 fn ensure_anthropic_output_budget_mut(payload: &mut Value, key: &ProviderKey, real_model: &str) -> AppResult<()> {
-    if key.protocol != Protocol::Anthropic
+    if key.protocol.intermediate() != Protocol::Anthropic
         || payload
             .get("max_tokens")
             .is_some_and(|value| !value.is_null())
@@ -1722,11 +1719,11 @@ async fn forward_to_key(
     // 故障转移剩余预算；None = 用户关闭了整体预算。与 Key 自身超时取**小**值：
     // 谁先到谁生效，既不让单个慢 Key 吃光整池预算，也不放宽用户为该 Key 设的上限。
     budget_left: Option<std::time::Duration>,
-    route_lease: Option<&crate::store::routing::runtime::Lease>, active: &active_requests::Control,
+    route: &crate::store::routing::policy::Decision, gemini_session: Option<&str>, active: &active_requests::Control,
 ) -> AppResult<ForwardOutcome> {
     // 同 try_stream_to_key：走带解密缓存的 secret_for（P2-6）。
     // 密钥缺失同样判 `Invalid`（本地配置错误、永不自愈），理由见流式那处的完整说明。
-    let secret = crate::store::routing::upstream_identity::secret_for_request(store, key, route_lease)?
+    let secret = crate::store::routing::upstream_identity::secret_for_request(store, key, route.lease.as_ref())?
         .ok_or_else(|| {
             AppError::Invalid(format!(
                 "Key「{}」没有可用的密钥：请在 Key 编辑器里填写 API 密钥并保存（若已启用主口令，请先解锁后重试）。",
@@ -1741,24 +1738,24 @@ async fn forward_to_key(
     let downstream = downstream_protocol(path);
 
     // 响应侧翻译需要的工具元数据必须在消费 req_json 之前收集（只在跨协议时）。
-    let resp_meta = (downstream != key.protocol)
+    let resp_meta = (downstream != key.protocol.intermediate())
         .then(|| crate::upstream::ToolMeta::from_request(req_json));
 
-    let mut payload = request_body::AttemptBody::new(req_json, downstream == key.protocol);
+    let mut payload = request_body::AttemptBody::new(req_json, downstream == key.protocol.intermediate());
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("model".into(), Value::String(real_model.clone()));
     }
-    inject_default_effort(store, category, &mut payload, downstream, key.protocol);
+    inject_default_effort(store, category, &mut payload, downstream, key.protocol.intermediate());
     // 与 try_stream_to_key 同进同退：Key 参数注入必须两条路径都做，
     // 否则「非流式生效、流式不生效」这种按客户端而异的分叉极难归因。
     // 同样跳过 count_tokens 等非补全子路径（见 path_takes_sampling_params）。
     // 输出 token 上限不从 Key 补写；apply_key_params 只处理 temperature / top_p。
     if path_takes_sampling_params(path) {
-        apply_key_params(&mut payload, &key.params, key.protocol);
+        apply_key_params(&mut payload, &key.params, key.protocol.intermediate());
     }
 
     // 跨协议转换（下游协议 → 上游 Key 协议；同协议时 convert_request 内部直接返回克隆）
-    payload.convert(downstream, key.protocol);
+    payload.convert(downstream, key.protocol.intermediate());
     // 与流式路径同进同退：补 Anthropic 必填的 max_tokens（见那里的完整说明）。
     // `mut`：下面拿到 budget 400 时要就地整流 `thinking.budget_tokens` 再重发一次。
     if path_takes_sampling_params(path) {
@@ -1766,7 +1763,7 @@ async fn forward_to_key(
     } else {
         crate::upstream::strip_pending_effort(&mut payload);
     }
-    crate::upstream::validate_tools_for(key.protocol, &payload)?;
+    crate::upstream::validate_tools_for(key.protocol.intermediate(), &payload)?;
     // 跨协议转换出来的 Anthropic 请求打 prompt-caching 断点（省长会话重发；判据见函数文档）。
     // 在日志快照之前，让快照如实反映我们发出去的 body。
     let cache_injection = inject_cache_if_converted(&mut payload, downstream, key);
@@ -1786,13 +1783,11 @@ async fn forward_to_key(
     // 目标 URL + 鉴权。
     // 同协议：原样保留下游路径 + query（count_tokens 等子路径正确透传）。
     // 跨协议：只能映射主补全端点（其它子路径无跨协议等价物，退回该上游协议的补全端点）。
-    let same_protocol = downstream == key.protocol;
-    let resource_path: std::borrow::Cow<str> = if same_protocol {
-        std::borrow::Cow::Borrowed(path)
-    } else {
-        std::borrow::Cow::Borrowed(key.protocol.completion_path())
-    };
-    let url = crate::upstream::join_endpoint(&key.base_url, &resource_path);
+    let same_protocol = downstream == key.protocol.intermediate();
+    let resource_path = if same_protocol { path } else { key.protocol.intermediate().completion_path() };
+    let signatures = gemini::Signatures::bind(store, gemini_session, key, &real_model, &secret);
+    let (url, adapter) = gemini::wire(&route.meter, key, &real_model, resource_path, false, &mut payload, signatures)?;
+    let native = adapter.is_some();
 
     // 用共享客户端（连接池复用），总超时按 Key 配置逐请求指定。
     let client = crate::upstream::shared_client_for(&url);
@@ -1821,14 +1816,8 @@ async fn forward_to_key(
     let deadline = tokio::time::Instant::now() + effective_to;
     let send_once = |body: &Value| {
         active.phase(active_requests::Phase::Waiting);
-        apply_upstream_headers(
-            client.post(&url).json(body).timeout(deadline.saturating_duration_since(tokio::time::Instant::now())),
-            key,
-            &secret,
-            fwd_headers,
-            &real_model,
-        )
-        .send()
+        let builder = client.post(&url).json(body).timeout(deadline.saturating_duration_since(tokio::time::Instant::now()));
+        if native { gemini::headers(builder, key, &secret) } else { apply_upstream_headers(builder, key, &secret, fwd_headers, &real_model) }.send()
     };
     let mut resp = send_once(&payload)
         .await
@@ -1847,7 +1836,7 @@ async fn forward_to_key(
     // 整流链（同 Key 立即重试）：预算 400 或图片 400 命中任一就改 payload 重发一次。
     // `||` 短路 → 每趟最多一个命中 → 总共只重发一次；两者判据互斥（预算查 budget_tokens，
     // 图片查 image+unsupported），顺序不影响。都幂等（改完再遇同错无可改、返回 false）。
-    if !status.is_success() && tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), &bytes).is_none() && {
+    if !native && !status.is_success() && tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), &bytes).is_none() && {
         let err = String::from_utf8_lossy(&bytes).into_owned();
         crate::upstream::rectify_thinking_budget(status.as_u16(), &err, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &err, &mut payload, store, category, key)
@@ -1865,16 +1854,19 @@ async fn forward_to_key(
     // 跨协议响应翻译：上游 2xx 时，把响应体从上游协议翻译回下游客户端期望的协议格式。
     // 请求已翻译（上面的 payload 转换），响应也必须翻译，否则下游客户端收到无法解析的异协议体。
     // 非 2xx 不翻译：错误体原样透传，便于日志显示上游真实错误。同协议时 convert_response 内部直接返回克隆。
+    if let Some(adapter) = adapter.filter(|_| status.is_success()) { bytes = gemini::reply(adapter, &bytes, &real_model, &mut status)?; }
+    let mut upstream_usage = None;
     let bytes = if status.is_success() && !same_protocol {
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => {
+                upstream_usage = crate::upstream::extract_usage(&v);
                 // 按请求的完整工具元数据还原 namespace 与 custom / tool_search 身份。
                 // 本分支条件与上面的收集条件是同一个，故必然已收集。
                 let meta = resp_meta
                     .clone()
                     .expect("跨协议分支下 resp_meta 必然已收集");
                 let translated =
-                    crate::upstream::convert_response_with_meta(&v, key.protocol, downstream, &meta);
+                    crate::upstream::convert_response_with_meta(&v, key.protocol.intermediate(), downstream, &meta);
                 Bytes::from(serde_json::to_vec(&translated).unwrap_or_else(|_| bytes.to_vec()))
             }
             Err(_) => bytes, // 解析失败（非 JSON）：原样透传
@@ -1884,10 +1876,11 @@ async fn forward_to_key(
     };
 
     let request_body = if req_log {
-        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+        request_body::trace(&payload)
     } else { String::new() };
     Ok(ForwardOutcome {
         request_body,
+        upstream_usage,
         url,
         real_model,
         status: status.as_u16(),
@@ -4523,6 +4516,41 @@ mod tests {
             manager.stop(CategoryType::ClaudeCli); store.flush_usage_if_dirty();
             assert!(dir.join("route-profiles.json").exists());
             drop(manager); drop(store); std::fs::remove_dir_all(dir).ok();
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_usage_counts_against_quota_without_request_logs_or_session_bills() {
+        use crate::store::routing::{config::CategoryPolicy, dispatch::Profile, save_policy};
+        let upstream = spawn_mock(429, r#"{"error":{"message":"retry"},"usage":{"input_tokens":17,"output_tokens":5,"cache_read_input_tokens":11}}"#).await;
+        let category = CategoryType::ClaudeCli;
+        for (sessions, streaming) in [(false, false), (true, false), (false, true)] {
+            let root = tempfile::tempdir().unwrap();
+            let store = Arc::new(Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap());
+            let mut settings = store.get_settings();
+            settings.request_log_enabled = false;
+            settings.upstream_retry_enabled = false;
+            store.save_settings(UserPrefs::from(&settings)).unwrap();
+            let id = uuid::Uuid::new_v4().to_string();
+            store.upsert_key(key(&id, 0, &upstream)).unwrap();
+            store.secrets.write().set(&id, "test-key").unwrap();
+            let mut policy = CategoryPolicy::default();
+            policy.advanced.sessions = sessions;
+            policy.advanced.profiles.insert(id.clone(), Profile { capacity: 100, hours: 24, ..Default::default() });
+            save_policy(&store, category, policy, None, 0).unwrap();
+            store.set_proxy_port(category, 0).unwrap();
+            let manager = ProxyManager::new(store.clone());
+            let port = manager.start(category).await.unwrap();
+            let mut request = reqwest::Client::builder().no_proxy().build().unwrap().post(format!("http://127.0.0.1:{port}/v1/messages"));
+            if !sessions { request = request.header("x-synaroute-session-id", "session"); }
+            let response = request.json(&json!({"model":"m","max_tokens":10,"stream":streaming,"messages":[{"role":"user","content":"hi"}]})).send().await.unwrap();
+            assert!(!response.status().is_success());
+            assert!(store.routing_runtime.insights.flush());
+            let saved: Value = serde_json::from_slice(&std::fs::read(root.path().join("routing-insights.json")).unwrap()).unwrap();
+            assert_eq!(saved["report"]["windows"][&id]["used"], 33);
+            assert_eq!(saved["report"]["rows"], json!([]));
+            assert!(store.list_all_events().iter().all(|event| !event.has_trace));
+            manager.stop_all();
         }
     }
 

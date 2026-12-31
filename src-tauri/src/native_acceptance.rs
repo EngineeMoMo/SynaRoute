@@ -4,6 +4,9 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+#[path = "native_workbench.rs"]
+pub mod workbench;
+
 struct Probe(Mutex<Option<Value>>);
 
 #[tauri::command]

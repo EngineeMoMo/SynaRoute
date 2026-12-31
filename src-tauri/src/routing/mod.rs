@@ -1,5 +1,10 @@
 pub mod config;
 pub mod runtime;
+pub mod insights;
+pub mod dispatch;
+pub mod simulator;
+pub mod history;
+pub mod library;
 mod continuations;
 pub mod catalog;
 pub mod identity;
@@ -11,6 +16,7 @@ pub mod policy;
 pub mod upstream_identity;
 #[cfg(test)] mod matrix_tests;
 #[cfg(test)] mod affinity_http_tests;
+#[cfg(test)] mod integration_tests;
 
 use super::Store;
 use crate::{error::AppResult, model::{CategoryType, ProviderKey}};
@@ -33,7 +39,7 @@ pub fn settings(store: &Store) -> AppResult<Settings> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct KeyOption { pub id: String, pub name: String, pub enabled: bool, pub models: Vec<String> }
+pub struct KeyOption { pub id: String, pub name: String, pub enabled: bool, pub protocol: crate::model::Protocol, pub models: Vec<String> }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryView {
@@ -68,7 +74,7 @@ pub fn view(store: &Store) -> AppResult<View> {
         let issues = policy.issues(&keys);
         let activity = store.routing_runtime.activities.lock().get(&category_id).cloned();
         CategoryView { category_id, policy, models, current, issues, activity, keys: keys.into_iter().map(|k| KeyOption {
-            id:k.id, name:k.name, enabled:k.enabled, models:k.models.into_iter().map(|m| m.real_name).collect(),
+            id:k.id, name:k.name, enabled:k.enabled, protocol:k.protocol, models:k.models.into_iter().map(|m| m.real_name).collect(),
         }).collect() }
     }).collect();
     Ok(View { revision:settings.revision, scenes:settings.scenes, categories, vault_locked: store.secrets.read().is_locked() })
@@ -105,9 +111,13 @@ pub fn save_policy(store: &Store, category: CategoryType, mut policy: CategoryPo
             let issues = policy.issues(&store.list_keys(category));
             if !issues.is_empty() { return Err(config::invalid(&issues.join("；"))); }
         }
+        history::automatic(store, "routing");
         store.mutate_and_persist(|cfg| {
             let mut settings = cfg.routing.settings()?.clone();
             if settings.revision != revision { return Err(config::invalid("路由策略已变化，请刷新后重试")); }
+            if policy.advanced != previous.advanced {
+                policy.advanced.validate_targets(&cfg.keys, category)?;
+            }
             settings.categories.insert(category, policy.clone());
             settings.revision += 1;
             cfg.routing = RoutingConfig::Known(Box::new(settings));
@@ -150,9 +160,11 @@ pub async fn save_routing_policy(app: tauri::AppHandle, state: tauri::State<'_, 
     Ok(result)
 }
 #[tauri::command]
-pub fn clear_routing_sessions(state: tauri::State<'_, crate::AppState>, category_id: CategoryType) {
+pub fn clear_routing_sessions(state: tauri::State<'_, crate::AppState>, category_id: CategoryType) -> Result<(), String> {
     state.store.routing_runtime.reset(category_id);
     crate::events::emit(crate::events::Topic::Settings, Some(category_id));
+    if !state.store.routing_runtime.insights.flush() { return Err("会话已从内存清除，但本地缓存文件无法更新".into()); }
+    Ok(())
 }
 #[tauri::command]
 pub fn routing_models(state: tauri::State<'_, crate::AppState>, category_id: CategoryType) -> Vec<String> {

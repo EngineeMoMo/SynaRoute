@@ -62,15 +62,13 @@ fn mutate_order<F>(store: &Store, category: CategoryType, transform: F) -> AppRe
 where
     F: FnOnce(&mut Vec<String>) -> AppResult<bool>,
 {
+    let _edit = store.routing_runtime.edit.lock();
+    let original = ordered_ids(&store.config.read(), category);
+    let mut ids = original.clone();
+    if !transform(&mut ids)? { return Ok(false); }
+    super::routing::history::automatic(store, "keys");
     store.mutate_and_persist_when(|cfg| {
-        let mut ids = ordered_ids(cfg, category);
-        let changed = match transform(&mut ids) {
-            Ok(value) => value,
-            Err(error) => return (Err(error), false),
-        };
-        if !changed {
-            return (Ok(false), false);
-        }
+        if ordered_ids(cfg, category) != original { return (Err(AppError::Invalid("Key 顺序已变化，请刷新后重试".into())), false); }
         for (i, id) in ids.iter().enumerate() {
             if let Some(k) = cfg.keys.iter_mut().find(|k| &k.id == id) {
                 k.priority = i as i32;

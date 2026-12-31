@@ -200,6 +200,27 @@ mod tests {
         path
     }
     #[test]
+    fn mixed_rollouts_are_selectable_on_cached_and_refreshed_pages() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        fixture(home, 1);
+        let path = fixture(home, 2);
+        let compressed = path.with_extension("jsonl.zst");
+        let data = fs::read(&path).unwrap();
+        fs::write(&compressed, zstd::encode_all(data.as_slice(), 1).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        for refresh in [false, false, true] {
+            let query = PageQuery { refresh, grouping: "time".into(), ..Default::default() };
+            let result = list(home, &[], &query).unwrap();
+            assert_eq!(result.page.unwrap().filtered_total, 2);
+            let row = result.rows.iter().find(|row| row.rel_path.ends_with(".jsonl.zst")).unwrap();
+            assert!(!row.database_only && !row.internal);
+            assert!(row.thread_id.ends_with("000000000002"));
+            assert_eq!(row.cwd, "D:/project");
+        }
+    }
+
+    #[test]
     fn pages_cover_rollout_only_sessions_and_refresh_on_changes() {
         let directory = tempfile::tempdir().unwrap();
         let paths: Vec<_> = (0..125).map(|index| fixture(directory.path(), index)).collect();

@@ -369,7 +369,7 @@ impl Store {
         let usage = crate::usage_store::UsageLedger::load(&config_path);
 
         let store = Self {
-            routing_runtime: routing::runtime::Runtime::default(),
+            routing_runtime: routing::runtime::Runtime::open(&config_path),
             active_requests: std::sync::Arc::default(),
             route_profiles: crate::diagnostics::route_profiles::ProfileStore::load(config_path.with_file_name("route-profiles.json")),
             config_path,
@@ -448,9 +448,7 @@ impl Store {
             needs_persist = true;
         }
 
-        // 后续版本迁移在此追加（如 config.config_version < 3 时的逻辑）
-
-        needs_persist
+        routing::history::migrate_gemini(config) || needs_persist
     }
 
     /// 为内置厂商回填预设模型（幂等）：仅当某内置厂商 preset_models 为空时，
@@ -902,9 +900,7 @@ impl Store {
     /// （`extract_usage` 对空/全零返回 `None`），所以一条没跑过请求的 Key 在这里**没有条目**。
     /// 用量页要的是并集，那一步在 `usage_cost::rows` 里做 —— 别在这里补零桶，
     /// 它会污染 flush 的增量计算。
-    pub fn token_usage_by_key(&self) -> Vec<TokenUsageByKey> {
-        self.usage.by_key()
-    }
+    pub fn token_usage_by_key(&self) -> Vec<TokenUsageByKey> { self.usage.by_key() }
 
     /// 同上，但不并模型：`(分类, Key, 模型)` 的明细。估价用（每个模型按自己的单价算）。
     pub fn token_usage_by_model(&self) -> Vec<TokenUsageByKey> {
@@ -1250,6 +1246,8 @@ impl Store {
         mode: crate::portable::ImportMode,
     ) -> AppResult<Vec<String>> {
         use crate::portable::ImportMode;
+        let _edit = self.routing_runtime.edit.lock();
+        routing::history::automatic(self, "import");
         self.mutate_and_persist(|cfg| {
             crate::portable::credentials::validate_reuse(cfg, payload, &self.secrets.read().all_key_ids())?;
             let removed: Vec<String> = if mode == ImportMode::Replace {
@@ -1399,12 +1397,16 @@ impl Store {
         if key.id.trim().is_empty() {
             key.id = new_key_id();
         }
-        let previous_credential_ref = self.get_key(&key.id).and_then(|existing| existing.credential_ref);
+        let _edit = self.routing_runtime.edit.lock();
+        let previous = self.get_key(&key.id);
+        let previous_credential_ref = previous.as_ref().and_then(|existing| existing.credential_ref.clone());
         self.prepare_credential_ref(&mut key, previous_credential_ref.is_some())?;
         let credential_changed = previous_credential_ref != key.credential_ref;
+        if previous.is_some() { routing::history::automatic(self, "keys"); }
         self.mutate_and_persist(|cfg| {
             balance::protect_key(&mut key, &mut self.secrets.write())?;
             if let Some(existing) = cfg.keys.iter_mut().find(|k| k.id == key.id) {
+                cfg.routing.key_changed(existing, &key);
                 if routing::upstream_identity::changed(existing, &key) { self.routing_runtime.invalidate_upstream(existing.category_id); self.routing_runtime.invalidate_upstream(key.category_id); }
                 // ⚠️ **运行态字段一律沿用库里现值，前端传什么都忽略**。
                 //
@@ -1442,20 +1444,9 @@ impl Store {
                 //
                 // 999 本身不当哨兵值特殊对待：它是个合法优先级，未来前端换成别的数字
                 // （或用户导入的配置里真有 999）时这条规则依然成立。
-                let collides = cfg
-                    .keys
-                    .iter()
-                    .any(|k| k.category_id == key.category_id && k.priority == key.priority);
-                if collides {
-                    let next = cfg
-                        .keys
-                        .iter()
-                        .filter(|k| k.category_id == key.category_id)
-                        .map(|k| k.priority)
-                        .max()
-                        .map(|m| m.saturating_add(1))
-                        .unwrap_or(0);
-                    key.priority = next;
+                let priorities = cfg.keys.iter().filter(|item| item.category_id == key.category_id).map(|item| item.priority);
+                if priorities.clone().any(|priority| priority == key.priority) {
+                    key.priority = priorities.max().unwrap_or_default().saturating_add(1);
                 }
                 cfg.keys.push(key.clone());
             }
@@ -1518,6 +1509,7 @@ impl Store {
     }
 
     pub fn delete_key(&self, key_id: &str) -> AppResult<()> {
+        let _edit = self.routing_runtime.edit.lock();
         // 大脑聚合引用检查：被引用时拒绝删除，并告诉用户该去哪里解除。
         //
         // 为什么必须拦而不是「删了顺手清理引用」：清理引用意味着**替用户改大脑聚合配置**
@@ -1541,8 +1533,10 @@ impl Store {
         // 时序修正：先删 config 并落盘成功,再移除密钥。旧写法先 remove 密钥再 persist config,
         // 若 config 落盘失败,重启后 init 读回旧 config 使 Key 复活、却已丢密钥(has_secret=true
         // 却取不到密钥的孤儿)。失败回滚见 mutate_and_persist。
+        routing::history::automatic(self, "keys");
         self.mutate_and_persist(|cfg| {
             cfg.keys.retain(|k| k.id != key_id);
+            cfg.routing.forget_key(key_id);
             Ok(())
         })?;
         // config 已成功落盘,现在移除密钥(SecretStore::remove 内部落盘 secrets.enc)。
@@ -1562,6 +1556,8 @@ impl Store {
     }
 
     pub fn toggle_key(&self, key_id: &str, enabled: bool) -> AppResult<()> {
+        let _edit = self.routing_runtime.edit.lock();
+        if self.get_key(key_id).is_some_and(|key| key.enabled != enabled) { routing::history::automatic(self, "keys"); }
         // 失败回滚：落盘失败不让内存领先磁盘（见 mutate_and_persist）。
         self.mutate_and_persist(|cfg| {
             if let Some(k) = cfg.keys.iter_mut().find(|k| k.id == key_id) {
@@ -1715,6 +1711,7 @@ impl Store {
     /// 有未落盘的用量就落盘一次（后台每 60s + 退出前）。返回是否真的写了盘。
     /// 增量口径、90 天滚动、失败重试都在 [`crate::usage_store::UsageLedger::flush`]。
     pub fn flush_usage_if_dirty(&self) -> bool {
+        self.routing_runtime.insights.flush();
         self.route_profiles.flush();
         self.usage.flush()
     }
@@ -1792,6 +1789,8 @@ impl Store {
 
     /// 更新某 Key 的模型列表（拉取模型后调用）
     pub fn set_models(&self, key_id: &str, models: Vec<ModelInfo>) -> AppResult<()> {
+        let _edit = self.routing_runtime.edit.lock();
+        routing::history::automatic(self, "keys");
         // 失败回滚：落盘失败不让内存领先磁盘（见 mutate_and_persist）。
         self.mutate_and_persist(|cfg| {
             if let Some(k) = cfg.keys.iter_mut().find(|k| k.id == key_id) {
@@ -2445,7 +2444,7 @@ impl Store {
         // 与生产构造器同样恢复用量累计：测试才能覆盖「重启后累计不归零」这条判据。
         let usage = crate::usage_store::UsageLedger::load(&config_path);
         let store = Self {
-            routing_runtime: routing::runtime::Runtime::default(),
+            routing_runtime: routing::runtime::Runtime::open(&config_path),
             active_requests: std::sync::Arc::default(),
             route_profiles: crate::diagnostics::route_profiles::ProfileStore::load(config_path.with_file_name("route-profiles.json")),
             config_path,

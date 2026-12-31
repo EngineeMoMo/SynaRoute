@@ -90,6 +90,9 @@ async fn collect_model_pages(
 /// 拉取模型列表（FR-004）。返回真实模型名数组。
 pub async fn fetch_models(key: &ProviderKey, secret: &str) -> AppResult<Vec<String>> {
     let client = build_client(key)?;
+    if key.protocol == crate::model::Protocol::Gemini {
+        return tokio::time::timeout(PAGING_TIMEOUT, gemini_models(&client, key, secret)).await.map_err(|_| paging_error("timeout"))?;
+    }
 
     // 不同厂商的模型端点路径不一致（DeepSeek 等第三方对 /v1/models 返回 404），
     // 依次尝试候选路径，任一 2xx 即用；全失败则汇总错误。
@@ -278,6 +281,35 @@ pub(super) fn non_json_models_hint(url: &str, text: &str) -> String {
 /// 从模型列表响应解析模型名，兼容多种结构：
 /// - OpenAI/Anthropic: `{data:[{id}]}`
 /// - 部分厂商: `{models:[{id/name}]}` 或顶层数组 `[{id/name}]`
+async fn gemini_models(client: &reqwest::Client, key: &ProviderKey, secret: &str) -> AppResult<Vec<String>> {
+    let url = crate::proxy::gemini::models_url(key)?;
+    let mut remaining = super::response_body::RESPONSE_LIMIT;
+    let mut names = Vec::new();
+    let mut seen = HashSet::new();
+    let mut tokens = HashSet::new();
+    let mut cursor = String::new();
+    for _ in 0..=MAX_EXTRA_PAGES {
+        let mut endpoint = url::Url::parse(&url).map_err(|_| paging_error("invalid URL"))?;
+        if !cursor.is_empty() { endpoint.query_pairs_mut().append_pair("pageToken", &cursor); }
+        let request = client.get(endpoint).timeout(fast_timeout(key));
+        let response = super::client::apply_auth(request, key, secret).send().await.map_err(|_| paging_error("Gemini network"))?;
+        if !response.status().is_success() { return Err(paging_error(response.status())); }
+        let bytes = super::response_body::read_limited(response, remaining, |_| {}).await.map_err(|_| paging_error("response too large"))?;
+        remaining = remaining.saturating_sub(bytes.len());
+        let page: Value = serde_json::from_slice(&bytes).map_err(|_| paging_error("invalid JSON"))?;
+        for item in page["models"].as_array().ok_or_else(|| paging_error("missing models"))? {
+            if item["supportedGenerationMethods"].as_array().is_some_and(|methods| !methods.iter().any(|method| method == "generateContent")) { continue; }
+            if let Some(name) = item["name"].as_str().and_then(|name| name.strip_prefix("models/")) {
+                if !name.is_empty() && seen.insert(name.to_owned()) { names.push(name.to_owned()); }
+            }
+        }
+        cursor = page["nextPageToken"].as_str().unwrap_or_default().into();
+        if cursor.is_empty() && !names.is_empty() { return Ok(names); }
+        if cursor.is_empty() || cursor.len() > 4096 || !tokens.insert(cursor.clone()) { break; }
+    }
+    Err(paging_error("Gemini incomplete model list"))
+}
+
 fn parse_model_names(body: &Value) -> Vec<String> {
     let pick = |item: &Value| -> Option<String> {
         item.get("id")
@@ -305,12 +337,13 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     async fn fetch_pages(replies: Vec<(u16, &str)>) -> (AppResult<Vec<String>>, Vec<String>) {
-        fetch_pages_at("/v1", replies).await
+        fetch_pages_at(crate::model::Protocol::Anthropic, "/v1", replies).await
     }
 
-    async fn fetch_pages_at(base: &str, replies: Vec<(u16, &str)>) -> (AppResult<Vec<String>>, Vec<String>) {
+    async fn fetch_pages_at(protocol: crate::model::Protocol, base: &str, replies: Vec<(u16, &str)>) -> (AppResult<Vec<String>>, Vec<String>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let key = ProviderKey {
+            protocol,
             base_url: format!("http://{}{base}", listener.local_addr().unwrap()),
             ..Default::default()
         };
@@ -335,6 +368,18 @@ mod tests {
             _ = serve => unreachable!(),
         };
         (result, requests)
+    }
+
+    #[tokio::test]
+    async fn gemini_discovers_only_generation_models_and_follows_cursor() {
+        let (result, requests) = fetch_pages_at(crate::model::Protocol::Gemini, "/v1beta", vec![
+            (200, r#"{"models":[{"name":"models/chat","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"a&b"}"#),
+            (200, r#"{"models":[{"name":"models/chat"},{"name":"models/chat2"}]}"#),
+        ]).await;
+        assert_eq!(result.unwrap(), ["chat", "chat2"]);
+        assert!(requests[1].contains("/v1beta/models?pageToken=a%26b"));
+        assert!(requests[0].contains("x-goog-api-key: fixture-secret"));
+        assert!(!requests[0].contains("authorization:"));
     }
 
     #[tokio::test]
@@ -365,7 +410,7 @@ mod tests {
         let bodies: Vec<_> = (0..=MAX_EXTRA_PAGES).map(|number| {
             serde_json::json!({"data":[format!("model{number}")], "has_more":true, "last_id":format!("id{number}")}).to_string()
         }).collect();
-        let (result, requests) = fetch_pages_at("/v1?type=chat&limit=2&after_id=start",
+        let (result, requests) = fetch_pages_at(crate::model::Protocol::Anthropic, "/v1?type=chat&limit=2&after_id=start",
             bodies.iter().map(|body| (200, body.as_str())).collect()).await;
         assert!(result.unwrap_err().to_string().contains("分页上限"));
         assert_eq!(requests.len(), MAX_EXTRA_PAGES + 1);

@@ -423,11 +423,12 @@ pub(crate) fn daily_costs(store: &Store) -> Vec<DailyCost> {
 /// 🔴 **墓碑只在用量真的落了盘之后才删**：反过来的话，写盘失败 → 重启后用量复活、而算钱的事实
 /// 已经没了，那一行就从「（已删除）但金额照算」退化成「—」。返回值 = 磁盘上是否也已删掉。
 pub(crate) fn purge_key(store: &Store, key_id: &str) -> bool {
+    let insights_saved = store.routing_runtime.insights.purge(key_id);
     let persisted = store.usage.purge_key(key_id);
     if persisted {
         usage_keys::forget(Path::new(&store.config_path_display()), key_id);
     }
-    persisted
+    persisted && insights_saved
 }
 
 #[cfg(test)]

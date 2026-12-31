@@ -57,6 +57,7 @@ import type { AgentConfigAction, AgentConfigView, ConfigAgent } from "./agentAcc
 import type { ActiveRequest, RequestStopResult, RouteActivity } from "./activeRequests";
 import type { KeyChatRequest, KeyChatReply, KeyChatStarted } from "./keyChat";
 import type { EventCursor, EventDelta } from "./eventFeed";
+import type { Catalog as AgentCatalog, Change as AgentChange, Report as RoutingReport, Simulation, ServerStats, HistoryPreview } from "./agentHub";
 
 // Browser preview only: one mutable status so the switches stay consistent with each other.
 const layaMock: LayaLocalStatus = { supported: true, phase: "idle", endpoint: "http://127.0.0.1:8000/v1/systemone", logs: [], error: null, installed: false, autostart: false, mirror: false };
@@ -652,6 +653,26 @@ export const api = {
 
   // ---- 文件目录选择 ----
   pickDirectory: () => call<string | null>("pick_directory", undefined, async () => null),
+  memorySource: (relPath: string) => call<string[]>("memory_source", { relPath }, desktopOnly),
+  saveCostReport: (csv: string) => call<string | null>("save_cost_report", { csv }, desktopOnly),
+  simulateRoute: (category: CategoryType, model: string, tokens: number, sticky: string | null, draft: CategoryPolicy) =>
+    call<Simulation>("simulate_route", { category, model, tokens, sticky, draft }, desktopOnly),
+  agentServiceStats: () => call<Record<string, ServerStats>>("agent_service_stats", undefined, () => ({})),
+  activateWorkspace: (path: string, revision: number, token: string | null) => call<RoutingSyncResult[]>("activate_workspace", { path, revision, token }, desktopOnly),
+  configHistory: (action: "save" | "list" | "restore", name = "", scope = "", expected = "") =>
+    call<string[]>("config_history", { action, name, scope, expected }, () => action === "list" ? [] : desktopOnly()),
+  previewHistory: (name: string, scope: string) => call<HistoryPreview>("config_history", { action: "preview", name, scope, expected: "" }, desktopOnly),
+  historyFailed: () => call<boolean>("config_history", { action: "status", name: "", scope: "", expected: "" }, () => false),
+  memoryHistory: (name: string) => call<{ skipped: number; versions: { name: string; content: { title: string; markdown: string } }[] }>("config_history", { action: "memory", name, scope: "", expected: "" }, desktopOnly),
+  routingInsights: (clear = false, summary = false) => call<RoutingReport>("routing_insights", { clear, summary }, async () => ({ rows: [], windows: {}, observations: {} })),
+  agentLibrary: (catalog: AgentCatalog | null = null) => call<AgentCatalog>("agent_library", { catalog }, async () => {
+    if (catalog) return desktopOnly();
+    return { revision: 0, entries: [], servers: [], activeProject: null };
+  }),
+  syncAgentLibrary: (category: CategoryType, remove: boolean, token: string | null) => call<AgentChange>("sync_agent_library", { category, remove, token }, desktopOnly),
+  probeAgentServer: (name: string, revision: number) => call<string[]>("probe_agent_server", { name, revision }, desktopOnly),
+  manageAgentServer: (name: string, action: "start" | "stop" | "status" | "restart", revision: number) =>
+    call<string[]>("manage_agent_server", { name, action, revision }, async () => action === "status" ? [] : desktopOnly()),
 
   getDefaultLogDir: () => call<string>("get_default_log_dir", undefined, async () => "C:\\AppData\\SynaRoute\\logs"),
 

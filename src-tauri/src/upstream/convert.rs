@@ -308,7 +308,7 @@ pub fn convert_request(body: &Value, from: Protocol, to: Protocol) -> Value {
     // 1. 下游 → Chat 中枢
     let chat = match from {
         Protocol::Anthropic => anthropic_to_openai(body),
-        Protocol::OpenaiChat => body.clone(),
+        Protocol::OpenaiChat | Protocol::Gemini => body.clone(),
         Protocol::OpenaiResponses => responses_to_chat(body),
     };
     // 2. Chat 中枢 → 上游
@@ -318,7 +318,7 @@ pub fn convert_request(body: &Value, from: Protocol, to: Protocol) -> Value {
         // API 认的是顶层 `reasoning_effort` 字符串（minimal/low/medium/high，无 xhigh）。若原样把
         // reasoning 对象发给 Chat 上游，推理强度会被忽略，严格上游还可能因未知字段报 400。
         // 故在此把 reasoning.effort 归一并落成顶层 reasoning_effort，同时移除 reasoning 对象。
-        Protocol::OpenaiChat => {
+        Protocol::OpenaiChat | Protocol::Gemini => {
             let mut chat = chat;
             if let Some(obj) = chat.as_object_mut() {
                 let effort = obj
@@ -371,12 +371,12 @@ pub fn convert_response_ext(
     }
     let chat = match from {
         Protocol::Anthropic => anthropic_resp_to_openai(body),
-        Protocol::OpenaiChat => body.clone(),
+        Protocol::OpenaiChat | Protocol::Gemini => body.clone(),
         Protocol::OpenaiResponses => responses_resp_to_chat(body),
     };
     match to {
         Protocol::Anthropic => openai_resp_to_anthropic(&chat),
-        Protocol::OpenaiChat => {
+        Protocol::OpenaiChat | Protocol::Gemini => {
             let mut chat = chat;
             strip_internal_reasoning_fields(&mut chat);
             chat
@@ -401,12 +401,12 @@ pub fn convert_response_with_meta(
     }
     let chat = match from {
         Protocol::Anthropic => anthropic_resp_to_openai(body),
-        Protocol::OpenaiChat => body.clone(),
+        Protocol::OpenaiChat | Protocol::Gemini => body.clone(),
         Protocol::OpenaiResponses => responses_resp_to_chat(body),
     };
     match to {
         Protocol::Anthropic => openai_resp_to_anthropic(&chat),
-        Protocol::OpenaiChat => {
+        Protocol::OpenaiChat | Protocol::Gemini => {
             let mut chat = chat;
             strip_internal_reasoning_fields(&mut chat);
             chat
