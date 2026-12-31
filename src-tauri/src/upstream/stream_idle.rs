@@ -120,18 +120,70 @@ where
         /// 已注入超时事件：再被 poll 一次就结束，不会重复注入。
         Done,
     }
+    // 首字节阶段是**一个绝对 deadline**：网关持续发 lifecycle 事件（Responses 的
+    // response.created、Anthropic 的 message_start/ping、Chat 的纯 role 分片、SSE 注释）
+    // 不能反复重置计时器；否则只发 lifecycle 的网关永远等不到失败转移。
+    // 一旦检测到语义输出，切回每个 chunk 重置的普通 idle 超时。
+    #[derive(Clone, Copy)]
+    enum Phase {
+        Priming(tokio::time::Instant),
+        Idle,
+        Disabled,
+    }
+    let phase = if idle.is_zero() {
+        Phase::Disabled
+    } else {
+        Phase::Priming(tokio::time::Instant::now() + idle)
+    };
+    let detector = super::stream_priming::PrimingDetector::default();
     // permit 跟着状态一起搬。**不许在这里 `let _ = permit;`** —— 那会当场释放槽位，
     // 让整个并发上限退化成「只限握手」，而那种失效完全静默。
-    futures_util::stream::unfold((St::Live(Box::pin(stream)), permit), move |(st, permit)| async move {
-        match st {
-            St::Live(mut s) => match tokio::time::timeout(idle, s.next()).await {
-                Ok(Some(item)) => Some((item, (St::Live(s), permit))),
-                Ok(None) => None,
-                Err(_) => Some((Ok(idle_error_event(idle)), (St::Done, permit))),
-            },
-            St::Done => None,
-        }
-    })
+    futures_util::stream::unfold(
+        ((St::Live(Box::pin(stream)), permit), detector, phase),
+        move |((st, permit), mut detector, mut phase)| async move {
+            match st {
+                St::Live(mut s) => {
+                    let next = match phase {
+                        Phase::Priming(deadline) => {
+                            match tokio::time::timeout_at(deadline, s.next()).await {
+                                Ok(item) => item,
+                                Err(_) => {
+                                    return Some((
+                                        Ok(idle_error_event(idle)),
+                                        ((St::Done, permit), detector, Phase::Idle),
+                                    ));
+                                }
+                            }
+                        }
+                        Phase::Idle => match tokio::time::timeout(idle, s.next()).await {
+                            Ok(item) => item,
+                            Err(_) => {
+                                return Some((
+                                    Ok(idle_error_event(idle)),
+                                    ((St::Done, permit), detector, phase),
+                                ));
+                            }
+                        },
+                        Phase::Disabled => s.next().await,
+                    };
+                    match next {
+                        Some(item) => {
+                            if matches!(phase, Phase::Priming(_)) {
+                                if let Ok(bytes) = &item {
+                                    if detector.observe(bytes) {
+                                        phase = Phase::Idle;
+                                    }
+                                }
+                            }
+                            Some((item, ((St::Live(s), permit), detector, phase)))
+                        }
+                        None => None,
+                    }
+                }
+                St::Done => None,
+            }
+        },
+    )
 }
 
 #[cfg(test)]
@@ -186,6 +238,80 @@ mod tests {
         assert_eq!(g.next().await.unwrap().unwrap(), Bytes::from("a"));
         assert_eq!(g.next().await.unwrap().unwrap(), Bytes::from("b"));
         assert!(g.next().await.is_none(), "正常结束不该被加料");
+    }
+
+    fn timed_chunks(
+        items: Vec<(u64, &'static str)>,
+    ) -> impl Stream<Item = Result<Bytes, reqwest::Error>> + Send + Sync + 'static {
+        futures_util::stream::iter(items).then(|(ms, text)| async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            Ok::<Bytes, reqwest::Error>(Bytes::from_static(text.as_bytes()))
+        })
+    }
+
+    /// 首字节超时是绝对 deadline：持续发 lifecycle 事件不能无限续命。
+    #[tokio::test(start_paused = true)]
+    async fn lifecycle_events_do_not_reset_the_priming_deadline() {
+        let lifecycle = "event: response.created\ndata: {\"type\":\"response.created\"}\n\n";
+        let mut g = Box::pin(guard_with(
+            timed_chunks(vec![(400, lifecycle); 5]),
+            Duration::from_secs(1),
+            None,
+        ));
+        let started = tokio::time::Instant::now();
+        assert!(g.next().await.is_some(), "first lifecycle chunk arrives at 0.4s");
+        assert!(g.next().await.is_some(), "second lifecycle chunk arrives at 0.8s");
+        let injected = g.next().await.expect("deadline must fire").expect("error event is Ok");
+        assert!(String::from_utf8_lossy(&injected).starts_with("event: error"));
+        assert!(
+            started.elapsed() < Duration::from_millis(1100),
+            "deadline should expire once after one second, elapsed {:?}",
+            started.elapsed()
+        );
+        assert!(g.next().await.is_none());
+    }
+
+    /// 语义输出之后切回「每个 chunk 重置」的普通 idle 超时。
+    #[tokio::test(start_paused = true)]
+    async fn semantic_output_switches_back_to_per_chunk_idle_timeout() {
+        let lifecycle = "event: message_start\ndata: {\"type\":\"message_start\"}\n\n";
+        let output = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\n";
+        let mut g = Box::pin(guard_with(
+            timed_chunks(vec![
+                (400, lifecycle),
+                (400, lifecycle),
+                (100, output),
+                (800, output),
+                (800, output),
+                (800, output),
+            ])
+            .chain(futures_util::stream::pending()),
+            Duration::from_secs(1),
+            None,
+        ));
+        for index in 0..6 {
+            let chunk = g.next().await.unwrap_or_else(|| panic!("chunk {index} timed out"));
+            assert!(chunk.is_ok());
+        }
+        let injected = g
+            .next()
+            .await
+            .expect("silence after output still times out")
+            .expect("error event is Ok");
+        assert!(String::from_utf8_lossy(&injected).starts_with("event: error"));
+    }
+
+    /// 0 禁用超时（与 cc-switch 的语义一致）。
+    #[tokio::test(start_paused = true)]
+    async fn zero_idle_disables_the_guard() {
+        let pending = futures_util::stream::pending::<Result<Bytes, reqwest::Error>>();
+        let mut g = Box::pin(guard_with(pending, Duration::ZERO, None));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), g.next())
+                .await
+                .is_err(),
+            "zero must disable both priming and idle timeouts"
+        );
     }
 
     /// 🔴 接线判据：`proxy.rs` 的**两个**流式出口都必须经过本模块。

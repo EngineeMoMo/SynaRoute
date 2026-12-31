@@ -1397,26 +1397,10 @@ async fn try_stream_to_key(
     // SSE 翻译方向：同协议为 None（原样透传）；跨协议按方向重组事件流。
     let sse_dir = crate::upstream::sse_direction(downstream, key.protocol);
 
-    // 响应侧翻译需要的三个工具集合**必须在消费 req_json 之前收集**（P2-5 第二步）。
-    //
-    // 只在跨协议（sse_dir.is_some()）时才收集：同协议是原样透传，用不到它们，
-    // 而同协议恰恰是最常见的路径——不能为了这里的便利给它增加无谓工作。
-    //
-    // 三者都是对下游 body 的**纯读取**（读 tools 声明），而下面只改 model / effort，
-    // 故「先收集再改」与「先改再收集」结果一致。
-    let tool_sets = sse_dir.map(|_| {
-        // 从下游请求 tools 收集 namespace 名（Codex 把 MCP 工具折叠成 type:"namespace"）。
-        // 响应侧回填 function_call 时据此把全名 <ns>__<sub> 拆回 {name, namespace} 两字段——
-        // Codex router 用结构化 ToolName{namespace,name} 查表，不拆 name 字符串，缺 namespace
-        // 字段就报 unsupported call（大脑聚合失效根因）。
-        let namespaces = crate::upstream::collect_tool_namespaces(req_json);
-        let custom_tools = crate::upstream::collect_custom_tools(req_json);
-        // Codex 的延迟工具检索器（type:"tool_search"）：模型对它的调用必须回程成
-        // tool_search_call，Codex 才会本地跑 BM25 检索并在下一轮把 MCP 工具真 schema
-        // 灌进 tool_search_output —— 那是 mcp__* 工具唯一的来源。
-        let search_tools = crate::upstream::collect_search_tools(req_json);
-        (namespaces, custom_tools, search_tools)
-    });
+    // 响应侧翻译需要的工具元数据必须在消费 req_json 之前收集（只在跨协议时）：
+    // ToolMeta 统一展开顶层 tools / additional_tools / tool_search_output，覆盖
+    // namespace 内的 function / custom / tool_search 子项，并负责回程身份还原。
+    let tool_meta = sse_dir.map(|_| crate::upstream::ToolMeta::from_request(req_json));
 
     // 下游协议 → 上游 Key 协议：请求体按需转换。
     //
@@ -1535,6 +1519,7 @@ async fn try_stream_to_key(
         if tokio::time::Instant::now() < deadline && soft_error::policy_rejection(status.as_u16(), body.as_bytes()).is_none()
             && (crate::upstream::rectify_thinking_budget(status.as_u16(), &body, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &body, &mut payload, store, category, key)
+            || crate::upstream::rectify_reasoning_replay(status.as_u16(), &body, &mut payload, store, category, key)
             || rectify_cache_rejection(status.as_u16(), &body, &mut payload, store, category, key, &cache_injection))
         {
             resp = probe!();
@@ -1551,8 +1536,8 @@ async fn try_stream_to_key(
     }
 
     let translator = sse_dir.map(|dir| {
-        let (namespaces, custom_tools, search_tools) = tool_sets.expect("sse_dir 为 Some 时 tool_sets 必然已收集");
-        crate::upstream::SseTranslator::with_namespaces_and_custom(dir, namespaces, custom_tools, search_tools)
+        let meta = tool_meta.expect("sse_dir 为 Some 时 tool_meta 必然已收集");
+        crate::upstream::SseTranslator::with_meta(dir, meta)
     });
     let response = streaming::response(resp, permit, store, category, key, secret.as_str(), requested_model, &real_model,
         downstream, translator, route_lease, active.clone())?;
@@ -1755,19 +1740,9 @@ async fn forward_to_key(
     // 判定下游请求协议（按 path），与目标 Key 协议做适配
     let downstream = downstream_protocol(path);
 
-    // 响应侧翻译需要的两个工具集合**必须在消费 req_json 之前收集**（P2-5 第二步）。
-    // 只在跨协议时才需要（同协议响应原样透传），而同协议是最常见路径——
-    // 不能为这里的便利给它增加无谓工作。两者都是对下游 body 的纯读取（读 tools 声明），
-    // 而下面只改 model / effort，故先收集与后收集结果一致。
-    let resp_tool_sets = (downstream != key.protocol).then(|| {
-        (
-            crate::upstream::collect_custom_tools(req_json),
-            crate::upstream::collect_search_tools(req_json),
-            // namespaces：跨协议→Responses 时，回程 function_call 全名要按它拆成 name+namespace
-            // 两字段，否则 Codex router 认不出 MCP 工具（unsupported call）。与流式路径同源收集。
-            crate::upstream::collect_tool_namespaces(req_json),
-        )
-    });
+    // 响应侧翻译需要的工具元数据必须在消费 req_json 之前收集（只在跨协议时）。
+    let resp_meta = (downstream != key.protocol)
+        .then(|| crate::upstream::ToolMeta::from_request(req_json));
 
     let mut payload = request_body::AttemptBody::new(req_json, downstream == key.protocol);
     if let Some(obj) = payload.as_object_mut() {
@@ -1876,6 +1851,7 @@ async fn forward_to_key(
         let err = String::from_utf8_lossy(&bytes).into_owned();
         crate::upstream::rectify_thinking_budget(status.as_u16(), &err, &mut payload, store, category, key)
             || crate::upstream::rectify_unsupported_image(status.as_u16(), &err, &mut payload, store, category, key)
+            || crate::upstream::rectify_reasoning_replay(status.as_u16(), &err, &mut payload, store, category, key)
             || rectify_cache_rejection(status.as_u16(), &err, &mut payload, store, category, key, &cache_injection)
     } {
         resp = send_once(&payload)
@@ -1892,23 +1868,13 @@ async fn forward_to_key(
     let bytes = if status.is_success() && !same_protocol {
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => {
-                // 传入两个工具集合：Chat→Responses 时把 apply_patch 等的回程 item type 改写为
-                // custom_tool_call、tool_search 的改写为 tool_search_call（否则 Codex router
-                // 认不出：前者工具执行失败，后者检索发不起来→MCP 工具拿不到 schema）。
-                // 其他协议对不涉及此逻辑。
-                // 已在消费 req_json 之前收集好（见函数上方 resp_tool_sets）。
-                // 本分支的条件 `!same_protocol` 与那里的收集条件是同一个，故必然是 Some。
-                let (custom_tools, search_tools, namespaces) = resp_tool_sets
+                // 按请求的完整工具元数据还原 namespace 与 custom / tool_search 身份。
+                // 本分支条件与上面的收集条件是同一个，故必然已收集。
+                let meta = resp_meta
                     .clone()
-                    .expect("跨协议分支下 resp_tool_sets 必然已收集");
-                let translated = crate::upstream::convert_response_ext(
-                    &v,
-                    key.protocol,
-                    downstream,
-                    &custom_tools,
-                    &search_tools,
-                    &namespaces,
-                );
+                    .expect("跨协议分支下 resp_meta 必然已收集");
+                let translated =
+                    crate::upstream::convert_response_with_meta(&v, key.protocol, downstream, &meta);
                 Bytes::from(serde_json::to_vec(&translated).unwrap_or_else(|_| bytes.to_vec()))
             }
             Err(_) => bytes, // 解析失败（非 JSON）：原样透传
@@ -5342,12 +5308,18 @@ mod tests {
             2,
             "图片整流应恰好接在流式 + 非流式两条转发路径各一次 —— 漏一条=那个客户端的图片400不自愈"
         );
+        assert_eq!(
+            src.matches("rectify_reasoning_replay(").count(),
+            2,
+            "reasoning 重放整流应恰好接在流式 + 非流式两条转发路径各一次"
+        );
         // 候选循环前段(req_json)绝不能出现任一整流 —— 那正是本轮修掉的错误位置(对 Codex 恒 no-op)。
         let loop_seg = src.split("fn try_stream_to_key").next().unwrap_or("");
         assert!(
             !loop_seg.contains("rectify_thinking_budget(")
-                && !loop_seg.contains("rectify_unsupported_image("),
-            "🔴 预算/图片整流不许挂在候选循环前段(req_json 上对 Codex 恒 no-op)"
+                && !loop_seg.contains("rectify_unsupported_image(")
+                && !loop_seg.contains("rectify_reasoning_replay("),
+            "🔴 预算/图片/reasoning 重放整流不许挂在候选循环前段(req_json 上对 Codex 恒 no-op)"
         );
     }
 

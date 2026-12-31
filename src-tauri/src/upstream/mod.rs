@@ -31,7 +31,10 @@ pub(crate) mod sse_frames;
 #[cfg(test)] #[path = "sse_lifecycle_tests.rs"] mod sse_lifecycle_tests;
 mod error_hint;
 pub(crate) mod error_redaction;
+mod stream_priming;
 mod stream_idle;
+mod reasoning_bridge;
+mod reasoning_replay;
 mod thinking_effort; // Anthropic 两套 thinking 形态 → 中枢档位；来由见该文件模块注释
 /// 文本模型拒绝图片时的被动剥图整流；与 `thinking_rectify` 同类（上游拒某种请求体→改体自愈）。
 mod media_rectify;
@@ -62,6 +65,7 @@ pub use discovery::fetch_models;
 pub use probe::{health_probe, health_probe_real};
 pub use sse::{sse_direction, SseTranslator};
 pub(crate) use stream_idle::guard as guard_stream_idle;
+pub(crate) use reasoning_replay::rectify_on_reasoning_replay_rejection as rectify_reasoning_replay;
 // 「这个 JSON 载荷是不是上游报错」的**唯一**判据。非流式那条路
 // （`proxy::soft_error`）复用它 —— 两侧各写一份的话，迟早只有一处被修。
 pub(crate) use sse::sse_error::upstream_error_message;
@@ -80,8 +84,11 @@ pub(crate) use thinking_rectify::{
 pub use convert::{
     apply_pending_thinking, convert_request_owned, convert_response_ext, strip_pending_effort,
 };
+pub(crate) use convert::convert_response_with_meta;
 pub use tool_schema::{validate_openai_tool_schemas, validate_tools_for};
+#[allow(unused_imports)] // 保留 crate::upstream::collect_* 对外契约路径；生产已改用 ToolMeta，仅测试与 API 守卫引用。
 pub use tools_meta::{collect_custom_tools, collect_search_tools, collect_tool_namespaces};
+pub(crate) use tools_meta::ToolMeta;
 pub use session::{
     ImagePart, MultimodalPrompt, ToolDef, ToolInvocation, ToolResultMsg, ToolSession, TurnOutcome,
     TurnParams,
@@ -419,9 +426,9 @@ mod tests {
 
     /// 🔴 `proxy.rs` 那两处 `expect("…必然已收集")` 成立的**唯一依据**，钉住它的来源。
     ///
-    /// 审查时确认过：它们**当前不会 panic** —— `tool_sets` 是
+    /// 审查时确认过：它们**当前不会 panic** —— `tool_meta` 是
     /// `sse_dir.map(|_| …)` 出来的，`Option::map` 的语义已经保证「`sse_dir` 是 Some ⟹
-    /// `tool_sets` 是 Some」；`resp_tool_sets` 同理由 `(downstream != key.protocol).then(…)`
+    /// `tool_meta` 是 Some」；`resp_meta` 同理由 `(downstream != key.protocol).then(…)`
     /// 派生，与使用它的那个分支条件是同一个判断。Rust 只是不知道两个 `Option` 的关联。
     ///
     /// 也就是说风险不在今天，而在**日后有人把生成条件改成别的** —— 那时 `expect` 会
@@ -435,13 +442,13 @@ mod tests {
         let src = std::fs::read_to_string("src/proxy.rs").unwrap();
         let prod = crate::proxy::custom_headers::production_code_only(&src);
         assert!(
-            prod.contains("let tool_sets = sse_dir.map("),
-            "tool_sets 必须由 sse_dir.map 派生 —— 那是 expect(\"sse_dir 为 Some 时…\") \
+            prod.contains("let tool_meta = sse_dir.map("),
+            "tool_meta 必须由 sse_dir.map 派生 —— 那是 expect(\"sse_dir 为 Some 时…\") \
              成立的唯一依据。改成别的条件就得同时把那个 expect 换成真正的错误处理"
         );
         assert!(
-            prod.contains("let resp_tool_sets = (downstream != key.protocol).then("),
-            "resp_tool_sets 必须由「跨协议」这同一个条件派生 —— 那是它那处 expect 的唯一依据"
+            prod.contains("let resp_meta = (downstream != key.protocol)"),
+            "resp_meta 必须由「跨协议」这同一个条件派生 —— 那是它那处 expect 的唯一依据"
         );
     }
 
@@ -463,22 +470,25 @@ mod tests {
         assert_eq!(slot(Some(&json!(-1))), Some(0), "负数 as_u64 取不到 → 0");
     }
 
-    /// 🔴 接线判据：`sse.rs` 的两个 `Vec` 扩容点必须真的经过 `tool_slot`。
+    /// 🔴 接线判据：`sse_lifecycle.rs` 的两个 `Vec` 扩容点必须真的经过 `tool_slot`。
     ///
-    /// 上面那条只测函数本身 —— 把 sse.rs 改回
+    /// 上面那条只测函数本身 —— 把 sse_lifecycle.rs 改回
     /// `tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize` 它照样绿，
     /// 而那正是那条内存耗尽路径本身。
     #[test]
     fn the_streaming_accumulators_must_go_through_tool_slot() {
-        let src = std::fs::read_to_string("src/upstream/sse.rs").unwrap();
-        let prod = crate::proxy::custom_headers::production_code_only(&src);
+        let sse = std::fs::read_to_string("src/upstream/sse.rs").unwrap();
+        let lifecycle = std::fs::read_to_string("src/upstream/sse_lifecycle.rs").unwrap();
+        let prod_sse = crate::proxy::custom_headers::production_code_only(&sse);
+        let prod_lifecycle = crate::proxy::custom_headers::production_code_only(&lifecycle);
         assert_eq!(
-            prod.matches("super::tool_slot(").count(),
+            prod_lifecycle.matches("super::super::tool_slot(").count(),
             2,
             "Chat 增量累积有两处，都必须走上限判据"
         );
         assert!(
-            !prod.contains("as_u64().unwrap_or(0) as usize"),
+            !prod_sse.contains("as_u64().unwrap_or(0) as usize")
+                && !prod_lifecycle.contains("as_u64().unwrap_or(0) as usize"),
             "不许绕过 tool_slot 直接把上游整数当下标用"
         );
     }

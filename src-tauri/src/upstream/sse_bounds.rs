@@ -34,6 +34,15 @@ pub(super) const MAX_TOOL_ARGS_BYTES: usize = 1024 * 1024;
 /// 槽位数上限。与 [`super::super::tool_slot`] 的口径一致 —— 两侧都是「上游说要几个」。
 pub(super) const MAX_TOOL_SLOTS: usize = 256;
 
+/// 单个工具名的字节上限。
+pub(super) const MAX_TOOL_NAME_BYTES: usize = 1024;
+
+/// 同时存活的 Anthropic thinking 块状态上限。
+pub(super) const MAX_THINKING_BLOCKS: usize = 256;
+
+/// 流内 reasoning item id 记录集合上限。
+pub(super) const MAX_REASONING_IDS: usize = 512;
+
 /// 行缓冲上限。
 ///
 /// 🔴 **它补的是「上限一条都执行不到」那条路**：`push` 靠找 `\n` 切行，行内才轮到参数/
@@ -77,6 +86,9 @@ pub(super) enum LimitKind {
     ToolArgs,
     ToolSlots,
     ToolSeen,
+    ToolName,
+    ThinkingBlocks,
+    ReasoningIds,
     LineBuffer,
     Accum,
 }
@@ -87,6 +99,9 @@ impl LimitKind {
             Self::ToolArgs => format!("单个工具调用的参数超过 {MAX_TOOL_ARGS_BYTES} 字节"),
             Self::ToolSlots => format!("工具调用数超过 {MAX_TOOL_SLOTS}"),
             Self::ToolSeen => format!("工具调用去重记录超过 {MAX_TOOL_SEEN} 条"),
+            Self::ToolName => format!("工具名超过 {MAX_TOOL_NAME_BYTES} 字节"),
+            Self::ThinkingBlocks => format!("thinking 块状态超过 {MAX_THINKING_BLOCKS} 个"),
+            Self::ReasoningIds => format!("reasoning item 记录超过 {MAX_REASONING_IDS} 条"),
             Self::LineBuffer => format!(
                 "单行数据超过或 SSE 事件累计超过 {MAX_LINE_BYTES} 字节；上游可能并未在发送 SSE，或事件体异常过大"
             ),
@@ -104,6 +119,23 @@ pub(super) fn append_tool_args(dst: &mut String, chunk: &str) -> bool {
     true
 }
 
+/// 追加一段工具名分片；只有明确的前缀累计才替换，其余按增量拼接。
+pub(super) fn append_tool_name_fragment(current: &mut String, fragment: &str) -> bool {
+    if fragment.is_empty() || current == fragment {
+        return true;
+    }
+    let next = if current.is_empty() || fragment.starts_with(current.as_str()) {
+        fragment.to_owned()
+    } else {
+        format!("{current}{fragment}")
+    };
+    if next.len() > MAX_TOOL_NAME_BYTES {
+        return false;
+    }
+    *current = next;
+    true
+}
+
 impl SseTranslator {
     /// 完整 item 的参数也必须走同一条上限；失败时直接返回下游错误事件。
     pub(super) fn accept_complete_tool_args(&mut self, args: &str) -> Result<String, String> {
@@ -118,7 +150,7 @@ impl SseTranslator {
 
 
     /// 记下越界项。**先到的那一项赢** —— 它是根因，后面那些多半是它的连带。
-    fn note_limit(&mut self, kind: LimitKind) {
+    pub(super) fn note_limit(&mut self, kind: LimitKind) {
         if self.limit_hit.is_none() {
             self.limit_hit = Some(kind);
         }
@@ -131,6 +163,53 @@ impl SseTranslator {
         if !append_tool_args(&mut self.tool_calls[slot].2, chunk) {
             self.note_limit(LimitKind::ToolArgs);
         }
+    }
+
+    pub(super) fn push_tool_name(&mut self, slot: usize, fragment: &str) {
+        if !append_tool_name_fragment(&mut self.tool_calls[slot].1, fragment) {
+            self.note_limit(LimitKind::ToolName);
+        }
+    }
+
+    pub(super) fn insert_thinking_block(
+        &mut self,
+        idx: usize,
+        state: super::sse_reasoning::ThinkingBlockState,
+    ) -> bool {
+        if self.thinking_blocks.len() >= MAX_THINKING_BLOCKS
+            && !self.thinking_blocks.contains_key(&idx)
+        {
+            self.note_limit(LimitKind::ThinkingBlocks);
+            return false;
+        }
+        self.thinking_blocks.insert(idx, state);
+        true
+    }
+
+    pub(super) fn register_reasoning_id(&mut self, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        if self.reasoning_streamed_ids.len() >= MAX_REASONING_IDS
+            && !self.reasoning_streamed_ids.contains(id)
+        {
+            self.note_limit(LimitKind::ReasoningIds);
+            return;
+        }
+        self.reasoning_streamed_ids.insert(id.to_string());
+    }
+
+    pub(super) fn register_handled_reasoning_id(&mut self, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        if self.responses_reasoning_handled.len() >= MAX_REASONING_IDS
+            && !self.responses_reasoning_handled.contains(id)
+        {
+            self.note_limit(LimitKind::ReasoningIds);
+            return;
+        }
+        self.responses_reasoning_handled.insert(id.to_string());
     }
 
     /// 占一个新槽位；到顶返回 `None`（调用方跳过该 tool_use 块）。
@@ -175,6 +254,14 @@ impl SseTranslator {
             return;
         }
         self.reasoning_accum.push_str(chunk);
+    }
+
+    pub(super) fn push_thinking_accum(accum: &mut String, chunk: &str) -> bool {
+        if accum.len().saturating_add(chunk.len()) > MAX_ACCUM_BYTES {
+            return false;
+        }
+        accum.push_str(chunk);
+        true
     }
 
 

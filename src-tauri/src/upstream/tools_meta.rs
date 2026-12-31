@@ -5,7 +5,11 @@
 //! 响应侧要把 namespace 拆回结构化字段。两边各写一份必然分叉，
 //! 而分叉的后果是 Codex router 查表匹配不上、报 unsupported call。
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+/// Codex Responses Lite 把顶层工具统一装进这个默认命名空间。
+pub(super) const DEFAULT_TOOL_NAMESPACE: &str = "functions";
 
 /// Codex 桌面端把工具声明塞进 `input` 数组里的这种 item type，而**不用**顶层 `tools`。
 pub(super) const ADDITIONAL_TOOLS_ITEM: &str = "additional_tools";
@@ -86,6 +90,8 @@ pub(super) fn declared_tool_name(t: &Value) -> Option<String> {
 /// 收集本次请求声明的「客户端执行型检索工具」名字集合（当前即 `tool_search`）。
 /// 供响应侧判定：模型对该名字的调用要回程成 `tool_search_call` item（而非 `function_call`），
 /// 否则 Codex 认不出、检索发不起来，延迟加载的 MCP 工具就永远解锁不了。
+// 保留对外契约路径（upstream_api_surface 守卫 / 旧调用方）；生产路径改用 ToolMeta。
+#[allow(dead_code)]
 pub fn collect_search_tools(body: &Value) -> std::collections::HashSet<String> {
     collect_declared_tools(body)
         .iter()
@@ -100,6 +106,8 @@ pub fn collect_search_tools(body: &Value) -> std::collections::HashSet<String> {
 /// 经 [`collect_declared_tools`] 取工具，故顶层 `tools`、`additional_tools`、`tool_search_output`
 /// 三种承载都覆盖——尤其第三种：MCP 的 `mcp__*` namespace **只**出现在那里，漏了就拆不回
 /// `{namespace:"mcp__synaroute", name:"synaroute_ai"}`，Codex router 查表失败报 unsupported call。
+// 保留对外契约路径（upstream_api_surface 守卫 / 旧调用方）；生产路径改用 ToolMeta。
+#[allow(dead_code)]
 pub fn collect_tool_namespaces(body: &Value) -> Vec<String> {
     let mut names: Vec<String> = collect_declared_tools(body)
         .iter()
@@ -117,6 +125,8 @@ pub fn collect_tool_namespaces(body: &Value) -> Vec<String> {
 /// Codex 对这类工具期望响应侧回程 item type 为 `custom_tool_call`（非 `function_call`），
 /// 否则 Codex router 认不出、工具执行失败。响应侧据此集合判定每个工具调用该发哪种 item type。
 /// 经 [`collect_declared_tools`] 取工具，故三种承载都覆盖。
+// 保留对外契约路径（upstream_api_surface 守卫 / 旧调用方）；生产路径改用 ToolMeta。
+#[allow(dead_code)]
 pub fn collect_custom_tools(body: &Value) -> std::collections::HashSet<String> {
     collect_declared_tools(body)
         .iter()
@@ -199,6 +209,265 @@ pub(super) fn join_namespaced_tool_name(item: &Value) -> String {
         name.to_string()
     } else {
         format!("{prefix}{name}")
+    }
+}
+
+/// freeform（无 JSON schema）custom 工具在 Chat/Anthropic 侧的兜底 schema。
+pub(crate) fn freeform_custom_tool_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "input": {
+                "type": "string",
+                "description": "The raw text payload for this tool, passed through verbatim."
+            }
+        },
+        "required": ["input"]
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolKind {
+    Function,
+    Custom,
+    Search,
+}
+
+impl ToolKind {
+    pub(crate) fn is_custom(self) -> bool {
+        matches!(self, Self::Custom)
+    }
+
+    pub(crate) fn is_search(self) -> bool {
+        matches!(self, Self::Search)
+    }
+}
+
+/// 一条已展开的工具声明（namespace 容器已拆成子工具，名字是上游看到的全名）。
+#[derive(Clone, Debug)]
+pub(crate) struct ToolSpec {
+    pub(crate) full_name: String,
+    pub(crate) name: String,
+    pub(crate) namespace: Option<String>,
+    pub(crate) kind: ToolKind,
+    pub(crate) description: Option<Value>,
+    pub(crate) schema: Option<Value>,
+}
+
+/// 请求工具声明的统一索引：同时支持旧式扁平工具、MCP namespace 与
+/// Responses Lite 的 `functions` 默认命名空间。历史与 `tool_choice` 在不带命名空间
+/// 和带 `functions` 两种写法之间按同一身份解析；上游回程的裸名只在不会与其他
+/// 声明工具冲突时才接受。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ToolMeta {
+    specs: Vec<ToolSpec>,
+    by_full: HashMap<String, ToolSpec>,
+    identities: HashMap<(Option<String>, String), String>,
+    namespaces: Vec<String>,
+}
+
+impl ToolMeta {
+    pub(crate) fn from_request(body: &Value) -> Self {
+        let mut meta = Self::default();
+        for tool in collect_declared_tools(body) {
+            meta.collect_tool(&tool, None);
+        }
+        meta.namespaces.sort_by_key(|name| std::cmp::Reverse(name.len()));
+        meta.namespaces.dedup();
+        meta
+    }
+
+    fn collect_tool(&mut self, tool: &Value, inherited_ns: Option<&str>) {
+        let ty = tool.get("type").and_then(Value::as_str);
+        if ty == Some("namespace") {
+            let own = tool
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty());
+            let ns = match (inherited_ns, own) {
+                (Some(parent), Some(child)) => format!("{parent}__{child}"),
+                (Some(parent), None) => parent.to_string(),
+                (None, Some(child)) => child.to_string(),
+                (None, None) => return,
+            };
+            self.namespaces.push(ns.clone());
+            if let Some(children) = tool.get("tools").and_then(Value::as_array) {
+                for child in children {
+                    self.collect_tool(child, Some(&ns));
+                }
+            }
+            return;
+        }
+
+        let inner = tool.get("function").unwrap_or(tool);
+        let Some(name) = declared_tool_name(inner) else {
+            return;
+        };
+        let namespace = inherited_ns
+            .filter(|ns| !ns.is_empty())
+            .map(str::to_string);
+        let full_name = match namespace.as_deref() {
+            Some(ns) => {
+                let prefix = format!("{ns}__");
+                if name.starts_with(&prefix) {
+                    name.clone()
+                } else {
+                    format!("{prefix}{name}")
+                }
+            }
+            None => name.clone(),
+        };
+        if self.by_full.contains_key(&full_name) {
+            return;
+        }
+        let kind = match inner.get("type").and_then(Value::as_str) {
+            Some("custom") => ToolKind::Custom,
+            Some(TOOL_SEARCH_TYPE) => ToolKind::Search,
+            _ => ToolKind::Function,
+        };
+        let schema = inner
+            .get("inputSchema")
+            .or_else(|| inner.get("parameters"))
+            .cloned();
+        let spec = ToolSpec {
+            full_name: full_name.clone(),
+            name,
+            namespace: namespace.clone(),
+            kind,
+            description: inner.get("description").cloned(),
+            schema,
+        };
+        self.identities
+            .insert((namespace, spec.name.clone()), full_name.clone());
+        self.by_full.insert(full_name, spec.clone());
+        self.specs.push(spec);
+    }
+
+    pub(crate) fn specs(&self) -> &[ToolSpec] {
+        &self.specs
+    }
+
+    pub(crate) fn namespaces(&self) -> &[String] {
+        &self.namespaces
+    }
+
+    fn identity_name(&self, namespace: Option<&str>, name: &str) -> Option<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let namespace = namespace
+            .map(str::trim)
+            .filter(|ns| !ns.is_empty())
+            .map(str::to_string);
+        if let Some(ns) = namespace.as_deref() {
+            let prefixed = format!("{ns}__{name}");
+            if self.by_full.contains_key(&prefixed) || name.starts_with(&format!("{ns}__")) {
+                if self.by_full.contains_key(name) {
+                    return Some(name.to_string());
+                }
+                if self.by_full.contains_key(&prefixed) {
+                    return Some(prefixed);
+                }
+            }
+        }
+        if let Some(full) = self
+            .identities
+            .get(&(namespace.clone(), name.to_string()))
+        {
+            return Some(full.clone());
+        }
+        let alternate = match namespace.as_deref() {
+            None => Some(Some(DEFAULT_TOOL_NAMESPACE.to_string())),
+            Some(DEFAULT_TOOL_NAMESPACE) => Some(None),
+            Some(_) => None,
+        };
+        alternate
+            .and_then(|ns| self.identities.get(&(ns, name.to_string())))
+            .cloned()
+    }
+
+    /// 历史 item / `tool_choice` 的 {name, namespace} → 本轮声明中的全名。
+    pub(crate) fn reference_name(&self, name: &str, namespace: Option<&str>) -> String {
+        if let Some(full) = self.identity_name(namespace, name) {
+            return full;
+        }
+        let trimmed = name.trim();
+        match namespace.map(str::trim).filter(|ns| !ns.is_empty()) {
+            Some(ns) => {
+                let prefix = format!("{ns}__");
+                if trimmed.starts_with(&prefix) {
+                    trimmed.to_string()
+                } else {
+                    format!("{prefix}{trimmed}")
+                }
+            }
+            None => trimmed.to_string(),
+        }
+    }
+
+    pub(crate) fn history_name(&self, item: &Value) -> String {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        let namespace = item.get("namespace").and_then(Value::as_str);
+        self.reference_name(name, namespace)
+    }
+
+    /// 上游模型回程名 → 声明工具。精确全名优先；裸名只有在本轮没有任何其他
+    /// 声明名以它结尾时才按 `functions` 默认命名空间解析。
+    fn resolve_response_spec(&self, name: &str) -> Option<&ToolSpec> {
+        if let Some(spec) = self.by_full.get(name) {
+            return Some(spec);
+        }
+        // 顶层声明的 `exec` 在 `functions` 命名空间里会被模型回成 `functions__exec`；
+        // 显式默认前缀允许回退到无命名空间的同一身份。
+        if let Some(rest) = name.strip_prefix("functions__") {
+            if let Some(full) = self.identities.get(&(None, rest.to_string())) {
+                if let Some(spec) = self.by_full.get(full) {
+                    return Some(spec);
+                }
+            }
+        }
+        // 裸名只在没有任何其它声明名以 `__<name>` 结尾时才接受，避免把 MCP 的
+        // `mcp__server__exec` 猜测成默认命名空间里的 `exec`。
+        let mut same_ending = self.by_full.keys().filter(|declared| {
+            declared.as_str() != name
+                && declared
+                    .strip_suffix(name)
+                    .is_some_and(|prefix| prefix.ends_with("__"))
+        });
+        if same_ending.next().is_some() && same_ending.next().is_some() {
+            return None;
+        }
+        let full = self.identities.get(&(
+            Some(DEFAULT_TOOL_NAMESPACE.to_string()),
+            name.to_string(),
+        ))?;
+        self.by_full.get(full)
+    }
+
+    pub(crate) fn response_identity(
+        &self,
+        name: &str,
+    ) -> Option<(Option<String>, String, bool, bool)> {
+        self.resolve_response_spec(name).map(|spec| {
+            (
+                spec.namespace.clone(),
+                spec.name.clone(),
+                spec.kind.is_custom(),
+                spec.kind.is_search(),
+            )
+        })
+    }
+
+    pub(crate) fn is_custom_response_name(&self, name: &str) -> bool {
+        self.resolve_response_spec(name)
+            .is_some_and(|spec| spec.kind.is_custom())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_search_response_name(&self, name: &str) -> bool {
+        self.resolve_response_spec(name)
+            .is_some_and(|spec| spec.kind.is_search())
     }
 }
 
@@ -327,5 +596,131 @@ mod tests {
         // 6. 多字段对象无 input → 原样返回整串（避免误取）
         let multi = "{\"a\":\"x\",\"b\":\"y\"}";
         assert_eq!(unpack_custom_tool_input(multi), multi);
+    }
+
+    #[test]
+    fn functions_namespace_custom_tool_is_indexed_as_custom() {
+        let body = json!({
+            "tools": [{
+                "type": "namespace",
+                "name": "functions",
+                "tools": [
+                    { "type": "custom", "name": "exec", "description": "Run JavaScript code." },
+                    { "type": "function", "name": "wait", "parameters": { "type": "object" } }
+                ]
+            }]
+        });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(meta.namespaces(), &["functions".to_string()][..]);
+        assert!(meta.is_custom_response_name("functions__exec"));
+        assert!(!meta.is_custom_response_name("functions__wait"));
+        assert_eq!(
+            meta.response_identity("functions__exec"),
+            Some((Some("functions".to_string()), "exec".to_string(), true, false))
+        );
+        assert_eq!(
+            meta.response_identity("functions__wait"),
+            Some((Some("functions".to_string()), "wait".to_string(), false, false))
+        );
+    }
+
+    #[test]
+    fn top_level_custom_tool_matches_history_from_the_functions_namespace() {
+        let body = json!({ "tools": [{ "type": "custom", "name": "exec" }] });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(
+            meta.history_name(&json!({ "name": "exec", "namespace": "functions" })),
+            "exec"
+        );
+        assert_eq!(meta.history_name(&json!({ "name": "exec" })), "exec");
+        assert_eq!(meta.reference_name("exec", Some("functions")), "exec");
+    }
+
+    #[test]
+    fn functions_namespace_custom_tool_matches_bare_and_prefixed_history() {
+        let body = json!({
+            "tools": [{
+                "type": "namespace",
+                "name": "functions",
+                "tools": [{ "type": "custom", "name": "exec" }]
+            }]
+        });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(
+            meta.history_name(&json!({ "name": "exec", "namespace": "functions" })),
+            "functions__exec"
+        );
+        assert_eq!(meta.history_name(&json!({ "name": "exec" })), "functions__exec");
+        assert_eq!(meta.reference_name("exec", Some("functions")), "functions__exec");
+    }
+
+    #[test]
+    fn bare_exec_is_not_guessed_when_an_mcp_tool_shares_the_name() {
+        let body = json!({
+            "tools": [
+                {
+                    "type": "namespace",
+                    "name": "functions",
+                    "tools": [{ "type": "custom", "name": "exec" }]
+                },
+                {
+                    "type": "namespace",
+                    "name": "mcp__server",
+                    "tools": [{ "type": "function", "name": "exec" }]
+                }
+            ]
+        });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(meta.response_identity("exec"), None, "同名歧义时不得猜成 functions__exec");
+        assert!(!meta.is_custom_response_name("exec"));
+        assert_eq!(
+            meta.response_identity("functions__exec"),
+            Some((Some("functions".to_string()), "exec".to_string(), true, false))
+        );
+        assert_eq!(
+            meta.response_identity("mcp__server__exec"),
+            Some((Some("mcp__server".to_string()), "exec".to_string(), false, false))
+        );
+    }
+
+    #[test]
+    fn declared_top_level_exec_resolves_functions_prefixed_response() {
+        let body = json!({ "tools": [{ "type": "custom", "name": "exec" }] });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(
+            meta.response_identity("functions__exec"),
+            Some((None, "exec".to_string(), true, false))
+        );
+        assert!(meta.is_custom_response_name("functions__exec"));
+    }
+
+    #[test]
+    fn plain_namespace_function_keeps_namespace_and_kind() {
+        let body = json!({
+            "tools": [{
+                "type": "namespace",
+                "name": "mcp__synaroute",
+                "tools": [{ "type": "function", "name": "synaroute_ai" }]
+            }]
+        });
+        let meta = ToolMeta::from_request(&body);
+        assert_eq!(
+            meta.response_identity("mcp__synaroute__synaroute_ai"),
+            Some((Some("mcp__synaroute".to_string()), "synaroute_ai".to_string(), false, false))
+        );
+        assert!(!meta.is_custom_response_name("mcp__synaroute__synaroute_ai"));
+        assert!(!meta.is_search_response_name("mcp__synaroute__synaroute_ai"));
+    }
+
+    #[test]
+    fn tool_search_response_name_is_recognized() {
+        let body = json!({ "tools": [{ "type": "tool_search" }] });
+        let meta = ToolMeta::from_request(&body);
+        assert!(meta.is_search_response_name("tool_search"));
+        assert!(!meta.is_custom_response_name("tool_search"));
+        assert_eq!(
+            meta.response_identity("tool_search"),
+            Some((None, "tool_search".to_string(), false, true))
+        );
     }
 }

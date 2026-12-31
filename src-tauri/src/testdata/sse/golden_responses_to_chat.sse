@@ -1,3 +1,7 @@
+data: {"choices":[{"delta":{"reasoning_content":"用户问天气，"},"finish_reason":null,"index":0}],"object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"reasoning_content":"需要调用工具。"},"finish_reason":null,"index":0}],"object":"chat.completion.chunk"}
+
 data: {"choices":[{"delta":{"content":"我来帮你查一下"},"finish_reason":null,"index":0}],"object":"chat.completion.chunk"}
 
 data: {"choices":[{"delta":{"content":"北京的天气"},"finish_reason":null,"index":0}],"object":"chat.completion.chunk"}

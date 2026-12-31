@@ -38,14 +38,35 @@
 
 use serde_json::{json, Value};
 
+use super::convert_reasoning::{append_reasoning_text, attach_reasoning};
+
 /// 遍历 `input[]` 时攒着的一轮工具调用与其结果。
 #[derive(Default)]
 pub(super) struct Grouper {
     calls: Vec<Value>,
     results: Vec<Value>,
+    reasoning_text: String,
+    reasoning_items: Vec<Value>,
 }
 
 impl Grouper {
+    /// 记一条 Responses reasoning item：附着到同一轮 assistant（工具调用或文本）上。
+    pub(super) fn reasoning(&mut self, messages: &mut Vec<Value>, text: String, item: Value) {
+        if !self.results.is_empty() {
+            self.flush(messages);
+        }
+        append_reasoning_text(&mut self.reasoning_text, &text);
+        self.reasoning_items.push(item);
+    }
+
+    /// 取走待附着的 reasoning，交给下一条 assistant 消息。
+    pub(super) fn take_reasoning(&mut self) -> (String, Vec<Value>) {
+        (
+            std::mem::take(&mut self.reasoning_text),
+            std::mem::take(&mut self.reasoning_items),
+        )
+    }
+
     /// 记一个工具调用。**手上已攒着结果 = 上一轮结束**，先把上一轮落下去
     /// （否则两轮会被并成一条 assistant，第一轮的结果排到第二轮调用之后）。
     pub(super) fn call(&mut self, messages: &mut Vec<Value>, call: Value) {
@@ -63,13 +84,25 @@ impl Grouper {
     /// 把攒着的这一轮按 Chat 要求的相邻顺序落进 `messages`（无待落项时什么都不做）。
     pub(super) fn flush(&mut self, messages: &mut Vec<Value>) {
         if !self.calls.is_empty() {
-            messages.push(json!({
+            let mut message = json!({
                 "role": "assistant",
                 // content 恒为 null：Responses 的 assistant 文本走独立的 message item，
                 // 不与工具调用同项（真有文本时它自己会成为一条 assistant 消息）。
                 "content": Value::Null,
                 "tool_calls": std::mem::take(&mut self.calls),
-            }));
+            });
+            let (text, items) = self.take_reasoning();
+            if let Some(obj) = message.as_object_mut() {
+                attach_reasoning(obj, &text, items);
+            }
+            messages.push(message);
+        } else if !self.reasoning_text.is_empty() || !self.reasoning_items.is_empty() {
+            let mut message = json!({ "role": "assistant", "content": Value::Null });
+            let (text, items) = self.take_reasoning();
+            if let Some(obj) = message.as_object_mut() {
+                attach_reasoning(obj, &text, items);
+            }
+            messages.push(message);
         }
         messages.append(&mut self.results);
     }

@@ -4,9 +4,9 @@
 //! 函数），而这里是 6 个手写的有向方法。两套矩阵已经出现过能力漂移，
 //! 回归安全网见 sse_golden.rs（六方向黄金样本 + 分块不变性 + 能力矩阵）。
 //!
-//! **整个 SseTranslator 留在同一个文件里**，不再按方向细分：那 20 多个私有字段被
-//! 6 个方向方法共享，拆成兄弟模块的话每个字段都得加 pub(super)，
-//! 等于把内部状态变成半公开的 API 面 —— 得不偿失。
+//! `SseTranslator` 的状态定义仍留在本文件；reasoning/thinking 状态机、生命周期与
+//! 边界防护分别拆到 `sse_reasoning.rs` / `sse_lifecycle.rs` / `sse_bounds.rs`，
+//! 通过 `pub(super)` 共享同一份状态。
 
 use crate::model::Protocol;
 use serde_json::{json, Value};
@@ -26,7 +26,11 @@ use super::tools_meta::{
 
 #[path = "sse_error.rs"] pub(crate) mod sse_error;
 #[path = "sse_lifecycle.rs"] mod sse_lifecycle;
+#[path = "sse_reasoning.rs"] mod sse_reasoning;
+#[path = "sse_reasoning_pending.rs"] mod sse_reasoning_pending;
+#[path = "sse_responses_anthropic.rs"] mod sse_responses_anthropic;
 #[path = "sse_bounds.rs"] mod sse_bounds; // 工具调用累积的体积上限；来由见该文件模块注释
+#[cfg(test)] #[path = "sse_reasoning_tests.rs"] mod sse_reasoning_tests;
 
 /// SSE 流的跨协议翻译方向。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,12 +106,33 @@ pub struct SseTranslator {
     /// Anthropic thinking 块的 content block index 集合（type=thinking / redacted_thinking）。
     /// 用于把 thinking_delta 与普通 text_delta 区分开——thinking 增量要转成 Codex 的
     /// reasoning_summary 事件（让 Codex 显示 Claude 的思考过程），而非 output_text。
-    thinking_blocks: std::collections::HashSet<usize>,
-    /// 是否已发出 reasoning summary 的起始事件（part.added）。Codex 的 ReasoningSummaryDelta
-    /// 需先有 part.added 起头；用此标志保证只发一次。
-    reasoning_started: bool,
+    thinking_blocks: std::collections::HashMap<usize, sse_reasoning::ThinkingBlockState>,
     /// 累积 thinking 全文，供收尾时发 reasoning_summary_text.done（带完整文本）。
     reasoning_accum: String,
+    /// 请求工具元数据：统一判定 namespace / custom / search 回程身份。
+    meta: Option<super::tools_meta::ToolMeta>,
+    /// Responses 输出 item 的递增游标：reasoning / message / tool 共享，按到达顺序分配。
+    next_output_index: u64,
+    /// 文本 message item 的 output_index（首次出现文本时分配）。
+    message_output_index: Option<u64>,
+    message_done: bool,
+    /// 已完成的 Responses output item（按 output_index 排序后写入 completed.output）。
+    output_items: Vec<(u64, serde_json::Value)>,
+    /// Chat→Responses 当前打开的 reasoning item。
+    reasoning_output_index: Option<u64>,
+    reasoning_item_id: String,
+    reasoning_part_added: bool,
+    reasoning_visible: bool,
+    reasoning_counter: u64,
+    /// Responses 上游已流式输出过的 reasoning item id（防 output_item.done / completed 重复）。
+    reasoning_streamed_ids: std::collections::HashSet<String>,
+    responses_reasoning_handled: std::collections::HashSet<String>,
+    /// →Anthropic 方向当前打开的 thinking block。
+    anthropic_thinking_open: Option<usize>,
+    anthropic_thinking_item_id: String,
+    anthropic_thinking_visible: bool,
+    /// Responses→Anthropic 暂存 reasoning 文本，等 output_item.done 的签名。
+    pending_responses_reasoning: sse_reasoning_pending::PendingReasoningBuffer,
     /// 请求里 Codex namespace 折叠工具的 namespace 名列表（如 `mcp__synaroute`），按长度降序。
     /// 收尾生成 Responses function_call 时，用它把上游回调的全名 `<ns>__<sub>` 拆回
     /// {name, namespace} 两字段（Codex router 用结构化 ToolName 查表，不拆 name 字符串）。
@@ -166,9 +191,24 @@ impl SseTranslator {
             cache_creation: 0,
             block_tool_slot: std::collections::HashMap::new(),
             text_accum: String::new(),
-            thinking_blocks: std::collections::HashSet::new(),
-            reasoning_started: false,
+            thinking_blocks: std::collections::HashMap::new(),
             reasoning_accum: String::new(),
+            meta: None,
+            next_output_index: 0,
+            message_output_index: None,
+            message_done: false,
+            output_items: Vec::new(),
+            reasoning_output_index: None,
+            reasoning_item_id: String::new(),
+            reasoning_part_added: false,
+            reasoning_visible: false,
+            reasoning_counter: 0,
+            reasoning_streamed_ids: std::collections::HashSet::new(),
+            responses_reasoning_handled: std::collections::HashSet::new(),
+            anthropic_thinking_open: None,
+            anthropic_thinking_item_id: String::new(),
+            anthropic_thinking_visible: false,
+            pending_responses_reasoning: Default::default(),
             tool_namespaces,
             custom_tools: std::collections::HashSet::new(),
             search_tools: std::collections::HashSet::new(),
@@ -185,6 +225,7 @@ impl SseTranslator {
     /// `custom_tools`（apply_patch/exec 等 type:"custom"）→ 回程发 `custom_tool_call`；
     /// `search_tools`（`tool_search` 延迟检索器）→ 回程发 `tool_search_call`。不改写则 Codex
     /// router 认不出：custom 工具执行失败、检索发不起来 → MCP 工具永远拿不到 schema。
+    #[allow(dead_code)] // 测试仍用；生产流式路径改走 with_meta。
     pub fn with_namespaces_and_custom(
         dir: SseDirection,
         tool_namespaces: Vec<String>,
@@ -194,6 +235,14 @@ impl SseTranslator {
         let mut s = Self::with_namespaces(dir, tool_namespaces);
         s.custom_tools = custom_tools;
         s.search_tools = search_tools;
+        s
+    }
+
+    /// 生产路径：用请求的完整工具元数据构造，覆盖 `functions` 命名空间里的
+    /// custom 工具与同名结尾歧义；`meta` 同时决定回程 namespace / item type。
+    pub fn with_meta(dir: SseDirection, meta: super::tools_meta::ToolMeta) -> Self {
+        let mut s = Self::with_namespaces(dir, meta.namespaces().to_vec());
+        s.meta = Some(meta);
         s
     }
 
@@ -297,41 +346,6 @@ impl SseTranslator {
         }
     }
 
-    fn collect_chat_tools(&mut self, delta: Option<&Value>) {
-        let Some(calls) = delta.and_then(|value| value["tool_calls"].as_array()) else { return };
-        for call in calls {
-            let Some(slot) = super::tool_slot(call.get("index")) else { continue };
-            if slot >= self.tool_calls.len() {
-                self.tool_calls.resize_with(slot + 1, Default::default);
-            }
-            if let Some(id) = call["id"].as_str().filter(|value| !value.is_empty()) {
-                self.tool_calls[slot].0 = id.to_owned();
-            }
-            let function = &call["function"];
-            if let Some(name) = function["name"].as_str().filter(|value| !value.is_empty()) {
-                self.tool_calls[slot].1 = name.to_owned();
-            }
-            if let Some(args) = function["arguments"].as_str() {
-                self.push_tool_args(slot, args);
-            }
-        }
-    }
-
-    fn extend_pending_chat_args(&mut self, event: &Value) {
-        if self.pending_chat_args.is_empty() { return; }
-        if event["choices"][0]["finish_reason"] == "length" {
-            self.record_chat_finish(event);
-            return;
-        }
-        let Some(calls) = event["choices"][0]["delta"]["tool_calls"].as_array() else { return };
-        for call in calls {
-            let Some(slot) = super::tool_slot(call.get("index")) else { continue };
-            if self.pending_chat_args.contains(&slot) {
-                self.extend_chat_slot(slot, call);
-            }
-        }
-    }
-
     /// 一个 Chat SSE chunk → Responses 事件序列文本。
     fn chat_chunk_to_responses(&mut self, chunk: &Value) -> String {
         let mut out = String::new();
@@ -340,7 +354,8 @@ impl SseTranslator {
                 self.model = m.to_string();
             }
         }
-        // 起始事件：response.created + output_item.added（message）
+        // 起始事件只发 response.created；message / reasoning item 在首个语义内容到达时
+        // 按需分配 output_index，保证推理先到还是正文先到都不会抢同一个下标。
         if !self.started {
             self.started = true;
             let created = json!({
@@ -348,23 +363,27 @@ impl SseTranslator {
                 "response": { "id": self.resp_id, "object": "response", "status": "in_progress", "model": self.model }
             });
             out.push_str(&sse("response.created", &created));
-            let item_added = json!({
-                "type": "response.output_item.added",
-                "output_index": 0,
-                "item": { "id": self.msg_id, "type": "message", "role": "assistant", "status": "in_progress", "content": [] }
-            });
-            out.push_str(&sse("response.output_item.added", &item_added));
         }
         let choice0 = chunk.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first());
         let delta = choice0.and_then(|c| c.get("delta"));
+        // 推理增量（DeepSeek/GLM 的 reasoning_content；部分网关叫 reasoning）。
+        let reasoning = delta
+            .and_then(|d| d.get("reasoning_content").or_else(|| d.get("reasoning")))
+            .and_then(|r| r.as_str())
+            .unwrap_or("");
+        if !reasoning.is_empty() {
+            self.push_chat_reasoning(reasoning, &mut out);
+        }
         // 文本增量
         if let Some(t) = delta.and_then(|d| d.get("content")).and_then(|c| c.as_str()) {
             if !t.is_empty() {
+                self.close_chat_reasoning(&mut out);
+                let output_index = self.ensure_responses_message_started(&mut out);
                 self.saw_text = true;
                 self.push_text_accum(t); // 累积全文供收尾回填 output_item.done（有上限，见 sse_bounds）
                 let ev = json!({
                     "type": "response.output_text.delta",
-                    "item_id": self.msg_id, "output_index": 0, "content_index": 0, "delta": t
+                    "item_id": self.msg_id, "output_index": output_index, "content_index": 0, "delta": t
                 });
                 out.push_str(&sse("response.output_text.delta", &ev));
             }
@@ -373,140 +392,12 @@ impl SseTranslator {
         // finish_reason + usage：Chat 末尾 chunk。usage 常在最后一个（stream_options）chunk。
         let finished = choice0.and_then(|c| c.get("finish_reason")).and_then(|r| r.as_str()).is_some();
         if finished && self.saw_text {
-            // 文本 done：带完整全文（此前空串，Codex 落盘需要正文）。
-            let done = json!({
-                "type": "response.output_text.done",
-                "item_id": self.msg_id, "output_index": 0, "content_index": 0, "text": self.text_accum
-            });
-            out.push_str(&sse("response.output_text.done", &done));
-            // 关键修复：文本 message 也发 output_item.done（带完整 text）——Codex 靠该事件把
-            // assistant 回复持久化进会话；此前只发 delta（实时流），重开对话文本回复全丢。
-            out.push_str(&self.emit_text_item_done());
+            self.close_chat_reasoning(&mut out);
+            self.emit_responses_message_done(&mut out);
         }
         if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
             self.capture_openai_usage(u);
         }
-        out
-    }
-
-    /// 发文本 message 的 output_item.done（带累积全文）。Codex 靠此事件把 assistant 文本回复
-    /// 持久化进会话；此前只发 output_text.delta（实时流），重开对话文本回复全丢（工具调用因已
-    /// 发 output_item.done 而正常保存）。text/message item 固定占 output_index 0。
-    fn emit_text_item_done(&self) -> String {
-        let item = json!({
-            "type": "message",
-            "id": self.msg_id,
-            "role": "assistant",
-            "status": "completed",
-            "content": [ { "type": "output_text", "text": self.text_accum, "annotations": [] } ]
-        });
-        sse("response.output_item.done", &json!({
-            "type": "response.output_item.done",
-            "output_index": 0,
-            "item": item
-        }))
-    }
-
-    /// 冲刷 Responses 收尾：先补 function_call item（若有），再 response.completed。
-    fn emit_responses_completed(&mut self, usage: Option<&Value>) -> String {
-        let mut out = String::new();
-        // 已发出过 completed 则不重复（用 started 兼作幂等：completed 后置 false）。
-        if !self.started {
-            return out;
-        }
-        self.started = false;
-        // Codex 的 Responses 解析器只在 `output_item.done` 里反序列化 FunctionCall 并执行工具，
-        // `response.completed` 段**完全忽略 output[]**。故每个工具调用必须作为独立的
-        // output_item.added + .done 流式投递（此前塞进 completed.output → Codex 收不到、卡死）。
-        // 字段对齐 ResponseItem::FunctionCall：name / arguments（JSON 串）/ call_id（必填，
-        // 用上游 id，缺失则兜底生成以保证结果可回配）。
-        let mut output: Vec<Value> = vec![];
-        // output_index：文本消息占 0（若有），工具调用依次往后排。
-        let tool_base = if self.saw_text { 1u64 } else { 0 };
-        if self.saw_text {
-            output.push(json!({
-                "type": "message", "id": self.msg_id, "role": "assistant", "status": "completed",
-                "content": [ { "type": "output_text", "text": self.text_accum, "annotations": [] } ]
-            }));
-        }
-        for (i, (id, name, args)) in self.tool_calls.iter().enumerate() {
-            let output_index = tool_base + i as u64;
-            // call_id 用于回配工具结果，独立于 Responses 条目 ID；上游有值时原样保留。
-            let call_id = if id.is_empty() { format!("call_{}", uuid_like()) } else { id.clone() };
-            // arguments 必须是可解析的 JSON 字符串：无参工具（args 为空）兜底成 "{}"，
-            // 否则 Codex 侧 serde_json 解析空串失败、工具无法执行。
-            let arguments = if args.trim().is_empty() { "{}" } else { args.as_str() };
-            // 关键：Codex router 用结构化 {namespace, name} 查工具注册表，不拆 name 字符串。
-            // 上游模型按展开的全名 `mcp__x__foo` 回调，这里必须拆回 name="foo" + namespace="mcp__x"
-            // 两个独立字段，否则 router 查 {namespace:None, name:"mcp__x__foo"} 匹配不到 → unsupported call。
-            let (ns, real_name) = split_namespaced_tool_name(name, &self.tool_namespaces);
-            let mut item_map = serde_json::Map::new();
-            // Codex 的 type:"custom" 工具（apply_patch 等）期望 item type 为 custom_tool_call；
-            // 其余（含 namespace 展开的 MCP 工具、普通 function）用 function_call。用请求侧收集的
-            // custom_tools 集合按拆出的真实名判定，否则 Codex router 认不出 custom 工具 → 执行失败。
-            let item_type = if self.custom_tools.contains(&real_name) {
-                "custom_tool_call"
-            } else {
-                "function_call"
-            };
-            let fc_id = format!("{}_{}", if item_type == "custom_tool_call" { "ctc" } else { "fc" }, uuid_like());
-            item_map.insert("type".into(), json!(item_type));
-            item_map.insert("id".into(), json!(fc_id));
-            item_map.insert("call_id".into(), json!(call_id));
-            item_map.insert("name".into(), json!(real_name));
-            if let Some(ns) = ns {
-                item_map.insert("namespace".into(), json!(ns));
-            }
-            // custom_tool_call 的 payload 是裸字符串 `input`（apply_patch 的 patch 正文、exec 的命令），
-            // 而非 function_call 的 JSON `arguments`。否则 Codex 反序列化 custom_tool_call 拿不到 input
-            // → 工具空跑或被拒（type 改对了但字段名不对，等于没修）。从 {"input":"..."} 解包成裸串。
-            if item_type == "custom_tool_call" {
-                item_map.insert("input".into(), json!(unpack_custom_tool_input(arguments)));
-            } else {
-                item_map.insert("arguments".into(), json!(arguments));
-            }
-            item_map.insert("status".into(), json!("completed"));
-            // `tool_search` 调用要改写成 Codex 的 `tool_search_call`（客户端本地执行 BM25 检索）。
-            // 放在最后统一改写，复用上面已填好的 id/call_id/status，只调整 type/arguments/execution
-            // 并去掉 name —— 与非流式路径 [`chat_resp_to_responses_ext`] 同一个函数，口径不分叉。
-            if self.search_tools.contains(&real_name) {
-                rewrite_to_tool_search_call(&mut item_map);
-            }
-            let item = Value::Object(item_map);
-            // 关键修复：作为流式事件投递（added 宣告 → done 交付完整调用），Codex 据 done 执行工具。
-            out.push_str(&sse("response.output_item.added", &json!({
-                "type": "response.output_item.added",
-                "output_index": output_index,
-                "item": item.clone()
-            })));
-            out.push_str(&sse("response.output_item.done", &json!({
-                "type": "response.output_item.done",
-                "output_index": output_index,
-                "item": item.clone()
-            })));
-            output.push(item);
-        }
-        // usage 来源二选一：Chat 上游末尾 chunk 传入 usage（prompt/completion_tokens）；
-        // Anthropic 上游无末尾 usage chunk，token 在流中分散累积到字段，此处兜底取字段值。
-        let (it, ot) = match usage {
-            Some(u) => (
-                u.get("prompt_tokens").and_then(|t| t.as_u64()).unwrap_or(self.input_tokens),
-                u.get("completion_tokens").and_then(|t| t.as_u64()).unwrap_or(self.output_tokens),
-            ),
-            None => (self.input_tokens, self.output_tokens),
-        };
-        let completed = json!({
-            "type": "response.completed",
-            "response": {
-                "id": self.resp_id, "object": "response",
-                // 截断时必须报 incomplete：Codex 靠它判断「回答未完」。
-                "status": if self.upstream_truncated { "incomplete" } else { "completed" },
-                "model": self.model,
-                "output": output,
-                "usage": { "input_tokens": it, "output_tokens": ot, "total_tokens": it + ot }
-            }
-        });
-        out.push_str(&sse("response.completed", &completed));
         out
     }
 
@@ -525,12 +416,28 @@ impl SseTranslator {
                 });
                 sse_data(&chunk)
             }
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                let mut out = String::new();
+                self.responses_reasoning_delta(ev, &mut out);
+                out
+            }
             // 工具调用：Responses 在 output_item.done 时给出完整 item（arguments 已齐），
             // 一次性翻成 Chat 的单片 tool_calls 增量（id+name+完整 arguments）。
-            "response.output_item.done" => ev
-                .get("item")
-                .map(|item| self.chat_tool_call_chunk_from_item(item))
-                .unwrap_or_default(),
+            "response.output_item.done" => {
+                let Some(item) = ev.get("item") else { return String::new() };
+                if item.get("type").and_then(Value::as_str) == Some("reasoning") {
+                    let mut out = String::new();
+                    let item_id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .or_else(|| ev.get("item_id").and_then(Value::as_str))
+                        .unwrap_or("");
+                    self.responses_reasoning_item_done(item, item_id, &mut out);
+                    out
+                } else {
+                    self.chat_tool_call_chunk_from_item(item)
+                }
+            }
             "response.completed" => {
                 // 兜底：部分上游只在 completed.output[] 给工具调用；靠 chat_tool_seen 去重。
                 let mut out = String::new();
@@ -541,7 +448,12 @@ impl SseTranslator {
                 {
                     let items = items.clone();
                     for item in &items {
-                        out.push_str(&self.chat_tool_call_chunk_from_item(item));
+                        if item.get("type").and_then(Value::as_str) == Some("reasoning") {
+                            let item_id = item.get("id").and_then(Value::as_str).unwrap_or("");
+                            self.responses_reasoning_item_done(item, item_id, &mut out);
+                        } else {
+                            out.push_str(&self.chat_tool_call_chunk_from_item(item));
+                        }
                     }
                 }
                 // 截断优先：上游被上限截断时 Chat 下游必须收到 "length"，否则半截回答被当正常结束。
@@ -583,65 +495,6 @@ impl SseTranslator {
         }
     }
 
-    /// 把一个 Responses 输出 item 翻成 Chat 的一片 `delta.tool_calls` 增量（非工具 item 返回空串）。
-    /// 用 `anthropic_tool_seen`（本方向复用同一去重集合）保证 output_item.done 与
-    /// completed.output[] 重复携带时只发一次。
-    fn chat_tool_call_chunk_from_item(&mut self, item: &Value) -> String {
-        let ity = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        if !matches!(ity, "function_call" | "custom_tool_call" | "tool_search_call") {
-            return String::new();
-        }
-        let name = join_namespaced_tool_name(item);
-        if name.is_empty() {
-            return String::new();
-        }
-        let raw_arguments = if ity == "custom_tool_call" {
-            let input = item.get("input").and_then(|i| i.as_str()).unwrap_or("");
-            json!({ "input": input }).to_string()
-        } else {
-            match item.get("arguments") {
-                Some(Value::String(s)) => s.clone(),
-                Some(v) => v.to_string(),
-                None => String::new(),
-            }
-        };
-        let arguments = if raw_arguments.trim().is_empty() { "{}".to_string() } else { raw_arguments };
-        let arguments = match self.accept_complete_tool_args(&arguments) {
-            Ok(value) => value,
-            Err(event) => return event,
-        };
-        let call_id = item
-            .get("call_id")
-            .or_else(|| item.get("id"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let dedup_key = sse_bounds::tool_dedup_key(&call_id, &name, &arguments);
-        if !self.register_tool_seen(dedup_key) {
-            return String::new();
-        }
-        // 🔴 **必须过 `reserve_tool_slot`**（原先裸 `tool_calls.push` 就是上限被绕过的回归本体，
-        // 本方向当时无用例压到 → 那批注入全绿、缺口一直开着）。
-        let Some(slot) = self.reserve_tool_slot() else { return String::new() };
-        let id = if call_id.is_empty() {
-            format!("call_{}", uuid_like())
-        } else {
-            call_id
-        };
-        self.tool_calls.push((id.clone(), name.clone(), arguments.clone()));
-        sse_data(&json!({
-            "object": "chat.completion.chunk",
-            "choices": [ { "index": 0, "finish_reason": Value::Null, "delta": {
-                "tool_calls": [ {
-                    "index": slot,
-                    "id": id,
-                    "type": "function",
-                    "function": { "name": name, "arguments": arguments }
-                } ]
-            } } ]
-        }))
-    }
-
     /// 一个 Chat SSE chunk → Anthropic SSE 事件文本。覆盖文本增量与**工具调用**。工具必须翻译
     /// （理由同 [`SseTranslator::responses_event_to_anthropic`]）：丢弃 `delta.tool_calls` 增量则
     /// 下游只见纯文本、工具永不被调用。
@@ -655,8 +508,16 @@ impl SseTranslator {
         let choice0 = chunk.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first());
         let delta = choice0.and_then(|c| c.get("delta"));
         out.push_str(&self.ensure_anthropic_started());
+        let reasoning = delta
+            .and_then(|d| d.get("reasoning_content").or_else(|| d.get("reasoning")))
+            .and_then(|r| r.as_str())
+            .unwrap_or("");
+        if !reasoning.is_empty() {
+            self.push_chat_reasoning_to_anthropic(reasoning, &mut out);
+        }
         if let Some(t) = delta.and_then(|d| d.get("content")).and_then(|c| c.as_str()) {
             if !t.is_empty() {
+                out.push_str(&self.close_anthropic_thinking_block(None));
                 let idx = self.ensure_anthropic_text_block(&mut out);
                 self.saw_text = true;
                 out.push_str(&sse("content_block_delta", &json!({
@@ -670,34 +531,6 @@ impl SseTranslator {
         if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
             self.capture_openai_usage(u);
         }
-        out
-    }
-
-    /// Anthropic 流收尾：收 text 块 + 补发工具块 + message_delta(stop_reason) + message_stop。
-    /// `stop_reason` 必须按有无工具调用区分：发了 tool_use 却报 `end_turn`，下游会认为「本轮
-    /// 已结束」而不执行工具。
-    fn emit_anthropic_stop(&mut self) -> String {
-        if !self.started {
-            return String::new();
-        }
-        let mut out = self.flush_anthropic_tool_calls();
-        self.started = false;
-        out.push_str(&self.close_anthropic_text_block());
-        // 截断优先：被上限截断时必须发 max_tokens，否则下游把半截回答当「正常结束」、既不提示
-        // 也不续写（原先只按有无工具调用二选一，length/incomplete 被丢弃）。
-        let stop_reason = if self.upstream_truncated {
-            "max_tokens"
-        } else if self.anthropic_tool_seen.is_empty() {
-            "end_turn"
-        } else {
-            "tool_use"
-        };
-        out.push_str(&sse("message_delta", &json!({
-            "type": "message_delta",
-            "delta": { "stop_reason": stop_reason },
-            "usage": { "output_tokens": self.output_tokens }
-        })));
-        out.push_str(&sse("message_stop", &json!({ "type": "message_stop" })));
         out
     }
 
@@ -743,34 +576,57 @@ impl SseTranslator {
             "content_block_start" => {
                 let idx = ev.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
                 let block = ev.get("content_block");
-                if block.and_then(|b| b.get("type")).and_then(|t| t.as_str()) == Some("tool_use") {
-                    let id = block
-                        .and_then(|b| b.get("id"))
-                        .and_then(|i| i.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let name = block
-                        .and_then(|b| b.get("name"))
-                        .and_then(|n| n.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let Some(slot) = self.reserve_tool_slot() else { return String::new() };
-                    self.tool_calls.push((id.clone(), name.clone(), String::new()));
-                    self.block_tool_slot.insert(idx, slot);
-                    // Chat 的 tool_calls 增量：首片带 id/name（arguments 随后逐片补）。
-                    let chunk = json!({
-                        "object": "chat.completion.chunk",
-                        "choices": [ { "index": 0, "finish_reason": Value::Null, "delta": {
-                            "tool_calls": [ {
-                                "index": slot,
-                                "id": id,
-                                "type": "function",
-                                "function": { "name": name, "arguments": "" }
-                            } ]
-                        } } ]
-                    });
-                    return sse_data(&chunk);
+                match block.and_then(|b| b.get("type")).and_then(|t| t.as_str()) {
+                    Some("tool_use") => {
+                        let id = block
+                            .and_then(|b| b.get("id"))
+                            .and_then(|i| i.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let name = block
+                            .and_then(|b| b.get("name"))
+                            .and_then(|n| n.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let Some(slot) = self.reserve_tool_slot() else { return String::new() };
+                        self.tool_calls.push((id.clone(), name.clone(), String::new()));
+                        self.block_tool_slot.insert(idx, slot);
+                        // Chat 的 tool_calls 增量：首片带 id/name（arguments 随后逐片补）。
+                        let chunk = json!({
+                            "object": "chat.completion.chunk",
+                            "choices": [ { "index": 0, "finish_reason": Value::Null, "delta": {
+                                "tool_calls": [ {
+                                    "index": slot,
+                                    "id": id,
+                                    "type": "function",
+                                    "function": { "name": name, "arguments": "" }
+                                } ]
+                            } } ]
+                        });
+                        return sse_data(&chunk);
+                    }
+                    Some("thinking") | Some("redacted_thinking") => {
+                        let source = block.unwrap_or(&Value::Null);
+                        if !self.insert_thinking_source(idx, source) {
+                            return String::new();
+                        }
+                        let initial = source
+                            .get("thinking")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if !initial.is_empty() {
+                            let mut out = String::new();
+                            self.anthropic_thinking_to_chat(idx, initial, &mut out);
+                            return out;
+                        }
+                    }
+                    _ => {}
                 }
+                String::new()
+            }
+            "content_block_stop" => {
+                let idx = ev.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                self.thinking_blocks.remove(&idx);
                 String::new()
             }
             "content_block_delta" => {
@@ -802,8 +658,23 @@ impl SseTranslator {
                     });
                     return sse_data(&chunk);
                 }
-                // thinking_delta 不属于对话正文，不当作 content 泄漏给 Chat 下游。
+                // thinking_delta → Chat 的 reasoning_content（与正文 content 分开）。
                 if dty == "thinking_delta" {
+                    let text = delta
+                        .and_then(|d| d.get("thinking"))
+                        .and_then(|t| t.as_str())
+                        .unwrap_or("");
+                    let mut out = String::new();
+                    self.anthropic_thinking_to_chat(idx, text, &mut out);
+                    return out;
+                }
+                // signature_delta 是 Anthropic 重放凭证，不是正文：只记下，不泄漏。
+                if dty == "signature_delta" {
+                    let signature = delta
+                        .and_then(|d| d.get("signature"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    self.record_thinking_signature(idx, signature);
                     return String::new();
                 }
                 let t = delta.and_then(|d| d.get("text")).and_then(|t| t.as_str()).unwrap_or("");
@@ -853,7 +724,8 @@ impl SseTranslator {
         let mut out = String::new();
         let ty = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
         match ty {
-            // message_start：捕获 model 与 input_tokens，发起始事件（response.created + output_item.added）
+            // message_start：捕获 model 与 input_tokens，发起始事件（response.created）。
+            // message item 延迟到首段正文再分配 output_index，避免抢占先到的 reasoning。
             "message_start" => {
                 let msg = ev.get("message");
                 if self.model.is_empty() {
@@ -874,12 +746,6 @@ impl SseTranslator {
                         "response": { "id": self.resp_id, "object": "response", "status": "in_progress", "model": self.model }
                     });
                     out.push_str(&sse("response.created", &created));
-                    let item_added = json!({
-                        "type": "response.output_item.added",
-                        "output_index": 0,
-                        "item": { "id": self.msg_id, "type": "message", "role": "assistant", "status": "in_progress", "content": [] }
-                    });
-                    out.push_str(&sse("response.output_item.added", &item_added));
                 }
             }
             // content_block_start：tool_use 块 → 记 tool_call 槽位 (id, name)；
@@ -905,19 +771,10 @@ impl SseTranslator {
                         self.block_tool_slot.insert(idx, slot);
                     }
                     // 扩展思考块（Claude thinking / redacted_thinking）：Codex(Responses) 支持显示
-                    // 推理摘要，故把它翻成 reasoning_summary 事件。首个 thinking 块发一次 part.added 起头。
+                    // 推理摘要，故按块分配独立的 reasoning output item 并流式转发摘要。
                     Some("thinking") | Some("redacted_thinking") => {
-                        self.thinking_blocks.insert(idx);
-                        if !self.reasoning_started {
-                            self.reasoning_started = true;
-                            out.push_str(&sse(
-                                "response.reasoning_summary_part.added",
-                                &json!({
-                                    "type": "response.reasoning_summary_part.added",
-                                    "item_id": self.msg_id, "summary_index": 0
-                                }),
-                            ));
-                        }
+                        let block = block.unwrap_or(&Value::Null);
+                        self.anthropic_thinking_start(idx, block, &mut out);
                     }
                     _ => {}
                 }
@@ -931,11 +788,14 @@ impl SseTranslator {
                     "text_delta" => {
                         if let Some(t) = delta.and_then(|d| d.get("text")).and_then(|t| t.as_str()) {
                             if !t.is_empty() {
+                                let output_index =
+                                    self.ensure_responses_message_started(&mut out);
                                 self.saw_text = true;
                                 self.push_text_accum(t); // 同上：累积有上限，见 sse_bounds
                                 let e = json!({
                                     "type": "response.output_text.delta",
-                                    "item_id": self.msg_id, "output_index": 0, "content_index": 0, "delta": t
+                                    "item_id": self.msg_id, "output_index": output_index,
+                                    "content_index": 0, "delta": t
                                 });
                                 out.push_str(&sse("response.output_text.delta", &e));
                             }
@@ -950,22 +810,23 @@ impl SseTranslator {
                     }
                     // thinking_delta：Claude 扩展思考的增量 → Codex reasoning_summary 增量事件，
                     // 让 Codex 显示思考过程。仅当该 index 是 thinking 块时才转（与普通文本区分）。
-                    "thinking_delta" if self.thinking_blocks.contains(&idx) => {
+                    "thinking_delta" if self.thinking_blocks.contains_key(&idx) => {
                         if let Some(t) = delta.and_then(|d| d.get("thinking")).and_then(|t| t.as_str()) {
-                            if !t.is_empty() {
-                                self.push_reasoning_accum(t);
-                                out.push_str(&sse(
-                                    "response.reasoning_summary_text.delta",
-                                    &json!({
-                                        "type": "response.reasoning_summary_text.delta",
-                                        "item_id": self.msg_id, "summary_index": 0, "delta": t
-                                    }),
-                                ));
-                            }
+                            self.anthropic_thinking_delta(idx, t, &mut out);
+                        }
+                    }
+                    // signature_delta：保存 Anthropic 的签名，供收尾拼成可重放 reasoning item。
+                    "signature_delta" if self.thinking_blocks.contains_key(&idx) => {
+                        if let Some(sig) = delta.and_then(|d| d.get("signature")).and_then(|s| s.as_str()) {
+                            self.anthropic_thinking_signature(idx, sig, &mut out);
                         }
                     }
                     _ => {}
                 }
+            }
+            "content_block_stop" => {
+                let idx = ev.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                self.anthropic_thinking_stop(idx, &mut out);
             }
             // message_delta：捕获 output_tokens（收尾 usage 归位）
             "message_delta" => {
@@ -987,27 +848,11 @@ impl SseTranslator {
             // message_stop：发文本 done + message 的 output_item.done（关键：Codex 靠此落盘
             // assistant 文本回复，仅发 delta 不落盘会导致重开对话文本丢失）+ response.completed。
             "message_stop" => {
-                // 思考摘要收尾：发 reasoning_summary_text.done（带累积全文），让 Codex 完成
-                // 该 summary 段。放在文本 done 之前（推理先于回答）。
-                if self.reasoning_started {
-                    out.push_str(&sse(
-                        "response.reasoning_summary_text.done",
-                        &json!({
-                            "type": "response.reasoning_summary_text.done",
-                            "item_id": self.msg_id, "summary_index": 0,
-                            "text": self.reasoning_accum
-                        }),
-                    ));
+                let pending: Vec<usize> = self.thinking_blocks.keys().copied().collect();
+                for idx in pending {
+                    self.anthropic_thinking_stop(idx, &mut out);
                 }
-                if self.saw_text {
-                    let done = json!({
-                        "type": "response.output_text.done",
-                        "item_id": self.msg_id, "output_index": 0, "content_index": 0,
-                        "text": self.text_accum
-                    });
-                    out.push_str(&sse("response.output_text.done", &done));
-                    out.push_str(&self.emit_text_item_done());
-                }
+                self.emit_responses_message_done(&mut out);
                 out.push_str(&self.emit_responses_completed(None));
             }
             _ => {}
@@ -1015,182 +860,6 @@ impl SseTranslator {
         out
     }
 
-    /// 一个 Responses SSE 事件 → Anthropic SSE 事件文本。覆盖文本增量、**工具调用**与收尾。
-    /// 工具调用必须翻译（2026-07-30 实机根因）：桌面端故障转移到 Responses 上游时，MCP 工具调用
-    /// 走 `response.output_item.added/.done` 的 `function_call` item；早期实现只认 `output_text`，
-    /// 其余静默丢弃 → 表现为「模型从不调用 synaroute_ai」，MCP 侧永远等不到 tools/call。
-    fn responses_event_to_anthropic(&mut self, ev: &Value) -> String {
-        let ty = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        let mut out = String::new();
-        match ty {
-            "response.created" => {
-                if self.model.is_empty() {
-                    if let Some(m) = ev
-                        .get("response")
-                        .and_then(|r| r.get("model"))
-                        .and_then(|m| m.as_str())
-                    {
-                        self.model = m.to_string();
-                    }
-                }
-            }
-            "response.output_text.delta" => {
-                out.push_str(&self.ensure_anthropic_started());
-                let delta = ev.get("delta").and_then(|d| d.as_str()).unwrap_or("");
-                if !delta.is_empty() {
-                    let idx = self.ensure_anthropic_text_block(&mut out);
-                    self.saw_text = true;
-                    out.push_str(&sse("content_block_delta", &json!({
-                        "type": "content_block_delta", "index": idx,
-                        "delta": { "type": "text_delta", "text": delta }
-                    })));
-                }
-            }
-            // 工具调用：Responses 用独立 output item 承载。`added` 时 item 尚无完整 arguments
-            // （上游可能后续用 function_call_arguments.delta 补），故只在 `done` 落块——彼时
-            // arguments 已完整，Anthropic 侧可一次性发出 start + input_json_delta + stop。
-            "response.output_item.done" => {
-                if let Some(item) = ev.get("item") {
-                    out.push_str(&self.emit_anthropic_tool_block(item));
-                }
-            }
-            "response.completed" => {
-                // 上游 Responses 用 `status:"incomplete"` 表达「被上限截断」（不是另一个事件名）。
-                // 不读它，下游 Anthropic 就只会收到 end_turn —— 半截回答被当正常结束。
-                if ev.get("response").and_then(|r| r.get("status")).and_then(|s| s.as_str())
-                    == Some("incomplete")
-                {
-                    self.upstream_truncated = true;
-                }
-                // usage 归位：Responses 的 usage 在 completed 里，Anthropic 由 message_delta 承载。
-                if let Some(u) = ev.get("response").and_then(|r| r.get("usage")) {
-                    self.capture_openai_usage(u);
-                }
-                // 兜底：部分上游只在 completed.output[] 里给工具调用，不发独立 output_item.done
-                // （或事件被中间层裁剪）。这里补扫一遍，靠 anthropic_tool_seen 去重。
-                if let Some(items) = ev
-                    .get("response")
-                    .and_then(|r| r.get("output"))
-                    .and_then(|o| o.as_array())
-                {
-                    let items = items.clone();
-                    for item in &items {
-                        out.push_str(&self.emit_anthropic_tool_block(item));
-                    }
-                }
-                out.push_str(&self.emit_anthropic_stop());
-            }
-            _ => {}
-        }
-        out
-    }
-
-    /// 确保 Anthropic 下游流已发 `message_start`（幂等）。
-    /// 文本与工具调用都可能是流里第一个内容，故两处都先调它。
-    fn ensure_anthropic_started(&mut self) -> String {
-        if self.started {
-            return String::new();
-        }
-        self.started = true;
-        sse("message_start", &json!({
-            "type": "message_start",
-            "message": { "id": self.resp_id, "type": "message", "role": "assistant", "content": [],
-                "model": self.model, "usage": { "input_tokens": 0, "output_tokens": 0 } }
-        }))
-    }
-
-    /// 确保有一个打开着的 text 块，返回其 index。没有则新开一个（占用游标）。
-    fn ensure_anthropic_text_block(&mut self, out: &mut String) -> usize {
-        if let Some(idx) = self.anthropic_text_open {
-            return idx;
-        }
-        let idx = self.anthropic_next_block;
-        self.anthropic_next_block += 1;
-        self.anthropic_text_open = Some(idx);
-        out.push_str(&sse("content_block_start", &json!({
-            "type": "content_block_start", "index": idx,
-            "content_block": { "type": "text", "text": "" }
-        })));
-        idx
-    }
-
-    /// 关闭当前打开的 text 块（若有）。发 tool_use 块前与收尾时调用。
-    fn close_anthropic_text_block(&mut self) -> String {
-        match self.anthropic_text_open.take() {
-            Some(idx) => sse(
-                "content_block_stop",
-                &json!({ "type": "content_block_stop", "index": idx }),
-            ),
-            None => String::new(),
-        }
-    }
-
-    /// 把一个 Responses 输出 item 翻成 Anthropic 的 `tool_use` 内容块（非工具 item 返回空串）。
-    /// 产出三段（`content_block_start`/`_delta`(input_json_delta)/`_stop`）并记住 `stop_reason`
-    /// 改 `tool_use`。工具名可能被拆成 `{name, namespace}`（Codex 范式），用
-    /// [`join_namespaced_tool_name`] 拼回 Anthropic 认的全名。
-    fn emit_anthropic_tool_block(&mut self, item: &Value) -> String {
-        let ity = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        // function_call / custom_tool_call / tool_search_call 都是「模型要调工具」，
-        // 对 Anthropic 下游一律呈现为标准 tool_use 块。
-        if !matches!(ity, "function_call" | "custom_tool_call" | "tool_search_call") {
-            return String::new();
-        }
-        let name = join_namespaced_tool_name(item);
-        // custom_tool_call 的 payload 是裸字符串 `input`；包回 {"input": "..."} 使其成为
-        // 合法的 tool_use.input 对象（Anthropic 要求 input 是 JSON 对象）。
-        let raw_args = if ity == "custom_tool_call" {
-            let input = item.get("input").and_then(|i| i.as_str()).unwrap_or("");
-            json!({ "input": input }).to_string()
-        } else {
-            match item.get("arguments") {
-                Some(Value::String(s)) => s.clone(),
-                // tool_search_call 的 arguments 是**对象**（非 JSON 字符串），原样序列化。
-                Some(v) => v.to_string(),
-                None => String::new(),
-            }
-        };
-        let raw_args = if raw_args.trim().is_empty() { "{}".to_string() } else { raw_args };
-        let raw_args = match self.accept_complete_tool_args(&raw_args) {
-            Ok(value) => value,
-            Err(event) => return event,
-        };
-        let call_id = item
-            .get("call_id")
-            .or_else(|| item.get("id"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let dedup_key = sse_bounds::tool_dedup_key(&call_id, &name, &raw_args);
-        if !self.register_tool_seen(dedup_key) {
-            return String::new();
-        }
-        let tool_id = if call_id.is_empty() {
-            format!("toolu_{}", uuid_like())
-        } else {
-            call_id
-        };
-        let mut out = self.ensure_anthropic_started();
-        // tool_use 块不能嵌在打开的 text 块里，先收尾 text。
-        out.push_str(&self.close_anthropic_text_block());
-        let idx = self.anthropic_next_block;
-        self.anthropic_next_block += 1;
-        out.push_str(&sse("content_block_start", &json!({
-            "type": "content_block_start", "index": idx,
-            "content_block": { "type": "tool_use", "id": tool_id, "name": name, "input": {} }
-        })));
-        // 无参工具已在进入去重集合前兜底成 "{}"，避免空串被下游解析失败。
-        let args = raw_args.as_str();
-        out.push_str(&sse("content_block_delta", &json!({
-            "type": "content_block_delta", "index": idx,
-            "delta": { "type": "input_json_delta", "partial_json": args }
-        })));
-        out.push_str(&sse(
-            "content_block_stop",
-            &json!({ "type": "content_block_stop", "index": idx }),
-        ));
-        out
-    }
 }
 
 /// 构造带 `event:` 行的 SSE（Responses/Anthropic 事件流用具名事件）。
@@ -1199,7 +868,7 @@ fn sse(event: &str, data: &Value) -> String {
 }
 
 /// 构造仅 `data:` 的 SSE（Chat 流不使用具名事件）。
-fn sse_data(data: &Value) -> String {
+pub(super) fn sse_data(data: &Value) -> String {
     format!("data: {}\n\n", serde_json::to_string(data).unwrap_or_default())
 }
 
@@ -1780,6 +1449,153 @@ mod tests {
         assert!(!out.contains("\"delta\":\"Let me\"") || out.contains("reasoning_summary_text.delta"), "思考不应作为普通文本增量");
         // 普通文本仍正常
         assert!(out.contains("\"delta\":\"Hi\""), "回答文本未透传");
+    }
+
+    #[test]
+    fn sse_anthropic_to_chat_maps_thinking_to_reasoning_content_without_leaking_signature() {
+        let mut tr = SseTranslator::new(SseDirection::AnthropicToChat);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":5}}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"step\"}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"secret-signature\"}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"done\"}}\n\n"));
+        out.push_str(&tr.push(b"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"));
+        out.push_str(&tr.finish());
+        assert!(out.contains("\"reasoning_content\":\"step\""), "thinking 应转成 reasoning_content:\n{out}");
+        assert!(out.contains("\"content\":\"done\""), "正文应正常输出:\n{out}");
+        assert!(!out.contains("secret-signature"), "签名是重放凭证，不得泄漏进 Chat 文本:\n{out}");
+    }
+
+    #[test]
+    fn sse_responses_to_anthropic_emits_signature_delta_for_encrypted_reasoning_item() {
+        let block = json!({"type": "thinking", "thinking": "step", "signature": "native-sig"});
+        let encrypted =
+            super::super::reasoning_bridge::encode_anthropic_thinking_block(&block).unwrap();
+        let item = json!({
+            "id": "rs_1",
+            "type": "reasoning",
+            "summary": [],
+            "encrypted_content": encrypted
+        });
+        let mut tr = SseTranslator::new(SseDirection::ResponsesToAnthropic);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"model\":\"gpt-5.5\"}}\n\n"));
+        let done = json!({"type": "response.output_item.done", "item": item});
+        out.push_str(&tr.push(format!("event: response.output_item.done\ndata: {done}\n\n").as_bytes()));
+        out.push_str(&tr.push(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"));
+        out.push_str(&tr.finish());
+        assert!(out.contains("content_block_start"), "加密 reasoning item 也要开 thinking 块:\n{out}");
+        assert!(out.contains("signature_delta"), "必须把原生签名发回 Anthropic 下游:\n{out}");
+        assert!(out.contains("native-sig"), "签名内容应原样透传:\n{out}");
+    }
+
+    #[test]
+    fn sse_responses_to_anthropic_drops_unsigned_reasoning_item() {
+        let item = json!({
+            "id": "rs_unsigned",
+            "type": "reasoning",
+            "summary": [{"type": "summary_text", "text": "unsigned thought"}]
+        });
+        let mut tr = SseTranslator::new(SseDirection::ResponsesToAnthropic);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_unsigned\",\"delta\":\"unsigned thought\"}\n\n"));
+        out.push_str(&tr.push(b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"answer\"}\n\n"));
+        let done = json!({"type": "response.output_item.done", "item": item});
+        out.push_str(&tr.push(format!("event: response.output_item.done\ndata: {done}\n\n").as_bytes()));
+        out.push_str(&tr.push(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"));
+        out.push_str(&tr.finish());
+        assert!(!out.contains("thinking_delta"), "无签名 reasoning 不得生成 thinking block:\n{out}");
+        assert!(out.contains("text_delta"), "正文仍应正常输出:\n{out}");
+        assert!(!out.contains("thinking"), "无签名 reasoning 不应增加 thinking block:\n{out}");
+        assert!(out.contains("message_stop"), "流仍应正常收尾:\n{out}");
+    }
+
+    #[test]
+    fn sse_responses_to_anthropic_replays_buffered_text_with_signature() {
+        let block = json!({"type": "thinking", "thinking": "native thought", "signature": "native-sig"});
+        let encrypted =
+            super::super::reasoning_bridge::encode_anthropic_thinking_block(&block).unwrap();
+        let item = json!({
+            "id": "rs_buffered",
+            "type": "reasoning",
+            "summary": [],
+            "encrypted_content": encrypted
+        });
+        let mut tr = SseTranslator::new(SseDirection::ResponsesToAnthropic);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_buffered\",\"delta\":\"native thought\"}\n\n"));
+        let done = json!({"type": "response.output_item.done", "item": item});
+        out.push_str(&tr.push(format!("event: response.output_item.done\ndata: {done}\n\n").as_bytes()));
+        out.push_str(&tr.push(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"));
+        out.push_str(&tr.finish());
+        assert!(out.contains("\"thinking\":\"native thought\"") || out.contains("\"thinking\":\"native thought"), "应缓冲后随签名一起发出:\n{out}");
+        assert!(out.contains("native-sig"), "应发出签名:\n{out}");
+    }
+
+    #[test]
+    fn sse_responses_to_chat_keeps_distinct_reasoning_items() {
+        let mut tr = SseTranslator::new(SseDirection::ResponsesToChat);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_a\",\"delta\":\"alpha\"}\n\n"));
+        out.push_str(&tr.push(b"event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"id\":\"rs_a\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"alpha\"}]}}\n\n"));
+        out.push_str(&tr.push(b"event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"id\":\"rs_b\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"beta\"}]}}\n\n"));
+        out.push_str(&tr.push(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"));
+        out.push_str(&tr.finish());
+        assert_eq!(out.matches("\"reasoning_content\":\"alpha\"").count(), 1, "alpha 只应输出一次:\n{out}");
+        assert_eq!(out.matches("\"reasoning_content\":\"beta\"").count(), 1, "beta 应独立输出一次:\n{out}");
+    }
+
+    #[test]
+    fn sse_tool_name_fragments_concatenate_and_are_bounded() {
+        let mut tr = SseTranslator::new(SseDirection::ChatToResponses);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]}}]}\n\n"));
+        out.push_str(&tr.push(b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]}}]}\n\n"));
+        assert!(!out.contains("function_call"), "未 finish 前不应发出工具事件: {out}");
+        assert_eq!(tr.tool_calls[0].1, "aba", "分片名应按增量拼接");
+
+        let mut bounded = SseTranslator::new(SseDirection::ChatToResponses);
+        let oversized = "x".repeat(super::sse_bounds::MAX_TOOL_NAME_BYTES + 1);
+        let out = bounded.push(format!("data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":0,\"id\":\"c2\",\"function\":{{\"name\":\"{oversized}\",\"arguments\":\"{{}}\"}}}}]}}}}]}}\n\n").as_bytes());
+        assert!(out.contains("工具名超过"), "超长工具名必须触发上限: {out}");
+    }
+
+    #[test]
+    fn sse_thinking_accum_is_bounded() {
+        let mut tr = SseTranslator::new(SseDirection::AnthropicToResponses);
+        let _ = tr.push(b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n");
+        let state = tr.thinking_blocks.get_mut(&0).expect("thinking block state");
+        state.accum = "x".repeat(super::sse_bounds::MAX_ACCUM_BYTES - 4);
+        let out = tr.push(format!("event: content_block_delta\ndata: {}\n\n", json!({
+            "type": "content_block_delta", "index": 0,
+            "delta": { "type": "thinking_delta", "thinking": "abcdefgh" }
+        })).as_bytes());
+        assert!(out.contains("累积正文超过"), "超长 thinking 必须触发上限: {out}");
+    }
+
+    #[test]
+    fn sse_anthropic_to_responses_redacted_thinking_carries_encrypted_content() {
+        let mut tr = SseTranslator::new(SseDirection::AnthropicToResponses);
+        let mut out = String::new();
+        out.push_str(&tr.push(b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":5}}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"opaque-blob\"}}\n\n"));
+        out.push_str(&tr.push(b"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"));
+        out.push_str(&tr.push(b"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"));
+        out.push_str(&tr.finish());
+        let completed = sse_events(&out)
+            .into_iter()
+            .find(|event| event["type"] == "response.completed")
+            .expect("缺 response.completed");
+        let item = &completed["response"]["output"][0];
+        assert_eq!(item["type"], "reasoning");
+        let restored =
+            super::super::reasoning_bridge::anthropic_block_from_openai_reasoning_item(item)
+                .unwrap();
+        assert_eq!(restored["type"], "redacted_thinking");
+        assert_eq!(restored["data"], "opaque-blob");
     }
 
     /// **截断信号必须跨协议如实转达**（本轮审计 P1 + 两条同类 P2）。

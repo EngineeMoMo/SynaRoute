@@ -12,8 +12,8 @@
 //!
 //! ## 只依赖公开面
 //!
-//! 全文只碰 `SseTranslator` 的 5 个 pub 入口（`new` / `with_namespaces` /
-//! `with_namespaces_and_custom` / `push` / `finish`）与 `sse_direction` 一个 pub 函数，
+//! 全文只碰 `SseTranslator` 的 6 个 pub 入口（`new` / `with_namespaces` /
+//! `with_namespaces_and_custom` / `with_meta` / `push` / `finish`）与 `sse_direction` 一个 pub 函数，
 //! 不碰任何私有方法或字段。P2-1 承诺保持 `crate::upstream::X` 的路径不变，
 //! 因此这套测试在拆分后应当**零改动**通过 —— 那正是它作为安全网的全部意义。
 //!
@@ -399,10 +399,7 @@ fn capability_matrix_is_pinned() {
             down: Protocol::Anthropic,
             expect: Signals {
                 text: true,
-                // false = **已知能力缺口**。上游 Chat 流里确实有 reasoning_content（夹具带两片），
-                // 但 chat→anthropic 方向没有把它转成 thinking 块，推理内容对下游彻底消失。
-                // 用户感受：接 DeepSeek/GLM 思考档时「模型好像不思考了」。
-                reasoning: false,
+                reasoning: true,
                 tool: true,
                 // false = **已知能力缺口**。Chat 的 usage 在流尾才到，而 Anthropic 语义要求
                 // input_tokens 出现在 message_start（那时还不知道），于是只能填 0；
@@ -418,9 +415,7 @@ fn capability_matrix_is_pinned() {
             down: Protocol::OpenaiResponses,
             expect: Signals {
                 text: true,
-                // false = **已知能力缺口**，与 chat_to_anthropic 同源：reasoning_content
-                // 没有转成 response.reasoning_summary_text.delta。
-                reasoning: false,
+                reasoning: true,
                 tool: true,
                 usage_in: true,
                 usage_out: true,
@@ -432,9 +427,7 @@ fn capability_matrix_is_pinned() {
             down: Protocol::Anthropic,
             expect: Signals {
                 text: true,
-                // false = **已知能力缺口**。上游 Responses 有 reasoning_summary_text.delta，
-                // 但没转成 thinking_delta。三个「转出推理」的方向全部缺失，是同一类问题。
-                reasoning: false,
+                reasoning: true,
                 tool: true,
                 usage_in: false, // 与 chat_to_anthropic 同源：Responses 的 usage 也在流尾
                 usage_out: true,
@@ -446,7 +439,7 @@ fn capability_matrix_is_pinned() {
             down: Protocol::OpenaiChat,
             expect: Signals {
                 text: true,
-                reasoning: false, // 已知能力缺口，同上
+                reasoning: true,
                 tool: true,
                 usage_in: true,
                 usage_out: true,
