@@ -1433,7 +1433,7 @@ pub(crate) mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::tests::temp_root().join(format!(
             "synaroute_svc_{}_{}_{}",
             tag,
             std::process::id(),

@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn concurrent_session_rollover_is_bounded_and_mergeable() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let path = root.path().join("config.json");
         let ledger = Insights::open(&path);
         let start = std::time::Instant::now();
@@ -410,9 +410,22 @@ mod tests {
         assert_eq!(Insights::open(&path).report(false, false).unwrap().rows.len(), MAX_ROWS);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn ledger_accepts_the_real_directory_but_rejects_a_symlink_below_it() {
+        let root = crate::tests::tempdir();
+        let actual = root.path().join("actual");
+        let alias = root.path().join("alias");
+        std::fs::create_dir(&actual).unwrap();
+        std::os::unix::fs::symlink(&actual, &alias).unwrap();
+        assert!(Insights::open(&actual.join("config.json")).report(false, false).is_ok());
+        assert!(Insights::open(&alias.join("config.json")).report(true, false).is_err());
+        assert!(!actual.join("routing-insights.json").exists());
+    }
+
     #[test]
     fn protects_corrupt_or_unsupported_snapshots_even_on_clear() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let path = root.path().join("routing-insights.json");
         for raw in ["{", r#"{"version":2,"report":{"rows":[],"windows":{},"observations":{}},"warm":{}}"#] {
             std::fs::write(&path, raw).unwrap();
@@ -426,7 +439,7 @@ mod tests {
 
     #[test]
     fn purge_retries_outstanding_writes_even_when_already_removed_in_memory() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let config = root.path().join("config.json");
         let path = root.path().join("routing-insights.json");
         let insights = Insights::open(&config);
@@ -444,7 +457,7 @@ mod tests {
 
     #[test]
     fn failed_clear_preserves_records_and_retry_keeps_only_live_quota() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let config = root.path().join("config.json");
         let path = root.path().join("routing-insights.json");
         let insights = Insights::open(&config);

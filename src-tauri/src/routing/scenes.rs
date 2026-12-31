@@ -236,7 +236,7 @@ mod tests {
     use std::sync::Arc;
     #[test]
     fn workspace_checks_previews_before_writing_and_rolls_back_failed_scene() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::tests::tempdir();
         let store = Arc::new(Store::new_at(dir.path().join("config.json"), dir.path().join("secrets.enc")).unwrap());
         let proxy = ProxyManager::new(store.clone());
         let scene = Scene { id: uuid::Uuid::new_v4().to_string(), name: "Work".into(), routes: vec![SceneRoute { category_id: CategoryType::ClaudeCli, ..Default::default() }] };
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn scenes_validate_all_categories_before_mutation_and_reject_stale_previews() {
-        let dir = std::env::temp_dir().join(format!("sr-scene-{}", uuid::Uuid::new_v4()));
+        let dir = crate::tests::temp_root().join(format!("sr-scene-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::new_at(dir.join("config.json"), dir.join("secrets.enc")).unwrap());
         let key = ProviderKey { id:"scene-one".into(), enabled:true, models:vec![ModelInfo { real_name:"m".into(), source:"manual".into(), fetched_at:None, context_window:None, max_output_tokens:None }], ..Default::default() };
         store.upsert_key(key.clone()).unwrap();

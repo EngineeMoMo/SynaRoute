@@ -4525,7 +4525,7 @@ mod tests {
         let upstream = spawn_mock(429, r#"{"error":{"message":"retry"},"usage":{"input_tokens":17,"output_tokens":5,"cache_read_input_tokens":11}}"#).await;
         let category = CategoryType::ClaudeCli;
         for (sessions, streaming) in [(false, false), (true, false), (false, true)] {
-            let root = tempfile::tempdir().unwrap();
+            let root = crate::tests::tempdir();
             let store = Arc::new(Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap());
             let mut settings = store.get_settings();
             settings.request_log_enabled = false;

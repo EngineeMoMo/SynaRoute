@@ -59,7 +59,7 @@ async fn cross_protocol_gemini_tools_replay_signatures_and_preserve_native_cache
             let provider = ProviderKey { id: uuid::Uuid::new_v4().to_string(), enabled: true, protocol: Protocol::Gemini,
                 category_id: category, base_url: format!("http://{}", listener.local_addr().unwrap()), default_model: Some("gemini-test".into()), ..Default::default() };
             let task = tokio::spawn(native_pair(listener));
-            let root = tempfile::tempdir().unwrap();
+            let root = crate::tests::tempdir();
             let store = Arc::new(Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap());
             let mut settings = store.get_settings();
             settings.request_log_enabled = true;

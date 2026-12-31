@@ -287,7 +287,7 @@ mod tests {
 
     #[tokio::test]
     async fn tools_require_bound_client_project_and_explicit_allowlist() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::tests::tempdir();
         let store = Arc::new(Store::new_at(temp.path().join("config.json"), temp.path().join("secrets.enc")).unwrap());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());

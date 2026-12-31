@@ -1836,6 +1836,17 @@ fn handle_tray_set_primary(app: &tauri::AppHandle, id: &str) {
 mod tests {
     use super::*;
 
+    pub(crate) fn temp_root() -> std::path::PathBuf {
+        let root = std::env::temp_dir();
+        #[cfg(unix)]
+        let root = root.canonicalize().expect("resolve the system temporary directory");
+        root
+    }
+
+    pub(crate) fn tempdir() -> tempfile::TempDir {
+        tempfile::tempdir_in(temp_root()).expect("create an isolated test directory")
+    }
+
     /// 🔴 改 Key 的命令必须经 [`resync`] 收尾 —— 它是唯一会顺带重建托盘的路径。
     ///
     /// 2026-09-19 用户实报：新启用一条 Key，托盘「主 Key」下那个分类仍不显示。根因是

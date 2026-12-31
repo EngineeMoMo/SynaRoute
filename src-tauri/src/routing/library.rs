@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn ownership_survives_restart_and_never_replaces_manual_changes() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let config = root.path().join("config.json");
         let project = root.path().join("test-project");
         fs::create_dir_all(&project).unwrap();
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn preserves_crlf_and_detects_empty_file_created_after_preview() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let config = root.path().join("config.json");
         let target = root.path().join("CLAUDE.md");
         let client = CategoryType::ClaudeCli;
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn probing_and_starting_require_current_revision_and_project() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let library = Library::open(&root.path().join("config.json"));
         let project = Some(root.path().to_string_lossy().into_owned());
         let server = Server { name: "local".into(), url: "stdio".into(), enabled: false,

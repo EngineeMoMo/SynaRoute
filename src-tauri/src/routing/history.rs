@@ -283,7 +283,7 @@ mod tests {
     use super::*;
     #[test]
     fn failed_restore_at_capacity_preserves_every_snapshot_until_commit() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let store = Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
         for _ in 0..KEEP { run(&store, "save", "", "", "").unwrap(); }
         let names = list(&store).unwrap();
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn preview_and_restore_reject_a_missing_active_group_even_if_selected_after_preview() {
         use super::super::config::{CategoryPolicy, ModelRef, RouteGroup};
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let store = Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
         let category = CategoryType::ClaudeCli;
         let key = crate::model::ProviderKey { id: "key".into(), category_id: category, enabled: true,
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn retention_only_prunes_our_files_and_rejects_unreadable_snapshots() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let store = Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
         let folder = directory(&store);
         fs::create_dir_all(&folder).unwrap();
@@ -368,7 +368,7 @@ mod tests {
     }
     #[test]
     fn encrypted_history_excludes_headers_and_rejects_stale_restore() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::tests::tempdir();
         let store = Store::credential_fixture(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
         let mut key = crate::model::ProviderKey { id: "route".into(), headers_json: Some("never-store".into()), enabled: true, ..Default::default() };
         store.upsert_key(key.clone()).unwrap();

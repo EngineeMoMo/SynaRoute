@@ -48,7 +48,7 @@ async fn lan_partial_restart_failure_preserves_authoritative_state() {
 }
 
 fn store() -> Arc<Store> {
-    let dir = std::env::temp_dir().join(format!("synaroute-active-{}", uuid::Uuid::new_v4()));
+    let dir = crate::tests::temp_root().join(format!("synaroute-active-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     Arc::new(Store::credential_fixture(dir.join("config.json"), dir.join("secrets.enc")).unwrap())
 }

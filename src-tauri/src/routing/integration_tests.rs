@@ -22,7 +22,7 @@ fn options() -> Options {
 
 #[test]
 fn quota_sort_exhaustion_missing_profile_and_extension_boundaries() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::tempdir();
     let store = Store::new_at(temp.path().join("config.json"), temp.path().join("secrets.enc")).unwrap();
     let mut meter = Meter { options: options(), ..Default::default() };
     store.upsert_key(key("soon")).unwrap();
@@ -58,7 +58,7 @@ fn quota_sort_exhaustion_missing_profile_and_extension_boundaries() {
 
 #[test]
 fn native_failed_attempt_counts_cached_and_thinking_tokens_once_without_a_session() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::tests::tempdir();
     let store = Store::new_at(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
     let provider = ProviderKey { protocol: Protocol::Gemini, ..key("soon") };
     store.upsert_key(provider.clone()).unwrap();
@@ -74,7 +74,7 @@ fn native_failed_attempt_counts_cached_and_thinking_tokens_once_without_a_sessio
 
 #[test]
 fn usage_is_scoped_to_client_and_dynamic_prefers_health_before_reset_time() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::tests::tempdir();
     let store = Store::new_at(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
     let mut meter = Meter { options: options(), ..Default::default() };
     let mut keys = [key("later"), key("soon")];
@@ -97,7 +97,7 @@ fn usage_is_scoped_to_client_and_dynamic_prefers_health_before_reset_time() {
 
 #[test]
 fn native_profiles_require_matching_chat_keys_and_never_survive_key_deletion() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::tests::tempdir();
     let store = Store::new_at(root.path().join("config.json"), root.path().join("secrets.enc")).unwrap();
     let mut policy = CategoryPolicy::default();
     policy.advanced.profiles.insert("native".into(), Profile { gemini: true, ..Default::default() });
@@ -123,7 +123,7 @@ fn native_profiles_require_matching_chat_keys_and_never_survive_key_deletion() {
 
 #[test]
 fn cache_restart_checks_identity_expiry_failure_and_user_clear() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::tempdir();
     let config = temp.path().join("config.json");
     let runtime = Runtime::open(&config);
     let begin = |runtime: &Runtime, id: &str| {
@@ -157,7 +157,7 @@ fn cache_restart_checks_identity_expiry_failure_and_user_clear() {
 
 #[tokio::test]
 async fn proxy_restart_keeps_warm_cache_until_explicit_reset() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::tests::tempdir();
     let config = root.path().join("config.json");
     let store = Arc::new(Store::new_at(config.clone(), root.path().join("secrets.enc")).unwrap());
     store.set_proxy_port(CATEGORY, 0).unwrap();
@@ -219,7 +219,7 @@ async fn gemini_with_proxy_masks_contacts_restores_text_and_settles_each_respons
             });
         }
     });
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::tempdir();
     let store = Arc::new(Store::credential_fixture(temp.path().join("config.json"), temp.path().join("secrets.enc")).unwrap());
     let mut provider = key("gemini-test-key");
     provider.protocol = Protocol::Gemini;
